@@ -71,6 +71,7 @@ export type ExtensionRuntimeMessage =
     }
   | {
       type: 'GET_ACTIVE_TAB';
+      windowId?: number;
     }
   | {
       type: 'OFFSCREEN_PING';
@@ -202,6 +203,46 @@ export type ExtensionRuntimeMessage =
     }
   | {
       type: 'GET_PENDING_MCP_PERMISSIONS';
+    }
+  | {
+      type: 'TAB_GROUP_ENSURE_FOR_ACTIVE_TAB';
+      sessionId: string;
+      title?: string;
+      tabId?: number;
+    }
+  | {
+      type: 'TAB_GROUP_UPDATE_TITLES';
+      title: string;
+    }
+  | {
+      type: 'TAB_GROUP_REMOVED_EVENT';
+      groupId: number;
+      sessionId?: string | null;
+    }
+  | {
+      type: 'SIDEPANEL_TRIGGERED';
+      windowId?: number;
+    };
+
+export const SESSIONS_STORAGE_KEY = 'openside_sessions_v1';
+export const EXTENSION_GROUP_IDS_SESSION_KEY = 'openside_extension_group_ids_v1';
+export const SIDEPANEL_LIFECYCLE_PORT_NAME = 'openside-sidepanel-lifecycle';
+
+export type SidepanelLifecyclePortMessage =
+  | {
+      type: 'SIDEPANEL_RUN_STARTED';
+      sessionId: string;
+      tabIds: number[];
+      groupId?: number;
+    }
+  | {
+      type: 'SIDEPANEL_RUN_ENDED';
+      sessionId: string;
+    }
+  | {
+      type: 'SIDEPANEL_TRACK_TAB';
+      sessionId: string;
+      tabId: number;
     };
 
 // Sidepanel <-> Service Worker 长连接 Port 流式消息（本地 Gemini CLI 与实时桥接事件）
@@ -240,4 +281,8 @@ export interface ActiveTabInfo {
   domain: string;
   title: string;
   injectable: boolean;
+  windowId?: number;
+  groupId?: number;
+  isExtensionGroup?: boolean;
+  boundSessionId?: string | null;
 }

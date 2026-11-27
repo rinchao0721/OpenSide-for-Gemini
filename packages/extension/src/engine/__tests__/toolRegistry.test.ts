@@ -235,7 +235,7 @@ describe('toolRegistry', () => {
     expect(createdTabId).toBeGreaterThan(1);
     expect(mocks.mockChrome.tabGroups.update).toHaveBeenCalledWith(
       expect.any(Number),
-      expect.objectContaining({ title: 'Gemini', color: 'blue' })
+      expect.objectContaining({ title: 'OpenSide', color: 'blue' })
     );
 
     // 尝试关闭非本会话创建的 tabId=1 应拒绝

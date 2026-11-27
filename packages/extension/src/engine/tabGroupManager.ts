@@ -1,9 +1,45 @@
-import type { ManagedTabInfo } from '@gemini-chrome/shared';
-import { checkUrlAccess, isRestrictedBrowserUrl } from './securityGuard';
+import {
+  EXTENSION_GROUP_IDS_SESSION_KEY,
+  type AgentProfile,
+  type ManagedTabInfo,
+  type ProviderConfig
+} from '@gemini-chrome/shared';
+import { resolveProviderAndModel } from '../llm/providerHub';
 import { EngineError } from './cdpManager';
+import {
+  checkUrlAccess,
+  isRestrictedBrowserUrl,
+  SETTINGS_STORAGE_KEY
+} from './securityGuard';
 
-const GEMINI_TAB_GROUP_TITLE = 'Gemini';
+const DEFAULT_TAB_GROUP_TITLE = 'OpenSide';
+const MAX_TAB_GROUP_TITLE_LENGTH = 24;
 const GEMINI_TAB_GROUP_COLOR: chrome.tabGroups.ColorEnum = 'blue';
+
+interface PersistedSessionGroupState {
+  extensionGroupIds?: number[];
+  sessionGroupMap?: Record<string, number>;
+}
+
+export function truncateTabGroupTitle(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return DEFAULT_TAB_GROUP_TITLE;
+  return trimmed.length > MAX_TAB_GROUP_TITLE_LENGTH
+    ? trimmed.slice(0, MAX_TAB_GROUP_TITLE_LENGTH)
+    : trimmed;
+}
+
+export function formatTabGroupTitle(
+  providers: ProviderConfig[],
+  profile?: Pick<AgentProfile, 'roles'>
+): string {
+  if (!profile) return DEFAULT_TAB_GROUP_TITLE;
+  const resolved = resolveProviderAndModel(providers, profile.roles.navigator);
+  if (!resolved) return DEFAULT_TAB_GROUP_TITLE;
+  const matched = resolved.provider.models.find((m) => m.id === resolved.modelId);
+  const label = matched?.label?.trim() || resolved.modelId;
+  return truncateTabGroupTitle(label);
+}
 
 function toManagedTabInfo(tab: chrome.tabs.Tab): ManagedTabInfo {
   const url = tab.url ?? tab.pendingUrl ?? '';
@@ -26,20 +62,152 @@ function toManagedTabInfo(tab: chrome.tabs.Tab): ManagedTabInfo {
 
 export class TabGroupManager {
   private sessionGroupIds = new Map<string, number>();
+  private extensionGroupIds = new Set<number>();
+  private sessionLoaded = false;
+  private sessionLoadPromise: Promise<void> | null = null;
+
+  resetForTesting(): void {
+    this.sessionGroupIds.clear();
+    this.extensionGroupIds.clear();
+    this.sessionLoaded = false;
+    this.sessionLoadPromise = null;
+  }
+
+  private async ensureSessionStateLoaded(): Promise<void> {
+    if (this.sessionLoaded) return;
+    if (this.sessionLoadPromise) {
+      await this.sessionLoadPromise;
+      return;
+    }
+
+    this.sessionLoadPromise = (async () => {
+      try {
+        if (typeof chrome !== 'undefined' && chrome.storage?.session) {
+          const data = await chrome.storage.session.get(EXTENSION_GROUP_IDS_SESSION_KEY);
+          const raw = data?.[EXTENSION_GROUP_IDS_SESSION_KEY] as
+            | PersistedSessionGroupState
+            | undefined;
+          if (raw) {
+            if (Array.isArray(raw.extensionGroupIds)) {
+              for (const gid of raw.extensionGroupIds) {
+                if (typeof gid === 'number' && gid >= 0) {
+                  this.extensionGroupIds.add(gid);
+                }
+              }
+            }
+            if (raw.sessionGroupMap && typeof raw.sessionGroupMap === 'object') {
+              for (const [sid, gid] of Object.entries(raw.sessionGroupMap)) {
+                if (typeof gid === 'number' && gid >= 0) {
+                  this.sessionGroupIds.set(sid, gid);
+                  this.extensionGroupIds.add(gid);
+                }
+              }
+            }
+          }
+        }
+      } catch {
+        // 忽略 session storage 读取异常
+      } finally {
+        this.sessionLoaded = true;
+      }
+    })();
+
+    await this.sessionLoadPromise;
+  }
+
+  private async saveSessionState(): Promise<void> {
+    if (typeof chrome === 'undefined' || !chrome.storage?.session) return;
+    const sessionGroupMap: Record<string, number> = {};
+    for (const [sid, gid] of this.sessionGroupIds.entries()) {
+      sessionGroupMap[sid] = gid;
+    }
+    const payload: PersistedSessionGroupState = {
+      extensionGroupIds: Array.from(this.extensionGroupIds),
+      sessionGroupMap
+    };
+    await chrome.storage.session
+      .set({ [EXTENSION_GROUP_IDS_SESSION_KEY]: payload })
+      .catch(() => {});
+  }
+
+  async resolveConfiguredGroupTitle(): Promise<string> {
+    try {
+      if (typeof chrome !== 'undefined' && chrome.storage?.local) {
+        const data = await chrome.storage.local.get(SETTINGS_STORAGE_KEY);
+        const snapshot = data?.[SETTINGS_STORAGE_KEY] as
+          | {
+              providers?: ProviderConfig[];
+              profiles?: AgentProfile[];
+              activeProfileId?: string;
+            }
+          | undefined;
+        if (snapshot?.providers && Array.isArray(snapshot.profiles)) {
+          const profile =
+            snapshot.profiles.find((p) => p.id === snapshot.activeProfileId) ??
+            snapshot.profiles[0];
+          return formatTabGroupTitle(snapshot.providers, profile);
+        }
+      }
+    } catch {
+      // 忽略读取异常，使用默认标题
+    }
+    return DEFAULT_TAB_GROUP_TITLE;
+  }
 
   getManagedGroupCount(): number {
     return this.sessionGroupIds.size;
   }
 
-  handleGroupRemoved(groupId: number): void {
+  getManagedGroupIds(): number[] {
+    return Array.from(this.extensionGroupIds);
+  }
+
+  isExtensionGroup(groupId: number): boolean {
+    return groupId >= 0 && this.extensionGroupIds.has(groupId);
+  }
+
+  getSessionIdByGroupId(groupId: number): string | null {
+    for (const [sessionId, gid] of this.sessionGroupIds.entries()) {
+      if (gid === groupId) return sessionId;
+    }
+    return null;
+  }
+
+  getGroupIdBySessionId(sessionId: string): number | null {
+    return this.sessionGroupIds.get(sessionId) ?? null;
+  }
+
+  async resolveTabGroupState(tab?: chrome.tabs.Tab | null): Promise<{
+    groupId: number;
+    isExtensionGroup: boolean;
+    boundSessionId: string | null;
+  }> {
+    await this.ensureSessionStateLoaded();
+    const groupId = typeof tab?.groupId === 'number' ? tab.groupId : -1;
+    const isExtensionGroup = this.isExtensionGroup(groupId);
+    const boundSessionId = isExtensionGroup ? this.getSessionIdByGroupId(groupId) : null;
+    return {
+      groupId,
+      isExtensionGroup,
+      boundSessionId
+    };
+  }
+
+  handleGroupRemoved(groupId: number): string | null {
+    let removedSessionId: string | null = null;
+    this.extensionGroupIds.delete(groupId);
     for (const [sessionId, gid] of this.sessionGroupIds.entries()) {
       if (gid === groupId) {
         this.sessionGroupIds.delete(sessionId);
+        removedSessionId = sessionId;
       }
     }
+    void this.saveSessionState();
+    return removedSessionId;
   }
 
   private async verifyGroupAlive(sessionId: string): Promise<number | null> {
+    await this.ensureSessionStateLoaded();
     const groupId = this.sessionGroupIds.get(sessionId);
     if (groupId === undefined) return null;
 
@@ -47,13 +215,94 @@ export class TabGroupManager {
       const tabs = await chrome.tabs.query({ groupId });
       if (tabs.length === 0) {
         this.sessionGroupIds.delete(sessionId);
+        this.extensionGroupIds.delete(groupId);
+        void this.saveSessionState();
         return null;
       }
       return groupId;
     } catch {
       this.sessionGroupIds.delete(sessionId);
+      this.extensionGroupIds.delete(groupId);
+      void this.saveSessionState();
       return null;
     }
+  }
+
+  private async createAndRegisterGroup(
+    sessionId: string,
+    tabId: number,
+    explicitTitle?: string
+  ): Promise<number> {
+    const newGroupId = await chrome.tabs.group({ tabIds: [tabId] });
+    this.sessionGroupIds.set(sessionId, newGroupId);
+    this.extensionGroupIds.add(newGroupId);
+    await this.saveSessionState();
+
+    const title = explicitTitle?.trim()
+      ? truncateTabGroupTitle(explicitTitle)
+      : await this.resolveConfiguredGroupTitle();
+
+    if (chrome.tabGroups?.update) {
+      await chrome.tabGroups
+        .update(newGroupId, {
+          title,
+          color: GEMINI_TAB_GROUP_COLOR
+        })
+        .catch(() => {});
+    }
+    return newGroupId;
+  }
+
+  async ensureGroupForActiveTab(
+    sessionId: string,
+    tabId: number,
+    explicitTitle?: string
+  ): Promise<{ groupId: number; windowId?: number; reused: boolean }> {
+    await this.ensureSessionStateLoaded();
+    const tab = await chrome.tabs.get(tabId).catch(() => null);
+    if (!tab || typeof tab.id !== 'number') {
+      throw new EngineError('TAB_NOT_FOUND', `目标标签页 ${tabId} 不存在`);
+    }
+
+    const currentGroupId = typeof tab.groupId === 'number' ? tab.groupId : -1;
+    if (this.isExtensionGroup(currentGroupId)) {
+      const boundSessionId = this.getSessionIdByGroupId(currentGroupId);
+      if (boundSessionId === sessionId || boundSessionId === null) {
+        this.sessionGroupIds.set(sessionId, currentGroupId);
+        await this.saveSessionState();
+        return {
+          groupId: currentGroupId,
+          windowId: tab.windowId,
+          reused: true
+        };
+      }
+    }
+
+    const existingGroupId = await this.verifyGroupAlive(sessionId);
+    if (existingGroupId !== null) {
+      try {
+        await chrome.tabs.group({ tabIds: [tabId], groupId: existingGroupId });
+        return {
+          groupId: existingGroupId,
+          windowId: tab.windowId,
+          reused: true
+        };
+      } catch {
+        this.sessionGroupIds.delete(sessionId);
+        this.extensionGroupIds.delete(existingGroupId);
+      }
+    }
+
+    const newGroupId = await this.createAndRegisterGroup(
+      sessionId,
+      tabId,
+      explicitTitle
+    );
+    return {
+      groupId: newGroupId,
+      windowId: tab.windowId,
+      reused: false
+    };
   }
 
   private async ensureGroupForTab(sessionId: string, tabId: number): Promise<number> {
@@ -66,21 +315,25 @@ export class TabGroupManager {
       } catch {
         // 原分组可能已被外部关闭，降级重建分组
         this.sessionGroupIds.delete(sessionId);
+        this.extensionGroupIds.delete(existingGroupId);
       }
     }
 
-    const newGroupId = await chrome.tabs.group({ tabIds: [tabId] });
-    this.sessionGroupIds.set(sessionId, newGroupId);
+    return this.createAndRegisterGroup(sessionId, tabId);
+  }
 
-    if (chrome.tabGroups?.update) {
-      await chrome.tabGroups
-        .update(newGroupId, {
-          title: GEMINI_TAB_GROUP_TITLE,
-          color: GEMINI_TAB_GROUP_COLOR
-        })
-        .catch(() => {});
+  async updateAllGroupTitles(title: string): Promise<void> {
+    await this.ensureSessionStateLoaded();
+    if (!chrome.tabGroups?.update) return;
+    const safeTitle = truncateTabGroupTitle(title);
+
+    for (const groupId of Array.from(this.extensionGroupIds)) {
+      try {
+        await chrome.tabGroups.update(groupId, { title: safeTitle });
+      } catch {
+        this.handleGroupRemoved(groupId);
+      }
     }
-    return newGroupId;
   }
 
   async getTabsContext(sessionId: string): Promise<{

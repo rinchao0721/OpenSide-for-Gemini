@@ -13,6 +13,7 @@ import {
   Settings,
   SlidersHorizontal,
   Sun,
+  Trash2,
   Wrench
 } from 'lucide-react';
 import { GeminiLogo } from '../../components/GeminiLogo';
@@ -77,6 +78,7 @@ export function SidepanelHeader({
   const compactingSession = useSessionStore((s) => s.compactingSession);
   const selectSession = useSessionStore((s) => s.selectSession);
   const createNewSession = useSessionStore((s) => s.createNewSession);
+  const deleteSession = useSessionStore((s) => s.deleteSession);
   const compactActiveSession = useSessionStore((s) => s.compactActiveSession);
 
   const currentLangLabel =
@@ -178,16 +180,44 @@ export function SidepanelHeader({
                         : 'var(--m3-text)'
                     }}
                   >
-                    <span className="truncate font-medium">{sess.title}</span>
-                    {isActive ? (
-                      <Check size={14} className="shrink-0" />
-                    ) : (
-                      <span className="shrink-0 text-[11px] text-[var(--m3-text-3)]">
-                        {t('sidepanel.header.messageCount', {
-                          n: sess.messages.length
+                    <span className="min-w-0 flex-1 truncate font-medium">
+                      {sess.title}
+                    </span>
+                    <span className="flex shrink-0 items-center gap-1">
+                      {sess.archived ? (
+                        <span
+                          className="rounded px-1.5 py-0.5 text-[10px]"
+                          style={{
+                            backgroundColor: 'var(--m3-surface-high)',
+                            color: 'var(--m3-text-3)'
+                          }}
+                        >
+                          {t('sidepanel.header.archived')}
+                        </span>
+                      ) : null}
+                      {isActive ? (
+                        <Check size={14} className="shrink-0" />
+                      ) : (
+                        <span className="shrink-0 text-[11px] text-[var(--m3-text-3)]">
+                          {t('sidepanel.header.messageCount', {
+                            n: sess.messages.length
+                          })}
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        aria-label={t('sidepanel.header.deleteSession', {
+                          title: sess.title
                         })}
-                      </span>
-                    )}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          deleteSession(sess.id);
+                        }}
+                        className="inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded border-0 bg-transparent text-[var(--m3-text-3)] hover:bg-[var(--m3-surface-high)] hover:text-[var(--m3-err)]"
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    </span>
                   </DropdownMenu.Item>
                 );
               })}

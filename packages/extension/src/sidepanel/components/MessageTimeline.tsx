@@ -244,16 +244,22 @@ function ToolTimelineBlock({ toolCalls }: { toolCalls: ToolCallRecord[] }) {
                     </div>
                   ) : null}
                   {tc.screenshotDataUrl ? (
-                    <div
-                      className="overflow-hidden rounded-[10px] p-1"
-                      style={{ backgroundColor: 'var(--m3-bg)' }}
-                    >
-                      <img
-                        src={tc.screenshotDataUrl}
-                        alt={t('sidepanel.timeline.screenshotAlt')}
-                        className="block max-h-28 w-full rounded object-contain"
-                      />
-                    </div>
+                    tc.screenshotDataUrl.startsWith('data:') ? (
+                      <div
+                        className="overflow-hidden rounded-[10px] p-1"
+                        style={{ backgroundColor: 'var(--m3-bg)' }}
+                      >
+                        <img
+                          src={tc.screenshotDataUrl}
+                          alt={t('sidepanel.timeline.screenshotAlt')}
+                          className="block max-h-28 w-full rounded object-contain"
+                        />
+                      </div>
+                    ) : (
+                      <div className="px-1 text-[11px] text-[var(--m3-text-3)]">
+                        {tc.screenshotDataUrl}
+                      </div>
+                    )
                   ) : null}
                 </div>
               );

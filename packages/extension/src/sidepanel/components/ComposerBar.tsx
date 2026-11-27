@@ -68,6 +68,8 @@ export const ComposerBar = forwardRef<ComposerHandle>(function ComposerBar(
   const updateActiveProfileRole = useSettingsStore((s) => s.updateActiveProfileRole);
 
   const agentRunning = useSessionStore((s) => s.agentRunning);
+  const activeSessionId = useSessionStore((s) => s.activeSessionId);
+  const runningSessionId = useSessionStore((s) => s.runningSessionId);
   const activeTabInfo = useSessionStore((s) => s.activeTabInfo);
   const attachments = useSessionStore((s) => s.attachments);
   const voiceListening = useSessionStore((s) => s.voiceListening);
@@ -109,7 +111,11 @@ export const ComposerBar = forwardRef<ComposerHandle>(function ComposerBar(
   const currentModelDisplay =
     activeProfile.roles.navigator.modelId || t('sidepanel.composer.selectModel');
 
-  const isBusy = agentRunning;
+  const isCurrentSessionRunning =
+    agentRunning && runningSessionId === activeSessionId;
+  const isOtherSessionRunning =
+    agentRunning && runningSessionId !== null && runningSessionId !== activeSessionId;
+  const isBusy = isCurrentSessionRunning;
 
   const editor = useEditor({
     extensions: [
@@ -130,7 +136,12 @@ export const ComposerBar = forwardRef<ComposerHandle>(function ComposerBar(
         if (event.key === 'Enter' && !event.shiftKey) {
           event.preventDefault();
           const state = useSessionStore.getState();
-          if (state.agentRunning) return true;
+          if (state.agentRunning || state.runningSessionId !== null) {
+            if (state.runningSessionId !== state.activeSessionId) {
+              state.showToast('另一个标签组的任务正在运行，可先停止后再发起');
+            }
+            return true;
+          }
           const currentText = view.state.doc.textContent.trim();
           if (currentText) {
             setSlashOpen(false);
@@ -211,8 +222,11 @@ export const ComposerBar = forwardRef<ComposerHandle>(function ComposerBar(
   }));
 
   const handleSubmitOrStop = () => {
-    if (agentRunning) {
+    if (isCurrentSessionRunning) {
       stopAgentRun(t('sidepanel.composer.stopReasonUser'));
+      return;
+    }
+    if (isOtherSessionRunning) {
       return;
     }
     const text = editor?.getText().trim() ?? '';
@@ -345,6 +359,29 @@ export const ComposerBar = forwardRef<ComposerHandle>(function ComposerBar(
               </button>
             </span>
           ))}
+        </div>
+      ) : null}
+
+      {isOtherSessionRunning ? (
+        <div
+          className="mb-1.5 flex items-center justify-between gap-2 rounded-[12px] px-3 py-2 text-[12px]"
+          style={{
+            backgroundColor: 'var(--m3-surface-high)',
+            color: 'var(--m3-text-2)'
+          }}
+        >
+          <span className="truncate">{t('sidepanel.composer.otherGroupRunning')}</span>
+          <button
+            type="button"
+            onClick={() => stopAgentRun(t('sidepanel.composer.stopReasonUser'))}
+            className="shrink-0 cursor-pointer rounded-full border-0 px-2.5 py-1 text-[11.5px] font-medium"
+            style={{
+              backgroundColor: 'var(--m3-err-bg)',
+              color: 'var(--m3-err)'
+            }}
+          >
+            {t('sidepanel.composer.otherGroupStop')}
+          </button>
         </div>
       ) : null}
 
@@ -612,13 +649,14 @@ export const ComposerBar = forwardRef<ComposerHandle>(function ComposerBar(
 
                 <button
                   type="button"
+                  disabled={isOtherSessionRunning}
                   onClick={handleSubmitOrStop}
                   aria-label={
                     isBusy
                       ? t('sidepanel.composer.stopAria')
                       : t('sidepanel.composer.sendAria')
                   }
-                  className="ml-0.5 grid h-9 w-9 shrink-0 cursor-pointer place-items-center rounded-full border-0 transition-transform duration-150 active:scale-[0.92]"
+                  className="ml-0.5 grid h-9 w-9 shrink-0 cursor-pointer place-items-center rounded-full border-0 transition-transform duration-150 active:scale-[0.92] disabled:cursor-not-allowed disabled:opacity-45 disabled:active:scale-100"
                   style={{
                     backgroundColor: isBusy ? 'var(--m3-err)' : 'var(--m3-primary)',
                     color: isBusy ? '#FFFFFF' : 'var(--m3-on-primary)'

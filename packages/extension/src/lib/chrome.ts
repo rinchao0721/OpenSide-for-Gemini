@@ -67,8 +67,32 @@ export async function sendRuntimeMessage<T = unknown>(
   }
 }
 
+let ownWindowIdPromise: Promise<number | null> | null = null;
+
+// 每个窗口各有一个面板实例，只能跟随自身所在窗口的活动标签页
+export function getOwnWindowId(): Promise<number | null> {
+  if (!ownWindowIdPromise) {
+    ownWindowIdPromise = (async () => {
+      if (typeof chrome === 'undefined' || !chrome.windows?.getCurrent) {
+        return null;
+      }
+      try {
+        const win = await chrome.windows.getCurrent();
+        return typeof win?.id === 'number' ? win.id : null;
+      } catch {
+        return null;
+      }
+    })();
+  }
+  return ownWindowIdPromise;
+}
+
 export async function getActiveTabInfo(): Promise<ActiveTabInfo> {
-  const response = await sendRuntimeMessage<ActiveTabInfo>({ type: 'GET_ACTIVE_TAB' });
+  const windowId = await getOwnWindowId();
+  const response = await sendRuntimeMessage<ActiveTabInfo>({
+    type: 'GET_ACTIVE_TAB',
+    ...(windowId !== null ? { windowId } : {})
+  });
   if (response) {
     return response;
   }
@@ -79,6 +103,37 @@ export async function getActiveTabInfo(): Promise<ActiveTabInfo> {
     title: '当前浏览页面（预览模式）',
     injectable: false
   };
+}
+
+export interface EnsureTabGroupResult {
+  ok: boolean;
+  groupId?: number;
+  windowId?: number;
+  tabId?: number;
+  reused?: boolean;
+  error?: string;
+}
+
+export async function ensureTabGroupForActiveTab(
+  sessionId: string,
+  title?: string,
+  tabId?: number
+): Promise<EnsureTabGroupResult> {
+  const response = await sendRuntimeMessage<EnsureTabGroupResult>({
+    type: 'TAB_GROUP_ENSURE_FOR_ACTIVE_TAB',
+    sessionId,
+    title,
+    tabId
+  });
+  return response ?? { ok: false, error: '未收到 Service Worker 响应' };
+}
+
+export async function updateTabGroupTitles(title: string): Promise<boolean> {
+  const response = await sendRuntimeMessage<{ ok?: boolean }>({
+    type: 'TAB_GROUP_UPDATE_TITLES',
+    title
+  });
+  return Boolean(response?.ok);
 }
 
 export type OptionsTabId = 'models' | 'routing' | 'mcp' | 'security';

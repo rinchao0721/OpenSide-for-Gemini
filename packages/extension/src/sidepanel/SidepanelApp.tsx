@@ -1,21 +1,27 @@
 import { useEffect, useRef, useState } from 'react';
 import { Circle, Globe, Loader2, Lock, Square } from 'lucide-react';
-import type {
-  ExtensionRuntimeMessage,
-  ExternalMcpPermissionItem,
-  PermissionDecision
+import {
+  SIDEPANEL_LIFECYCLE_PORT_NAME,
+  type ExtensionRuntimeMessage,
+  type ExternalMcpPermissionItem,
+  type PermissionDecision
 } from '@gemini-chrome/shared';
 import { M3Dialog } from '../components/M3Dialog';
 import { M3TooltipProvider } from '../components/M3Tooltip';
 import { getT, useDocumentLocale, useT } from '../i18n';
 import {
   consumePendingTaskPrefill,
+  getOwnWindowId,
   hasChromeRuntime,
   openExtensionOptionsPage
 } from '../lib/chrome';
 import { normalizeSlashCommand } from '../lib/shortcutWorkflow';
 import { checkProviderCredentials } from '../llm';
-import { useSessionStore } from '../stores/sessionStore';
+import {
+  DRAFT_SESSION_ID,
+  setSidepanelLifecyclePort,
+  useSessionStore
+} from '../stores/sessionStore';
 import { useSettingsStore } from '../stores/settingsStore';
 import { ComposerBar, type ComposerHandle } from './components/ComposerBar';
 import { EngineToolsDrawer } from './components/EngineToolsDrawer';
@@ -46,7 +52,10 @@ export function SidepanelApp() {
   );
   const activeTabInfo = useSessionStore((s) => s.activeTabInfo);
   const toastMessage = useSessionStore((s) => s.toastMessage);
-  const refreshActiveTab = useSessionStore((s) => s.refreshActiveTab);
+  const hydrateSessions = useSessionStore((s) => s.hydrateSessions);
+  const handlePanelTriggered = useSessionStore((s) => s.handlePanelTriggered);
+  const handleTabChanged = useSessionStore((s) => s.handleTabChanged);
+  const handleTabGroupRemoved = useSessionStore((s) => s.handleTabGroupRemoved);
   const stopAgentRun = useSessionStore((s) => s.stopAgentRun);
   const updatePlanState = useSessionStore((s) => s.updatePlanState);
   const resolvePermissionDecision = useSessionStore(
@@ -91,8 +100,7 @@ export function SidepanelApp() {
   }, [pendingRecordedDraft]);
 
   useEffect(() => {
-    void hydrate();
-    void refreshActiveTab();
+    void hydrate().then(() => hydrateSessions({ ensureGroupOnLoad: true }));
     void refreshWorkflowRecordingStatus();
     void consumePendingTaskPrefill().then((prefill) => {
       if (prefill?.prompt) {
@@ -103,7 +111,24 @@ export function SidepanelApp() {
       }
     });
 
+    const onPageHide = () => {
+      const store = useSessionStore.getState();
+      if (store.agentRunning) {
+        store.stopAgentRun('任务因面板关闭而中断');
+      }
+      void store.flushPersistence();
+    };
+    window.addEventListener('pagehide', onPageHide);
+
     if (hasChromeRuntime() && chrome.runtime.onMessage) {
+      let lifecyclePort: chrome.runtime.Port | null = null;
+      if (chrome.runtime.connect) {
+        lifecyclePort = chrome.runtime.connect({
+          name: SIDEPANEL_LIFECYCLE_PORT_NAME
+        });
+        setSidepanelLifecyclePort(lifecyclePort);
+      }
+
       chrome.runtime
         .sendMessage({ type: 'GET_PENDING_MCP_PERMISSIONS' })
         .then((resp: { ok?: boolean; items?: ExternalMcpPermissionItem[] } | undefined) => {
@@ -122,6 +147,24 @@ export function SidepanelApp() {
       const onMsg = (message: ExtensionRuntimeMessage) => {
         if (message?.type === 'USER_STOP_AGENT') {
           handleExternalUserStop();
+          return;
+        }
+        if (message?.type === 'SIDEPANEL_TRIGGERED') {
+          void (async () => {
+            const ownWindowId = await getOwnWindowId();
+            if (
+              typeof message.windowId === 'number' &&
+              ownWindowId !== null &&
+              message.windowId !== ownWindowId
+            ) {
+              return;
+            }
+            await handlePanelTriggered();
+          })();
+          return;
+        }
+        if (message?.type === 'TAB_GROUP_REMOVED_EVENT') {
+          handleTabGroupRemoved(message.groupId, message.sessionId);
           return;
         }
         if (message?.type === 'WORKFLOW_RECORD_STATE_BROADCAST' && message.state) {
@@ -166,28 +209,54 @@ export function SidepanelApp() {
       };
       chrome.runtime.onMessage.addListener(onMsg);
 
-      const onTabActivated = () => {
-        void refreshActiveTab();
+      // 只响应面板所在窗口的事件，避免多窗口时互相切换会话
+      const runIfOwnWindow = (windowId: number | undefined) => {
+        void getOwnWindowId().then((ownWindowId) => {
+          if (ownWindowId !== null && windowId !== ownWindowId) return;
+          void handleTabChanged();
+        });
       };
-      const onTabUpdated = (_tabId: number, changeInfo: { status?: string }) => {
-        if (changeInfo.status === 'complete') {
-          void refreshActiveTab();
+      const onTabActivated = (activeInfo: { windowId: number }) => {
+        runIfOwnWindow(activeInfo.windowId);
+      };
+      const onTabUpdated = (
+        _tabId: number,
+        changeInfo: { status?: string; groupId?: number },
+        tab?: { windowId?: number }
+      ) => {
+        if (changeInfo.status === 'complete' || changeInfo.groupId !== undefined) {
+          runIfOwnWindow(tab?.windowId);
+        }
+      };
+      const onWindowFocusChanged = (windowId: number) => {
+        if (windowId !== -1) {
+          runIfOwnWindow(windowId);
         }
       };
 
       chrome.tabs?.onActivated?.addListener(onTabActivated);
       chrome.tabs?.onUpdated?.addListener(onTabUpdated);
+      chrome.windows?.onFocusChanged?.addListener(onWindowFocusChanged);
 
       return () => {
+        window.removeEventListener('pagehide', onPageHide);
+        setSidepanelLifecyclePort(null);
+        lifecyclePort?.disconnect();
         chrome.runtime.onMessage.removeListener(onMsg);
         chrome.tabs?.onActivated?.removeListener(onTabActivated);
         chrome.tabs?.onUpdated?.removeListener(onTabUpdated);
+        chrome.windows?.onFocusChanged?.removeListener(onWindowFocusChanged);
       };
     }
-    return undefined;
+    return () => {
+      window.removeEventListener('pagehide', onPageHide);
+    };
   }, [
     hydrate,
-    refreshActiveTab,
+    hydrateSessions,
+    handlePanelTriggered,
+    handleTabChanged,
+    handleTabGroupRemoved,
     handleExternalUserStop,
     refreshWorkflowRecordingStatus,
     setWorkflowRecordingState,
@@ -227,7 +296,19 @@ export function SidepanelApp() {
   }, [developerMode]);
 
   const activeSession =
-    sessions.find((s) => s.id === activeSessionId) ?? sessions[0];
+    activeSessionId === DRAFT_SESSION_ID
+      ? {
+          id: DRAFT_SESSION_ID,
+          title: '新对话',
+          updatedAt: 0,
+          messages: []
+        }
+      : (sessions.find((s) => s.id === activeSessionId) ?? {
+          id: DRAFT_SESSION_ID,
+          title: '新对话',
+          updatedAt: 0,
+          messages: []
+        });
   const activeProfile =
     profiles.find((p) => p.id === activeProfileId) ?? profiles[0];
   const mainModelRef = activeProfile?.roles.navigator;
