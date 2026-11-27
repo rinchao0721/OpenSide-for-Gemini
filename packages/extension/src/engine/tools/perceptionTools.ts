@@ -1,7 +1,18 @@
-import type { AccessibilityTreeOptions, AccessibilityTreeResult } from '@gemini-chrome/shared';
+import type {
+  AccessibilityTreeOptions,
+  AccessibilityTreeResult,
+  AgentProfile,
+  ProviderConfig
+} from '@gemini-chrome/shared';
+import {
+  checkProviderCredentials,
+  completeOnce,
+  resolveProviderAndModel
+} from '../../llm/providerHub';
 import { cdpManager, EngineError } from '../cdpManager';
-import type { SemanticSearchResult } from '../a11yCore';
-import type { RegisteredTool } from './types';
+import type { SemanticSearchMatch, SemanticSearchResult } from '../a11yCore';
+import { SETTINGS_STORAGE_KEY } from '../securityGuard';
+import { throwIfAborted, type RegisteredTool } from './types';
 
 interface A11yInvokeResult<T> {
   missing?: boolean;
@@ -39,6 +50,216 @@ async function invokeA11yMethod<T>(
     throw new EngineError('CDP_COMMAND_FAILED', '无法在目标页面初始化无障碍树脚本');
   }
   return res.payload;
+}
+
+const SMALL_FAST_TIMEOUT_MS = 8000;
+const TREE_LINE_RE =
+  /^\s*-\s+([^\s"]+)\s+"((?:[^"\\]|\\.)*)"\s+\[ref=(ref_\d+)\](?:\s+\((.*)\))?/;
+const REF_ID_RE = /^ref_\d+$/;
+
+interface StoredSmallFastSettings {
+  providers?: ProviderConfig[];
+  profiles?: AgentProfile[];
+  activeProfileId?: string;
+}
+
+interface ParsedRefInfo {
+  refId: string;
+  role: string;
+  name: string;
+  center: { x: number; y: number };
+}
+
+function parseAccessibilityRefs(pageContent: string): Map<string, ParsedRefInfo> {
+  const map = new Map<string, ParsedRefInfo>();
+  for (const line of pageContent.split('\n')) {
+    const match = TREE_LINE_RE.exec(line);
+    if (!match) continue;
+    const role = match[1];
+    const name = match[2].replace(/\\"/g, '"');
+    const refId = match[3];
+    const attrs = match[4] ?? '';
+    const xMatch = /\bx=(-?\d+)/.exec(attrs);
+    const yMatch = /\by=(-?\d+)/.exec(attrs);
+    map.set(refId, {
+      refId,
+      role,
+      name,
+      center: {
+        x: xMatch ? Number(xMatch[1]) : 0,
+        y: yMatch ? Number(yMatch[1]) : 0
+      }
+    });
+  }
+  return map;
+}
+
+function parseSmallFastJson(rawText: string): Array<{ refId: string; reason: string }> {
+  const trimmed = rawText
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+  const start = trimmed.indexOf('[');
+  const end = trimmed.lastIndexOf(']');
+  if (start === -1 || end === -1 || end <= start) return [];
+
+  try {
+    const parsed = JSON.parse(trimmed.slice(start, end + 1)) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    const items: Array<{ refId: string; reason: string }> = [];
+    for (const entry of parsed) {
+      if (!entry || typeof entry !== 'object') continue;
+      const obj = entry as Record<string, unknown>;
+      const refId = typeof obj.refId === 'string' ? obj.refId.trim() : '';
+      if (!REF_ID_RE.test(refId)) continue;
+      const reason =
+        typeof obj.reason === 'string' && obj.reason.trim()
+          ? obj.reason.trim()
+          : 'small_fast 语义匹配';
+      items.push({ refId, reason });
+    }
+    return items;
+  } catch {
+    return [];
+  }
+}
+
+async function resolveSmallFastTarget(fallbackProfile: AgentProfile): Promise<{
+  provider: ProviderConfig;
+  modelId: string;
+} | null> {
+  if (typeof chrome === 'undefined' || !chrome.storage?.local) {
+    return null;
+  }
+  try {
+    const stored = await chrome.storage.local.get(SETTINGS_STORAGE_KEY);
+    const raw = stored?.[SETTINGS_STORAGE_KEY] as StoredSmallFastSettings | undefined;
+    const providers = Array.isArray(raw?.providers) ? raw.providers : [];
+    if (providers.length === 0) return null;
+
+    const profiles = Array.isArray(raw?.profiles) ? raw.profiles : [];
+    const activeProfile =
+      profiles.find((p) => p.id === raw?.activeProfileId) ??
+      profiles[0] ??
+      fallbackProfile;
+
+    const resolved = resolveProviderAndModel(providers, activeProfile.roles.smallFast);
+    if (!resolved) return null;
+    if (!checkProviderCredentials(resolved.provider).ok) return null;
+    return resolved;
+  } catch {
+    return null;
+  }
+}
+
+async function trySmallFastSemanticFind(
+  tabId: number,
+  query: string,
+  limit: number,
+  ctx: Parameters<RegisteredTool['execute']>[1]
+): Promise<(SemanticSearchResult & { mode: 'llm_small_fast'; modelId: string }) | null> {
+  const target = await resolveSmallFastTarget(ctx.profile);
+  if (!target) return null;
+
+  const tree = await invokeA11yMethod<AccessibilityTreeResult>(
+    tabId,
+    (optsArg: unknown) => {
+      const bridge = (
+        window as unknown as {
+          __geminiA11y?: {
+            buildTree: (opts: AccessibilityTreeOptions) => AccessibilityTreeResult;
+          };
+        }
+      ).__geminiA11y;
+      if (!bridge) return { missing: true };
+      return {
+        missing: false,
+        payload: bridge.buildTree(optsArg as AccessibilityTreeOptions)
+      };
+    },
+    [
+      {
+        filter: 'interactive',
+        maxDepth: 15,
+        maxChars: 18000,
+        redactSensitive: ctx.security.redactSensitiveFields
+      } satisfies AccessibilityTreeOptions
+    ]
+  );
+
+  const refMap = parseAccessibilityRefs(tree.pageContent);
+  if (refMap.size === 0) return null;
+
+  const timeoutController = new AbortController();
+  const onCtxAbort = () => timeoutController.abort();
+  if (ctx.signal.aborted) {
+    timeoutController.abort();
+  } else {
+    ctx.signal.addEventListener('abort', onCtxAbort, { once: true });
+  }
+  const timer = setTimeout(() => timeoutController.abort(), SMALL_FAST_TIMEOUT_MS);
+
+  try {
+    const completion = await completeOnce({
+      provider: target.provider,
+      modelId: target.modelId,
+      temperature: 0,
+      maxOutputTokens: 512,
+      thinkingEnabled: false,
+      signal: timeoutController.signal,
+      systemPrompt:
+        '你是网页交互元素语义定位器。只能从给定无障碍树中选择真实存在的 [ref=ref_x]，禁止编造不存在的 refId。仅返回 JSON 数组，不要输出多余说明。',
+      messages: [
+        {
+          role: 'user',
+          parts: [
+            {
+              type: 'text',
+              text: `检索目标：${query}\n最多返回 ${limit} 个最匹配的交互元素，严格输出 JSON 数组格式：[{"refId":"ref_1","reason":"简短匹配理由"}]\n\n页面交互元素树：\n${tree.pageContent}`
+            }
+          ]
+        }
+      ]
+    });
+
+    const parsed = parseSmallFastJson(completion.text);
+    const seen = new Set<string>();
+    const matches: SemanticSearchMatch[] = [];
+
+    for (const item of parsed) {
+      if (seen.has(item.refId)) continue;
+      const realNode = refMap.get(item.refId);
+      if (!realNode) continue;
+      seen.add(item.refId);
+      matches.push({
+        refId: realNode.refId,
+        role: realNode.role,
+        name: realNode.name,
+        score: Math.max(10, 100 - matches.length * 5),
+        reason: item.reason,
+        center: realNode.center
+      });
+      if (matches.length >= limit) break;
+    }
+
+    if (matches.length === 0) return null;
+
+    return {
+      query,
+      matches,
+      rerankPending: false,
+      rerankHookNote: `已通过 ${target.modelId} 完成语义定位`,
+      mode: 'llm_small_fast',
+      modelId: target.modelId
+    };
+  } catch {
+    throwIfAborted(ctx.signal);
+    return null;
+  } finally {
+    clearTimeout(timer);
+    ctx.signal.removeEventListener('abort', onCtxAbort);
+  }
 }
 
 export const perceptionTools: RegisteredTool[] = [
@@ -172,14 +393,29 @@ export const perceptionTools: RegisteredTool[] = [
     },
     requiresTab: true,
     execute: async (input, ctx) => {
+      throwIfAborted(ctx.signal);
       const tabId = ctx.tabId!;
       const query = typeof input.query === 'string' ? input.query.trim() : '';
       if (!query) {
         throw new EngineError('INVALID_INPUT', 'find 工具需要非空的 query 参数');
       }
-      const limit = typeof input.limit === 'number' ? input.limit : 10;
+      const limit = Math.max(1, typeof input.limit === 'number' ? input.limit : 10);
 
-      const result = await invokeA11yMethod<SemanticSearchResult>(
+      const llmResult = await trySmallFastSemanticFind(tabId, query, limit, ctx);
+      if (llmResult) {
+        const summary = llmResult.matches
+          .map(
+            (m) => `[${m.refId}] ${m.role} "${m.name}" (score=${m.score}, ${m.reason})`
+          )
+          .join('\n');
+        return {
+          tabId,
+          text: summary,
+          data: llmResult
+        };
+      }
+
+      const localResult = await invokeA11yMethod<SemanticSearchResult>(
         tabId,
         (qArg: unknown, limitArg: unknown) => {
           const bridge = (
@@ -199,9 +435,9 @@ export const perceptionTools: RegisteredTool[] = [
       );
 
       const summary =
-        result.matches.length === 0
+        localResult.matches.length === 0
           ? `未找到匹配 "${query}" 的页面元素`
-          : result.matches
+          : localResult.matches
               .map(
                 (m) =>
                   `[${m.refId}] ${m.role} "${m.name}" (score=${m.score}, ${m.reason})`
@@ -211,7 +447,10 @@ export const perceptionTools: RegisteredTool[] = [
       return {
         tabId,
         text: summary,
-        data: result
+        data: {
+          ...localResult,
+          mode: 'local_fallback'
+        }
       };
     }
   },
