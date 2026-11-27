@@ -1,10 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
-  Clock,
   Download,
   Film,
-  HardDrive,
-  Layers,
   Moon,
   Sun,
   Trash2
@@ -14,6 +11,13 @@ import {
   type GifExportRecord
 } from '@gemini-chrome/shared';
 import { GeminiLogo } from '../components/GeminiLogo';
+import { M3Select } from '../components/M3Select';
+import {
+  useDocumentLocale,
+  useT,
+  type Locale,
+  type UiLanguagePref
+} from '../i18n';
 import { hasChromeStorage } from '../lib/chrome';
 import { useSettingsStore } from '../stores/settingsStore';
 
@@ -25,17 +29,23 @@ function formatBytes(bytes: number): string {
 }
 
 function formatDuration(ms: number): string {
-  if (!Number.isFinite(ms) || ms <= 0) return '0.0s';
+  if (!Number.isFinite(ms) || ms <= 0) return '0.0 s';
   if (ms < 1000) return `${Math.round(ms)} ms`;
-  return `${(ms / 1000).toFixed(1)}s`;
+  return `${(ms / 1000).toFixed(1)} s`;
 }
 
-function formatDateTime(ts: number): string {
-  if (!Number.isFinite(ts) || ts <= 0) return '未知时间';
+function formatDateTime(ts: number, locale: Locale, fallback: string): string {
+  if (!Number.isFinite(ts) || ts <= 0) return fallback;
   try {
-    return new Date(ts).toLocaleString('zh-CN', { hour12: false });
+    return new Intl.DateTimeFormat(locale === 'zh' ? 'zh-CN' : 'en', {
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false
+    }).format(new Date(ts));
   } catch {
-    return '未知时间';
+    return fallback;
   }
 }
 
@@ -86,9 +96,14 @@ async function writeGifExports(records: GifExportRecord[]): Promise<void> {
 }
 
 export function GifViewerApp() {
+  useDocumentLocale('common.pageTitle.gifViewer');
+  const { t, locale } = useT();
+
   const hydrate = useSettingsStore((s) => s.hydrate);
   const themeMode = useSettingsStore((s) => s.themeMode);
   const toggleThemeMode = useSettingsStore((s) => s.toggleThemeMode);
+  const uiLanguage = useSettingsStore((s) => s.uiLanguage);
+  const setUiLanguage = useSettingsStore((s) => s.setUiLanguage);
 
   const [records, setRecords] = useState<GifExportRecord[]>([]);
   const [selectedId, setSelectedId] = useState<string>(() => {
@@ -141,16 +156,17 @@ export function GifViewerApp() {
     records.find((r) => r.id === selectedId) ?? records[0] ?? null;
 
   const handleDownload = (record: GifExportRecord) => {
+    const filename = `gemini-chrome-${record.id}.gif`;
     try {
       const anchor = document.createElement('a');
       anchor.href = record.dataUrl;
-      anchor.download = `gemini-chrome-${record.id}.gif`;
+      anchor.download = filename;
       document.body.appendChild(anchor);
       anchor.click();
       anchor.remove();
-      showNotice(`已开始下载 gemini-chrome-${record.id}.gif`);
+      showNotice(t('pages.gifViewer.notice.downloadStarted', { filename }));
     } catch {
-      showNotice('触发下载失败，请右键动图另存为');
+      showNotice(t('pages.gifViewer.notice.downloadFailed'));
     }
   };
 
@@ -159,14 +175,14 @@ export function GifViewerApp() {
     await writeGifExports(next);
     setRecords(next);
     setSelectedId((prev) => (prev === id ? (next[0]?.id ?? '') : prev));
-    showNotice('已删除该条导出记录');
+    showNotice(t('pages.gifViewer.notice.deletedOne'));
   };
 
   const handleClearAll = async () => {
     await writeGifExports([]);
     setRecords([]);
     setSelectedId('');
-    showNotice('已清空全部 GIF 导出记录');
+    showNotice(t('pages.gifViewer.notice.clearedAll'));
   };
 
   return (
@@ -177,181 +193,188 @@ export function GifViewerApp() {
         color: 'var(--m3-text)'
       }}
     >
-      <div className="mx-auto flex w-full max-w-[820px] flex-col gap-4">
-        <header
-          className="flex items-center justify-between gap-3 rounded-2xl px-4 py-3"
-          style={{
-            backgroundColor: 'var(--m3-bg)',
-            boxShadow: 'var(--m3-shadow-shell)'
-          }}
-        >
-          <div className="flex items-center gap-2.5">
-            <GeminiLogo size={20} />
-            <div>
-              <h1 className="m-0 text-[15px] font-semibold text-[var(--m3-text)]">
-                操作回放 GIF 查看器
-              </h1>
-              <p className="m-0 text-[11px] text-[var(--m3-text-2)]">
-                预览并下载智能体操作过程录制生成的动画文件
-              </p>
-            </div>
+      <div className="mx-auto flex w-full max-w-[880px] flex-col gap-4">
+        <header className="flex flex-wrap items-center gap-2.5">
+          <GeminiLogo size={22} />
+          <h1 className="m-0 text-[15px] font-semibold text-[var(--m3-text)]">
+            {t('pages.gifViewer.title')}
+          </h1>
+          <div className="flex-1" />
+          <div className="w-[140px]">
+            <M3Select
+              ariaLabel={t('common.language.label')}
+              value={uiLanguage}
+              onValueChange={(v) => setUiLanguage(v as UiLanguagePref)}
+              options={[
+                { value: 'system', label: t('common.language.system') },
+                { value: 'zh', label: t('common.language.zh') },
+                { value: 'en', label: t('common.language.en') }
+              ]}
+            />
           </div>
-
-          <div className="flex items-center gap-2">
-            {records.length > 0 ? (
-              <button
-                type="button"
-                onClick={() => void handleClearAll()}
-                className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border-0 px-3 text-[11.5px] font-medium"
-                style={{
-                  backgroundColor: 'var(--m3-err-bg)',
-                  color: 'var(--m3-err)'
-                }}
-              >
-                <Trash2 size={13} />
-                <span>清空全部</span>
-              </button>
-            ) : null}
-            <button
-              type="button"
-              onClick={toggleThemeMode}
-              aria-label="切换浅色或夜间主题"
-              className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border-0"
-              style={{
-                backgroundColor: 'var(--m3-surface)',
-                color: 'var(--m3-text-2)'
-              }}
-            >
-              {themeMode === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={toggleThemeMode}
+            aria-label={t('common.theme.toggle')}
+            className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full border-0"
+            style={{
+              backgroundColor: 'var(--m3-bg)',
+              color: 'var(--m3-text-2)'
+            }}
+          >
+            {themeMode === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
+          </button>
         </header>
 
         {loading ? (
           <div
-            className="flex h-64 items-center justify-center rounded-2xl text-[12.5px] text-[var(--m3-text-2)]"
-            style={{ backgroundColor: 'var(--m3-bg)' }}
-          >
-            正在读取本地 GIF 导出记录...
-          </div>
-        ) : activeRecord ? (
-          <div
-            className="flex flex-col gap-4 rounded-2xl p-4"
+            className="flex h-64 items-center justify-center rounded-[20px] text-[12.5px] text-[var(--m3-text-2)]"
             style={{
               backgroundColor: 'var(--m3-bg)',
               boxShadow: 'var(--m3-shadow-shell)'
             }}
           >
+            {t('pages.gifViewer.loading')}
+          </div>
+        ) : activeRecord ? (
+          <div className="grid grid-cols-1 gap-3.5 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
             <div
-              className="flex min-h-[260px] items-center justify-center overflow-hidden rounded-xl p-3"
-              style={{ backgroundColor: 'var(--m3-surface)' }}
+              className="min-w-0 rounded-[20px] p-3"
+              style={{
+                backgroundColor: 'var(--m3-bg)',
+                boxShadow: 'var(--m3-shadow-shell)'
+              }}
             >
-              <img
-                src={activeRecord.dataUrl}
-                alt={`操作回放 ${activeRecord.id}`}
-                className="max-h-[460px] max-w-full rounded-lg object-contain"
-              />
+              <div
+                className="flex aspect-[16/10] w-full items-center justify-center overflow-hidden rounded-xl"
+                style={{ backgroundColor: 'var(--m3-surface)' }}
+              >
+                <img
+                  src={activeRecord.dataUrl}
+                  alt={t('pages.gifViewer.altReplay', { id: activeRecord.id })}
+                  className="max-h-full max-w-full object-contain"
+                />
+              </div>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-2 text-[11.5px]">
-                <span
-                  className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 font-mono"
-                  style={{
-                    backgroundColor: 'var(--m3-surface)',
-                    color: 'var(--m3-text)'
-                  }}
-                >
-                  <Film size={12} className="text-[var(--m3-primary)]" />
-                  {activeRecord.width} × {activeRecord.height}
+            <div
+              className="flex flex-col rounded-[20px] p-4"
+              style={{
+                backgroundColor: 'var(--m3-bg)',
+                boxShadow: 'var(--m3-shadow-shell)'
+              }}
+            >
+              <div className="mb-1.5 font-mono text-[14px] font-semibold text-[var(--m3-text)]">
+                {activeRecord.width} × {activeRecord.height}
+              </div>
+
+              <div className="flex items-center justify-between gap-2 py-2 text-[12.5px]">
+                <span className="text-[var(--m3-text-2)]">
+                  {t('pages.gifViewer.framesLabel')}
                 </span>
-                <span
-                  className="inline-flex items-center gap-1 rounded-full px-2.5 py-1"
-                  style={{
-                    backgroundColor: 'var(--m3-surface)',
-                    color: 'var(--m3-text-2)'
-                  }}
-                >
-                  <Layers size={12} />
-                  {activeRecord.frameCount} 帧
+                <span className="font-semibold text-[var(--m3-text)]">
+                  {activeRecord.frameCount}
                 </span>
-                <span
-                  className="inline-flex items-center gap-1 rounded-full px-2.5 py-1"
-                  style={{
-                    backgroundColor: 'var(--m3-surface)',
-                    color: 'var(--m3-text-2)'
-                  }}
-                >
-                  <Clock size={12} />
+              </div>
+              <div
+                className="flex items-center justify-between gap-2 py-2 text-[12.5px]"
+                style={{ borderTop: '1px solid var(--m3-outline)' }}
+              >
+                <span className="text-[var(--m3-text-2)]">
+                  {t('pages.gifViewer.durationLabel')}
+                </span>
+                <span className="font-semibold text-[var(--m3-text)]">
                   {formatDuration(activeRecord.durationMs)}
                 </span>
-                <span
-                  className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 font-mono"
-                  style={{
-                    backgroundColor: 'var(--m3-surface)',
-                    color: 'var(--m3-text-2)'
-                  }}
-                >
-                  <HardDrive size={12} />
+              </div>
+              <div
+                className="flex items-center justify-between gap-2 py-2 text-[12.5px]"
+                style={{ borderTop: '1px solid var(--m3-outline)' }}
+              >
+                <span className="text-[var(--m3-text-2)]">
+                  {t('pages.gifViewer.sizeLabel')}
+                </span>
+                <span className="font-mono font-semibold text-[var(--m3-text)]">
                   {formatBytes(activeRecord.byteSize)}
                 </span>
-                <span className="text-[11px] text-[var(--m3-text-3)]">
-                  生成于 {formatDateTime(activeRecord.createdAt)}
+              </div>
+              <div
+                className="flex items-center justify-between gap-2 py-2 text-[12.5px]"
+                style={{ borderTop: '1px solid var(--m3-outline)' }}
+              >
+                <span className="text-[var(--m3-text-2)]">
+                  {t('pages.gifViewer.createdLabel')}
+                </span>
+                <span className="font-semibold text-[var(--m3-text)]">
+                  {formatDateTime(
+                    activeRecord.createdAt,
+                    locale,
+                    t('pages.gifViewer.unknownTime')
+                  )}
                 </span>
               </div>
 
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => void handleDeleteOne(activeRecord.id)}
-                  className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border-0 px-3.5 text-[11.5px] font-medium"
-                  style={{
-                    backgroundColor: 'var(--m3-surface-high)',
-                    color: 'var(--m3-text)'
-                  }}
-                >
-                  <Trash2 size={13} />
-                  <span>删除</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleDownload(activeRecord)}
-                  className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border-0 px-4 text-[11.5px] font-medium"
-                  style={{
-                    backgroundColor: 'var(--m3-primary)',
-                    color: 'var(--m3-on-primary)'
-                  }}
-                >
-                  <Download size={13} />
-                  <span>下载 GIF</span>
-                </button>
-              </div>
+              <div className="flex-1" />
+
+              <button
+                type="button"
+                onClick={() => handleDownload(activeRecord)}
+                className="mt-3 inline-flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 rounded-full border-0 text-[12.5px] font-medium"
+                style={{
+                  backgroundColor: 'var(--m3-primary)',
+                  color: 'var(--m3-on-primary)'
+                }}
+              >
+                <Download size={16} />
+                <span>{t('pages.gifViewer.download')}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleDeleteOne(activeRecord.id)}
+                className="mt-1 inline-flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 rounded-full border-0 bg-transparent text-[12.5px] font-medium text-[var(--m3-err)] hover:bg-[var(--m3-err-bg)]"
+              >
+                <Trash2 size={16} />
+                <span>{t('pages.gifViewer.delete')}</span>
+              </button>
             </div>
           </div>
         ) : (
           <div
-            className="flex flex-col items-center justify-center gap-2 rounded-2xl px-6 py-14 text-center"
-            style={{ backgroundColor: 'var(--m3-bg)' }}
+            className="flex flex-col items-center justify-center gap-2 rounded-[20px] px-6 py-14 text-center"
+            style={{
+              backgroundColor: 'var(--m3-bg)',
+              boxShadow: 'var(--m3-shadow-shell)'
+            }}
           >
             <Film size={28} className="text-[var(--m3-text-3)]" />
-            <div className="text-[13px] font-medium text-[var(--m3-text)]">
-              暂无已导出的操作回放 GIF
+            <div className="text-[14px] font-semibold text-[var(--m3-text)]">
+              {t('pages.gifViewer.emptyTitle')}
             </div>
-            <div className="max-w-[380px] text-[11.5px] leading-relaxed text-[var(--m3-text-2)]">
-              在侧边栏中完成网页操作后，可通过斜杠菜单中的「导出操作 GIF」将操作过程编码并保存至此。
+            <div className="max-w-[400px] text-[12px] leading-relaxed text-[var(--m3-text-2)]">
+              {t('pages.gifViewer.emptyDesc')}
             </div>
           </div>
         )}
 
         {records.length > 0 ? (
-          <section
-            className="flex flex-col gap-2.5 rounded-2xl p-4"
-            style={{ backgroundColor: 'var(--m3-bg)' }}
-          >
-            <div className="text-[12.5px] font-semibold text-[var(--m3-text)]">
-              最近导出记录（{records.length}）
+          <section className="flex flex-col gap-2.5 pt-1">
+            <div className="flex items-center gap-2">
+              <span className="text-[12.5px] font-semibold text-[var(--m3-text)]">
+                {t('pages.gifViewer.recentTitle')}
+              </span>
+              <span className="text-[11px] text-[var(--m3-text-3)]">
+                {t('pages.gifViewer.recentCount', { count: records.length })}
+              </span>
+              <div className="flex-1" />
+              <button
+                type="button"
+                onClick={() => void handleClearAll()}
+                className="cursor-pointer border-0 bg-transparent p-0 text-[12px] font-medium text-[var(--m3-text-2)] hover:text-[var(--m3-err)]"
+              >
+                {t('pages.gifViewer.clearAll')}
+              </button>
             </div>
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+            <div className="flex gap-2.5 overflow-x-auto p-1 -m-1">
               {records.map((item) => {
                 const isSelected = activeRecord?.id === item.id;
                 return (
@@ -359,27 +382,24 @@ export function GifViewerApp() {
                     key={item.id}
                     type="button"
                     onClick={() => setSelectedId(item.id)}
-                    className="flex cursor-pointer flex-col gap-1 rounded-xl border-0 p-3 text-left transition-colors"
+                    title={`${item.width}×${item.height} · ${formatDateTime(
+                      item.createdAt,
+                      locale,
+                      t('pages.gifViewer.unknownTime')
+                    )}`}
+                    className="aspect-[16/10] w-[112px] flex-none cursor-pointer overflow-hidden rounded-xl border-0 p-0"
                     style={{
-                      backgroundColor: isSelected
-                        ? 'var(--m3-primary-container)'
-                        : 'var(--m3-surface)',
-                      color: isSelected
-                        ? 'var(--m3-on-primary-container)'
-                        : 'var(--m3-text)'
+                      backgroundColor: 'var(--m3-bg)',
+                      boxShadow: isSelected
+                        ? '0 0 0 2px var(--m3-primary)'
+                        : 'var(--m3-shadow-shell)'
                     }}
                   >
-                    <div className="flex items-center justify-between gap-2 text-[11.5px] font-semibold">
-                      <span className="truncate font-mono">
-                        {item.width}×{item.height} · {item.frameCount} 帧
-                      </span>
-                      <span className="shrink-0 text-[10.5px] opacity-80">
-                        {formatBytes(item.byteSize)}
-                      </span>
-                    </div>
-                    <div className="truncate text-[10.5px] opacity-75">
-                      {formatDateTime(item.createdAt)}
-                    </div>
+                    <img
+                      src={item.dataUrl}
+                      alt={t('pages.gifViewer.altReplay', { id: item.id })}
+                      className="h-full w-full object-cover"
+                    />
                   </button>
                 );
               })}
