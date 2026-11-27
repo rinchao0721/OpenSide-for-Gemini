@@ -3,6 +3,8 @@ import * as Popover from '@radix-ui/react-popover';
 import {
   Check,
   History,
+  Loader2,
+  Minimize2,
   Moon,
   Plus,
   Settings,
@@ -35,8 +37,11 @@ export function SidepanelHeader({
 
   const sessions = useSessionStore((s) => s.sessions);
   const activeSessionId = useSessionStore((s) => s.activeSessionId);
+  const agentRunning = useSessionStore((s) => s.agentRunning);
+  const compactingSession = useSessionStore((s) => s.compactingSession);
   const selectSession = useSessionStore((s) => s.selectSession);
   const createNewSession = useSessionStore((s) => s.createNewSession);
+  const compactActiveSession = useSessionStore((s) => s.compactActiveSession);
 
   return (
     <header
@@ -127,6 +132,22 @@ export function SidepanelHeader({
       </div>
 
       <div className="flex shrink-0 items-center gap-0.5">
+        <M3Tooltip label={compactingSession ? '正在压缩摘要...' : '压缩摘要（精简上下文）'}>
+          <button
+            type="button"
+            disabled={compactingSession || agentRunning}
+            onClick={() => void compactActiveSession()}
+            aria-label="压缩会话摘要"
+            className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-[var(--m3-text-2)] transition-colors hover:bg-[var(--m3-surface-high)] hover:text-[var(--m3-text)] disabled:cursor-not-allowed disabled:opacity-45"
+          >
+            {compactingSession ? (
+              <Loader2 size={13} className="animate-spin text-[var(--m3-primary)]" />
+            ) : (
+              <Minimize2 size={13} />
+            )}
+          </button>
+        </M3Tooltip>
+
         <M3Tooltip label="工具调试台 (23 个引擎工具)">
           <button
             type="button"

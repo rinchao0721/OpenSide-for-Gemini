@@ -57,6 +57,14 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
   const [customApiKey, setCustomApiKey] = useState('');
   const [pinging, setPinging] = useState(false);
   const [fetching, setFetching] = useState(false);
+  const [pingFeedback, setPingFeedback] = useState<{
+    ok: boolean;
+    text: string;
+  } | null>(null);
+  const [fetchFeedback, setFetchFeedback] = useState<{
+    ok: boolean;
+    text: string;
+  } | null>(null);
 
   const filtered = providers.filter((p) =>
     p.name.toLowerCase().includes(searchQuery.trim().toLowerCase())
@@ -73,22 +81,45 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
     setSelectedId(newId);
     setCustomName('');
     setCustomApiKey('');
+    setPingFeedback(null);
+    setFetchFeedback(null);
     setCustomDialogOpen(false);
     onNotify('已添加自定义 OpenAI 兼容服务商');
   };
 
   const handlePing = async (providerId: string) => {
     setPinging(true);
+    setPingFeedback(null);
     const res = await pingProvider(providerId);
     setPinging(false);
-    onNotify(res.ok ? `连通性检测通过：${res.ms} ms` : '请先填写有效的接口地址');
+    if (res.ok) {
+      const msg = res.message || `连通性检测通过：${res.ms} ms`;
+      setPingFeedback({ ok: true, text: msg });
+      onNotify(msg);
+    } else {
+      const errText = res.error || '连通性检测失败，请检查密钥与网络配置';
+      setPingFeedback({ ok: false, text: errText });
+      onNotify(errText);
+    }
   };
 
   const handleFetchModels = async (providerId: string) => {
     setFetching(true);
-    const added = await fetchProviderModels(providerId);
+    setFetchFeedback(null);
+    const res = await fetchProviderModels(providerId);
     setFetching(false);
-    onNotify(added > 0 ? `已拉取并新增 ${added} 个模型` : '当前模型列表已是最新');
+    if (res.ok) {
+      const msg =
+        res.added > 0
+          ? `已拉取远端列表并新增 ${res.added} 个模型（共 ${res.total} 个）`
+          : `远端同步完成，当前 ${res.total} 个模型已是最新`;
+      setFetchFeedback({ ok: true, text: msg });
+      onNotify(msg);
+    } else {
+      const errText = res.error || '拉取模型列表失败';
+      setFetchFeedback({ ok: false, text: errText });
+      onNotify(errText);
+    }
   };
 
   const handleAddManualModel = () => {
@@ -139,6 +170,8 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
                   setSelectedId(prov.id);
                   setShowKey(false);
                   setManualModelOpen(false);
+                  setPingFeedback(null);
+                  setFetchFeedback(null);
                 }}
                 className="flex w-full cursor-pointer items-center gap-2 rounded-[10px] border-0 px-2 py-2 text-left transition-colors"
                 style={{
@@ -234,6 +267,8 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
                   onClick={() => {
                     removeProvider(selectedProvider.id);
                     setSelectedId(providers[0]?.id ?? '');
+                    setPingFeedback(null);
+                    setFetchFeedback(null);
                     onNotify('已删除自定义服务商');
                   }}
                   aria-label="删除服务商"
@@ -382,12 +417,26 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
                   }}
                 >
                   {selectedProvider.lastPingStatus === 'ok'
-                    ? `${selectedProvider.lastPingMs ?? 120} ms · 正常`
+                    ? `${selectedProvider.lastPingMs ?? 0} ms · 正常`
                     : selectedProvider.lastPingStatus === 'error'
                       ? '连接异常'
                       : '待检测'}
                 </span>
               </div>
+
+              {pingFeedback ? (
+                <div
+                  className="rounded-lg px-2.5 py-2 text-[11px] leading-relaxed break-words"
+                  style={{
+                    backgroundColor: pingFeedback.ok
+                      ? 'var(--m3-ok-bg)'
+                      : 'var(--m3-err-bg)',
+                    color: pingFeedback.ok ? 'var(--m3-ok)' : 'var(--m3-err)'
+                  }}
+                >
+                  {pingFeedback.text}
+                </div>
+              ) : null}
             </div>
           )}
 
@@ -432,11 +481,64 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
                     options={[
                       { value: 'us-central1', label: 'us-central1' },
                       { value: 'asia-northeast1', label: 'asia-northeast1' },
-                      { value: 'europe-west4', label: 'europe-west4' }
+                      { value: 'europe-west4', label: 'europe-west4' },
+                      { value: 'global', label: 'global' }
                     ]}
                   />
                 </div>
               </div>
+
+              <div>
+                <label className="mb-1 block text-[10.5px] font-semibold text-[var(--m3-text-2)]">
+                  Bearer Token（直连时必填）
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type={showKey ? 'text' : 'password'}
+                    value={selectedProvider.apiKey ?? ''}
+                    onChange={(e) =>
+                      updateProvider(selectedProvider.id, { apiKey: e.target.value })
+                    }
+                    placeholder="输入 OAuth2 Access Token（gcloud auth print-access-token）"
+                    className="h-8 min-w-0 flex-1 rounded-[10px] border border-transparent px-2.5 text-[11.5px] outline-none focus:border-[var(--m3-primary)]"
+                    style={{
+                      backgroundColor: 'var(--m3-bg)',
+                      color: 'var(--m3-text)'
+                    }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowKey((v) => !v)}
+                    className="h-8 cursor-pointer rounded-full border-0 px-3 text-[11px] font-medium"
+                    style={{
+                      backgroundColor: 'var(--m3-surface-high)',
+                      color: 'var(--m3-text)'
+                    }}
+                  >
+                    {showKey ? '隐藏' : '显示'}
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-[10.5px] font-semibold text-[var(--m3-text-2)]">
+                  自定义 ADC 代理 Base URL（可选）
+                </label>
+                <input
+                  type="text"
+                  value={selectedProvider.baseUrl ?? ''}
+                  onChange={(e) =>
+                    updateProvider(selectedProvider.id, { baseUrl: e.target.value })
+                  }
+                  placeholder="例如 http://127.0.0.1:8080/v1（留空则直连 Vertex AI 官方端点）"
+                  className="h-8 w-full rounded-[10px] border border-transparent px-2.5 text-[11.5px] outline-none focus:border-[var(--m3-primary)]"
+                  style={{
+                    backgroundColor: 'var(--m3-bg)',
+                    color: 'var(--m3-text)'
+                  }}
+                />
+              </div>
+
               <div className="flex items-end justify-between gap-3">
                 <div className="min-w-0 flex-1">
                   <label className="mb-1 block text-[10.5px] font-semibold text-[var(--m3-text-2)]">
@@ -460,7 +562,7 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
                   type="button"
                   disabled={pinging}
                   onClick={() => void handlePing(selectedProvider.id)}
-                  className="h-8 shrink-0 cursor-pointer rounded-full border-0 px-3.5 text-[11px] font-medium"
+                  className="h-8 shrink-0 cursor-pointer rounded-full border-0 px-3.5 text-[11px] font-medium disabled:opacity-60"
                   style={{
                     backgroundColor: 'var(--m3-primary)',
                     color: 'var(--m3-on-primary)'
@@ -469,6 +571,47 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
                   {pinging ? '检测中...' : '检测连通性'}
                 </button>
               </div>
+
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="text-[var(--m3-text-2)]">最近连通性状态</span>
+                <span
+                  className="rounded-full px-2 py-0.5 text-[10px] font-medium"
+                  style={{
+                    backgroundColor:
+                      selectedProvider.lastPingStatus === 'ok'
+                        ? 'var(--m3-ok-bg)'
+                        : selectedProvider.lastPingStatus === 'error'
+                          ? 'var(--m3-err-bg)'
+                          : 'var(--m3-surface-high)',
+                    color:
+                      selectedProvider.lastPingStatus === 'ok'
+                        ? 'var(--m3-ok)'
+                        : selectedProvider.lastPingStatus === 'error'
+                          ? 'var(--m3-err)'
+                          : 'var(--m3-text-2)'
+                  }}
+                >
+                  {selectedProvider.lastPingStatus === 'ok'
+                    ? `${selectedProvider.lastPingMs ?? 0} ms · 正常`
+                    : selectedProvider.lastPingStatus === 'error'
+                      ? '连接异常'
+                      : '待检测'}
+                </span>
+              </div>
+
+              {pingFeedback ? (
+                <div
+                  className="rounded-lg px-2.5 py-2 text-[11px] leading-relaxed break-words"
+                  style={{
+                    backgroundColor: pingFeedback.ok
+                      ? 'var(--m3-ok-bg)'
+                      : 'var(--m3-err-bg)',
+                    color: pingFeedback.ok ? 'var(--m3-ok)' : 'var(--m3-err)'
+                  }}
+                >
+                  {pingFeedback.text}
+                </div>
+              ) : null}
             </div>
           )}
 
@@ -491,7 +634,7 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
                   type="button"
                   disabled={pinging}
                   onClick={() => void handlePing(selectedProvider.id)}
-                  className="h-7 shrink-0 cursor-pointer rounded-full border-0 px-3 text-[11px] font-medium"
+                  className="h-7 shrink-0 cursor-pointer rounded-full border-0 px-3 text-[11px] font-medium disabled:opacity-60"
                   style={{
                     backgroundColor: 'var(--m3-primary-container)',
                     color: 'var(--m3-on-primary-container)'
@@ -518,6 +661,19 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
                     : '待安装宿主（阶段 4 激活）'}
                 </span>
               </div>
+              {pingFeedback ? (
+                <div
+                  className="rounded-lg px-2.5 py-2 text-[11px] leading-relaxed break-words"
+                  style={{
+                    backgroundColor: pingFeedback.ok
+                      ? 'var(--m3-ok-bg)'
+                      : 'var(--m3-warn-bg)',
+                    color: pingFeedback.ok ? 'var(--m3-ok)' : 'var(--m3-warn)'
+                  }}
+                >
+                  {pingFeedback.text}
+                </div>
+              ) : null}
             </div>
           )}
 
@@ -549,14 +705,14 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
                   type="button"
                   disabled={fetching}
                   onClick={() => void handleFetchModels(selectedProvider.id)}
-                  className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-full border-0 px-3 text-[11px] font-medium"
+                  className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-full border-0 px-3 text-[11px] font-medium disabled:opacity-60"
                   style={{
                     backgroundColor: 'var(--m3-surface-high)',
                     color: 'var(--m3-text)'
                   }}
                 >
                   <RefreshCw size={11} className={fetching ? 'animate-spin' : ''} />
-                  <span>拉取模型</span>
+                  <span>{fetching ? '拉取中...' : '拉取模型'}</span>
                 </button>
                 <button
                   type="button"
@@ -572,6 +728,20 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
                 </button>
               </div>
             </div>
+
+            {fetchFeedback ? (
+              <div
+                className="rounded-lg px-2.5 py-2 text-[11px] leading-relaxed break-words"
+                style={{
+                  backgroundColor: fetchFeedback.ok
+                    ? 'var(--m3-ok-bg)'
+                    : 'var(--m3-err-bg)',
+                  color: fetchFeedback.ok ? 'var(--m3-ok)' : 'var(--m3-err)'
+                }}
+              >
+                {fetchFeedback.text}
+              </div>
+            ) : null}
 
             {manualModelOpen ? (
               <div className="flex items-center gap-2">

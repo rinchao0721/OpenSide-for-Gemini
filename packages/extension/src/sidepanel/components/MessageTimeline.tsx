@@ -3,6 +3,7 @@ import {
   Check,
   ChevronDown,
   Copy,
+  Settings,
   ShieldAlert,
   Sparkles,
   Wrench
@@ -16,9 +17,11 @@ import type {
 
 interface MessageTimelineProps {
   messages: ChatMessage[];
+  credentialGuideMessageIds?: string[];
   onPlanDecision: (messageId: string, state: PlanApprovalState) => void;
   onPermissionDecision: (messageId: string, decision: PermissionDecision) => void;
   onFocusComposerForAdjust: () => void;
+  onOpenOptions?: () => void;
 }
 
 function StatusTag({
@@ -187,6 +190,14 @@ function ToolTimelineBlock({ toolCalls }: { toolCalls: ToolCallRecord[] }) {
                   <div className="text-[11px] text-[var(--m3-text-2)]">
                     {tc.summary}
                   </div>
+                  {tc.inputPreview ? (
+                    <div
+                      className="rounded-lg px-2 py-1 font-mono text-[10px] break-words text-[var(--m3-text-3)]"
+                      style={{ backgroundColor: 'var(--m3-surface-low)' }}
+                    >
+                      参数：{tc.inputPreview}
+                    </div>
+                  ) : null}
                   {tc.outputPreview ? (
                     <div
                       className="rounded-lg px-2 py-1.5 font-mono text-[10.5px] break-words text-[var(--m3-text-2)]"
@@ -211,7 +222,7 @@ function ToolTimelineBlock({ toolCalls }: { toolCalls: ToolCallRecord[] }) {
                       <img
                         src={tc.screenshotDataUrl}
                         alt="页面采样缩略图"
-                        className="block h-16 w-full rounded object-cover"
+                        className="block max-h-28 w-full rounded object-contain"
                       />
                     </div>
                   ) : null}
@@ -262,9 +273,11 @@ function CodeBlockView({ lang, code }: { lang: string; code: string }) {
 
 export function MessageTimeline({
   messages,
+  credentialGuideMessageIds = [],
   onPlanDecision,
   onPermissionDecision,
-  onFocusComposerForAdjust
+  onFocusComposerForAdjust,
+  onOpenOptions
 }: MessageTimelineProps) {
   const endRef = useRef<HTMLDivElement>(null);
 
@@ -304,6 +317,7 @@ export function MessageTimeline({
         const lines = msg.text
           ? msg.text.split('\n').filter((line) => line.trim().length > 0)
           : [];
+        const showOpenOptions = credentialGuideMessageIds.includes(msg.id);
 
         return (
           <div key={msg.id} className="msg-enter flex flex-col gap-2">
@@ -355,33 +369,35 @@ export function MessageTimeline({
                     </li>
                   ))}
                 </ol>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => onPlanDecision(msg.id, 'approved')}
-                    className="inline-flex h-7 cursor-pointer items-center rounded-full border-0 px-3 text-[11px] font-medium transition-opacity hover:opacity-90"
-                    style={{
-                      backgroundColor: 'var(--m3-primary)',
-                      color: 'var(--m3-on-primary)'
-                    }}
-                  >
-                    批准执行
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onPlanDecision(msg.id, 'rejected');
-                      onFocusComposerForAdjust();
-                    }}
-                    className="inline-flex h-7 cursor-pointer items-center rounded-full border-0 px-3 text-[11px] font-medium transition-colors hover:bg-[var(--m3-surface-highest)]"
-                    style={{
-                      backgroundColor: 'var(--m3-surface-high)',
-                      color: 'var(--m3-text)'
-                    }}
-                  >
-                    调整计划
-                  </button>
-                </div>
+                {msg.plan.state === 'pending' ? (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => onPlanDecision(msg.id, 'approved')}
+                      className="inline-flex h-7 cursor-pointer items-center rounded-full border-0 px-3 text-[11px] font-medium transition-opacity hover:opacity-90"
+                      style={{
+                        backgroundColor: 'var(--m3-primary)',
+                        color: 'var(--m3-on-primary)'
+                      }}
+                    >
+                      批准执行
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onPlanDecision(msg.id, 'rejected');
+                        onFocusComposerForAdjust();
+                      }}
+                      className="inline-flex h-7 cursor-pointer items-center rounded-full border-0 px-3 text-[11px] font-medium transition-colors hover:bg-[var(--m3-surface-highest)]"
+                      style={{
+                        backgroundColor: 'var(--m3-surface-high)',
+                        color: 'var(--m3-text)'
+                      }}
+                    >
+                      调整计划
+                    </button>
+                  </div>
+                ) : null}
               </div>
             ) : null}
 
@@ -477,11 +493,28 @@ export function MessageTimeline({
                       <span>{line.slice(2)}</span>
                     </div>
                   ) : (
-                    <p key={idx} className="m-0">
+                    <p key={idx} className="m-0 break-words">
                       {line}
                     </p>
                   )
                 )}
+              </div>
+            ) : null}
+
+            {showOpenOptions && onOpenOptions ? (
+              <div>
+                <button
+                  type="button"
+                  onClick={onOpenOptions}
+                  className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-full border-0 px-3 text-[11px] font-medium transition-opacity hover:opacity-90"
+                  style={{
+                    backgroundColor: 'var(--m3-primary-container)',
+                    color: 'var(--m3-on-primary-container)'
+                  }}
+                >
+                  <Settings size={12} />
+                  <span>打开配置中心</span>
+                </button>
               </div>
             ) : null}
 

@@ -45,15 +45,15 @@ export const ComposerBar = forwardRef<ComposerHandle>(function ComposerBar(
   const updateActiveProfileRole = useSettingsStore((s) => s.updateActiveProfileRole);
 
   const demoStatus = useSessionStore((s) => s.demoStatus);
+  const agentRunning = useSessionStore((s) => s.agentRunning);
   const attachments = useSessionStore((s) => s.attachments);
   const voiceListening = useSessionStore((s) => s.voiceListening);
-  const addMockScreenshotAttachment = useSessionStore(
-    (s) => s.addMockScreenshotAttachment
-  );
+  const capturePageAttachment = useSessionStore((s) => s.capturePageAttachment);
   const removeAttachment = useSessionStore((s) => s.removeAttachment);
   const toggleVoiceListening = useSessionStore((s) => s.toggleVoiceListening);
   const toggleWorkflowRecording = useSessionStore((s) => s.toggleWorkflowRecording);
   const sendUserPrompt = useSessionStore((s) => s.sendUserPrompt);
+  const stopAgentRun = useSessionStore((s) => s.stopAgentRun);
   const stopPageDemo = useSessionStore((s) => s.stopPageDemo);
   const showToast = useSessionStore((s) => s.showToast);
 
@@ -61,7 +61,8 @@ export const ComposerBar = forwardRef<ComposerHandle>(function ComposerBar(
     profiles.find((p) => p.id === activeProfileId) ?? profiles[0];
   const modelOptions = getEnabledModelOptions(providers);
   const currentNavigatorKey = modelRefToKey(activeProfile.roles.navigator);
-  const isBusy = demoStatus === 'running' || demoStatus === 'waiting_permission';
+  const isBusy =
+    agentRunning || demoStatus === 'running' || demoStatus === 'waiting_permission';
 
   const editor = useEditor({
     extensions: [
@@ -81,9 +82,11 @@ export const ComposerBar = forwardRef<ComposerHandle>(function ComposerBar(
       handleKeyDown: (view, event) => {
         if (event.key === 'Enter' && !event.shiftKey) {
           event.preventDefault();
+          const state = useSessionStore.getState();
+          if (state.agentRunning) return true;
           const currentText = view.state.doc.textContent.trim();
           if (currentText) {
-            useSessionStore.getState().sendUserPrompt(currentText);
+            void state.sendUserPrompt(currentText);
             view.dispatch(
               view.state.tr.delete(0, view.state.doc.content.size)
             );
@@ -112,13 +115,17 @@ export const ComposerBar = forwardRef<ComposerHandle>(function ComposerBar(
   }));
 
   const handleSubmitOrStop = () => {
-    if (isBusy) {
+    if (agentRunning) {
+      stopAgentRun('用户已停止当前推理任务');
+      return;
+    }
+    if (demoStatus === 'running' || demoStatus === 'waiting_permission') {
       stopPageDemo('用户已点击停止按钮中止操作');
       return;
     }
     const text = editor?.getText().trim() ?? '';
     if (!text) return;
-    sendUserPrompt(text);
+    void sendUserPrompt(text);
     editor?.commands.clearContent();
     setSlashOpen(false);
   };
@@ -446,7 +453,7 @@ export const ComposerBar = forwardRef<ComposerHandle>(function ComposerBar(
             <M3Tooltip label="附加当前页截屏">
               <button
                 type="button"
-                onClick={addMockScreenshotAttachment}
+                onClick={() => void capturePageAttachment()}
                 aria-label="附加截屏"
                 className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-[var(--m3-text-2)] hover:bg-[var(--m3-surface-high)] hover:text-[var(--m3-text)]"
               >

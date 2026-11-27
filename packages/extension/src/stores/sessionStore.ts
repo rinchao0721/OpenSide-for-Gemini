@@ -4,10 +4,24 @@ import type {
   ChatAttachment,
   ChatMessage,
   ChatSession,
+  LlmContentPart,
+  LlmMessage,
   PermissionDecision,
   PlanApprovalState
 } from '@gemini-chrome/shared';
-import { getActiveTabInfo, sendRuntimeMessage } from '../lib/chrome';
+import {
+  executeEngineTool,
+  getActiveTabInfo,
+  hasChromeRuntime,
+  listEngineTools,
+  sendRuntimeMessage
+} from '../lib/chrome';
+import {
+  checkProviderCredentials,
+  compactSessionHistory,
+  resolveProviderAndModel,
+  runAgentLoop
+} from '../llm';
 import { useSettingsStore } from './settingsStore';
 
 export type DemoRunStatus =
@@ -47,7 +61,7 @@ function createInitialSessions(): ChatSession[] {
         {
           id: 'msg-init-assistant',
           role: 'assistant',
-          text: '已为你识别最契合的候选项目 google-gemini/gemini-mcp-browser：\n- 核心能力：通过标准 MCP 暴露标签页无障碍树读取与批处理动作。\n- 推荐动作：点击上方「运行页面交互演示」即可在真实网页上体验单色蓝呼吸边框、虚拟光标追踪与站点权限审批。',
+          text: '已为你识别最契合的候选项目 google-gemini/gemini-mcp-browser：\n- 核心能力：通过标准 MCP 暴露标签页无障碍树读取与批处理动作。\n- 推荐动作：配置好 API Key 后可直接输入指令开启多轮智能体操作，或点击「运行页面交互演示」体验离线联动。',
           createdAt: now - 115000,
           thinking: {
             durationLabel: '1.4s',
@@ -125,9 +139,14 @@ function createInitialSessions(): ChatSession[] {
   ];
 }
 
-// 模块级控制器，避免在 Zustand 状态中存放不可序列化回调
+// 模块级运行时控制器，避免在 Zustand 状态中存放不可序列化对象
 let activeRunCounter = 0;
-let pendingPermissionResolver: ((decision: PermissionDecision) => void) | null = null;
+let pendingDemoPermissionResolver: ((decision: PermissionDecision) => void) | null = null;
+let activeAgentAbortController: AbortController | null = null;
+let pendingPlanResolver:
+  | ((res: { decision: 'approved' | 'rejected'; feedback?: string }) => void)
+  | null = null;
+let pendingAgentPermissionResolver: ((decision: PermissionDecision) => void) | null = null;
 
 async function demoSleep(ms: number, runId: number): Promise<void> {
   const step = 40;
@@ -141,10 +160,84 @@ async function demoSleep(ms: number, runId: number): Promise<void> {
   }
 }
 
+function parseImageAttachmentPart(att: ChatAttachment): LlmContentPart {
+  if (att.previewUrl) {
+    const match = /^data:(image\/(?:png|jpeg|webp));base64,(.+)$/i.exec(
+      att.previewUrl
+    );
+    if (match) {
+      return {
+        type: 'image',
+        mimeType: match[1].toLowerCase() as 'image/png' | 'image/jpeg' | 'image/webp',
+        dataBase64: match[2]
+      };
+    }
+  }
+  return {
+    type: 'text',
+    text: `[附带页面预览图: ${att.name}]`
+  };
+}
+
+function convertChatMessagesToLlmMessages(messages: ChatMessage[]): LlmMessage[] {
+  const firstUserIdx = messages.findIndex((m) => m.role === 'user');
+  if (firstUserIdx === -1) return [];
+
+  const sliced = messages.slice(firstUserIdx);
+  const result: LlmMessage[] = [];
+
+  for (const msg of sliced) {
+    const parts: LlmContentPart[] = [];
+    if (msg.role === 'user' && msg.attachments && msg.attachments.length > 0) {
+      for (const att of msg.attachments) {
+        parts.push(parseImageAttachmentPart(att));
+      }
+    }
+
+    let text = msg.text.trim();
+    if (msg.role === 'assistant' && msg.codeBlock?.code) {
+      const codeSnippet = `\`\`\`${msg.codeBlock.lang}\n${msg.codeBlock.code}\n\`\`\``;
+      text = text ? `${text}\n\n${codeSnippet}` : codeSnippet;
+    }
+
+    if (text) {
+      parts.push({ type: 'text', text });
+    }
+
+    if (parts.length === 0) continue;
+
+    const last = result[result.length - 1];
+    if (last && last.role === msg.role) {
+      last.parts.push(...parts);
+    } else {
+      result.push({ role: msg.role, parts });
+    }
+  }
+
+  return result;
+}
+
+function splitThinkingSteps(fullText: string): string[] {
+  const lines = fullText
+    .split(/\n+/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  return lines.length > 0 ? lines : [fullText];
+}
+
+export interface AgentStepProgress {
+  step: number;
+  maxSteps: number;
+}
+
 export interface SessionStoreState {
   sessions: ChatSession[];
   activeSessionId: string;
   demoStatus: DemoRunStatus;
+  agentRunning: boolean;
+  agentStepInfo: AgentStepProgress | null;
+  compactingSession: boolean;
+  credentialGuideMessageIds: string[];
   activeTabInfo: ActiveTabInfo | null;
   attachments: ChatAttachment[];
   voiceListening: boolean;
@@ -155,11 +248,14 @@ export interface SessionStoreState {
   refreshActiveTab: () => Promise<ActiveTabInfo>;
   selectSession: (sessionId: string) => void;
   createNewSession: () => void;
+  capturePageAttachment: () => Promise<void>;
   addMockScreenshotAttachment: () => void;
   removeAttachment: (attachmentId: string) => void;
   toggleVoiceListening: () => string | null;
   toggleWorkflowRecording: () => void;
-  sendUserPrompt: (text: string) => void;
+  sendUserPrompt: (text: string) => Promise<void>;
+  stopAgentRun: (reasonText?: string) => void;
+  compactActiveSession: () => Promise<void>;
   updatePlanState: (messageId: string, state: PlanApprovalState) => void;
   resolvePermissionDecision: (messageId: string, decision: PermissionDecision) => void;
   runPageDemo: () => Promise<void>;
@@ -206,6 +302,10 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
     sessions: createInitialSessions(),
     activeSessionId: 'session-default',
     demoStatus: 'idle',
+    agentRunning: false,
+    agentStepInfo: null,
+    compactingSession: false,
+    credentialGuideMessageIds: [],
     activeTabInfo: null,
     attachments: [],
     voiceListening: false,
@@ -227,6 +327,9 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
     },
 
     selectSession: (sessionId) => {
+      if (get().agentRunning) {
+        get().stopAgentRun('已切换会话，当前推理任务已安全停止');
+      }
       if (get().demoStatus === 'running' || get().demoStatus === 'waiting_permission') {
         get().stopPageDemo('已切换会话，当前演示已安全停止');
       }
@@ -234,6 +337,9 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
     },
 
     createNewSession: () => {
+      if (get().agentRunning) {
+        get().stopAgentRun();
+      }
       if (get().demoStatus === 'running' || get().demoStatus === 'waiting_permission') {
         get().stopPageDemo();
       }
@@ -251,7 +357,7 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
           {
             id: `msg-welcome-${now}`,
             role: 'assistant',
-            text: `新会话已就绪（Profile：${activeProfile.name}，主模型：${activeProfile.roles.navigator.providerId} · ${activeProfile.roles.navigator.modelId}）。你可以直接输入指令，或点击「运行页面交互演示」体验真实网页联动。`,
+            text: `新会话已就绪（Profile：${activeProfile.name}，主模型：${activeProfile.roles.navigator.providerId} · ${activeProfile.roles.navigator.modelId}）。你可以直接输入指令执行真实多轮推理，或点击「运行页面交互演示」体验离线联动。`,
             createdAt: now
           }
         ]
@@ -261,6 +367,39 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
         activeSessionId: newId,
         demoStatus: 'idle'
       }));
+    },
+
+    capturePageAttachment: async () => {
+      const tabInfo = await get().refreshActiveTab();
+      if (hasChromeRuntime() && tabInfo.injectable) {
+        const res = await executeEngineTool({
+          toolName: 'computer',
+          input: { action: 'screenshot' },
+          sessionId: get().activeSessionId,
+          tabId: tabInfo.tabId ?? undefined,
+          skipPermissionCheck: true
+        });
+        if (res.ok && res.imageBase64) {
+          const mime = res.imageMimeType ?? 'image/png';
+          const id = `att-${Date.now().toString(36)}`;
+          set((s) => ({
+            attachments: [
+              ...s.attachments,
+              {
+                id,
+                name: `${tabInfo.domain || 'page'}-${s.attachments.length + 1}.png`,
+                previewUrl: `data:${mime};base64,${res.imageBase64}`
+              }
+            ]
+          }));
+          get().showToast('已捕获当前标签页真实截图');
+          return;
+        }
+        get().showToast(res.error || '受限页面暂无法截屏，已附带占位预览图');
+      } else {
+        get().showToast('当前为预览或受限页，已附带占位截图');
+      }
+      get().addMockScreenshotAttachment();
     },
 
     addMockScreenshotAttachment: () => {
@@ -301,9 +440,41 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
       );
     },
 
-    sendUserPrompt: (rawText) => {
+    stopAgentRun: (reasonText) => {
+      if (activeAgentAbortController) {
+        activeAgentAbortController.abort();
+        activeAgentAbortController = null;
+      }
+      if (pendingPlanResolver) {
+        const resolver = pendingPlanResolver;
+        pendingPlanResolver = null;
+        resolver({ decision: 'rejected', feedback: '用户已停止执行任务' });
+      }
+      if (pendingAgentPermissionResolver) {
+        const resolver = pendingAgentPermissionResolver;
+        pendingAgentPermissionResolver = null;
+        resolver('deny');
+      }
+
+      const tabId = get().activeTabInfo?.tabId ?? undefined;
+      void sendRuntimeMessage({ type: 'USER_STOP_AGENT', tabId });
+      void sendRuntimeMessage({ type: 'VISUAL_INDICATOR_STOP', tabId });
+
+      const wasRunning = get().agentRunning;
+      set({ agentRunning: false, agentStepInfo: null });
+
+      if (reasonText && wasRunning) {
+        get().showToast(reasonText);
+      }
+    },
+
+    sendUserPrompt: async (rawText) => {
       const text = rawText.trim();
-      if (!text) return;
+      if (!text || get().agentRunning) return;
+
+      if (get().demoStatus === 'running' || get().demoStatus === 'waiting_permission') {
+        get().stopPageDemo();
+      }
 
       const sessionId = get().activeSessionId;
       const attachments = get().attachments;
@@ -326,25 +497,369 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
         )
       }));
 
-      setTimeout(() => {
-        const settings = useSettingsStore.getState();
-        const profile =
-          settings.profiles.find((p) => p.id === settings.activeProfileId) ??
-          settings.profiles[0];
-        const isSlash = text.startsWith('/');
-        const commandName = isSlash ? text.split(/\s+/)[0] : '';
-        const navLabel = `${profile.roles.navigator.providerId} · ${profile.roles.navigator.modelId}`;
-        const replyText = isSlash
-          ? `已触发快捷指令 ${commandName}，当前通过 Profile「${profile.name}」（${navLabel}）处理请求。真实推理引擎将在阶段 3 接入，当前可点击「运行页面交互演示」验证网页端联动。`
-          : `已收到指令，当前路由至「${profile.name}」(${navLabel})。你可以点击顶部「运行页面交互演示」，观察真实标签页上的蓝微光呼吸边框、虚拟光标与权限审批链路。`;
+      const settings = useSettingsStore.getState();
+      const profile =
+        settings.profiles.find((p) => p.id === settings.activeProfileId) ??
+        settings.profiles[0];
 
+      const resolved = resolveProviderAndModel(
+        settings.providers,
+        profile.roles.navigator
+      );
+      if (!resolved) {
+        const guideId = `msg-guide-${Date.now()}`;
         appendMessage(sessionId, {
-          id: `msg-a-${Date.now()}`,
+          id: guideId,
           role: 'assistant',
-          text: replyText,
+          text: `当前 Profile「${profile.name}」绑定的 Navigator 模型尚未启用或不可用。\n请在配置中心启用对应服务商与模型后再发起对话。`,
           createdAt: Date.now()
         });
-      }, 240);
+        set((s) => ({
+          credentialGuideMessageIds: [...s.credentialGuideMessageIds, guideId]
+        }));
+        return;
+      }
+
+      const cred = checkProviderCredentials(resolved.provider);
+      if (!cred.ok) {
+        const guideId = `msg-guide-${Date.now()}`;
+        appendMessage(sessionId, {
+          id: guideId,
+          role: 'assistant',
+          text: `${cred.reason ?? '服务商凭证未就绪'}。\n请先在配置中心填写有效 API Key 或代理地址后重试。`,
+          createdAt: Date.now()
+        });
+        set((s) => ({
+          credentialGuideMessageIds: [...s.credentialGuideMessageIds, guideId]
+        }));
+        return;
+      }
+
+      const tabInfo = await get().refreshActiveTab();
+      const targetTabId = tabInfo.tabId ?? undefined;
+      const currentSession =
+        get().sessions.find((s) => s.id === sessionId) ?? get().sessions[0];
+      const llmMessages = convertChatMessagesToLlmMessages(
+        currentSession.messages
+      );
+
+      const controller = new AbortController();
+      activeAgentAbortController = controller;
+      const assistantMsgId = `msg-a-${Date.now()}`;
+      const thinkingStartedAt = Date.now();
+
+      set({
+        agentRunning: true,
+        agentStepInfo: { step: 1, maxSteps: profile.maxSteps }
+      });
+
+      appendMessage(sessionId, {
+        id: assistantMsgId,
+        role: 'assistant',
+        text: '',
+        createdAt: Date.now()
+      });
+
+      void sendRuntimeMessage({
+        type: 'VISUAL_INDICATOR_START',
+        tabId: targetTabId,
+        statusText: 'Gemini 正在思考与规划'
+      });
+
+      try {
+        const toolsRes = await listEngineTools();
+        const runResult = await runAgentLoop({
+          profile,
+          providers: settings.providers,
+          messages: llmMessages,
+          tools: toolsRes.tools.length > 0 ? toolsRes.tools : undefined,
+          promptContext: {
+            activeTab: tabInfo,
+            shortcuts: settings.shortcuts
+          },
+          sessionId,
+          tabId: targetTabId,
+          executeTool: (req) => executeEngineTool(req),
+          onAllowDomain: async (domain) => {
+            await useSettingsStore.getState().addAllowedDomain(domain);
+            get().showToast(`已将 ${domain} 写入站点白名单`);
+          },
+          signal: controller.signal,
+          callbacks: {
+            onStepChange: (step, maxSteps) => {
+              set({ agentStepInfo: { step, maxSteps } });
+              void sendRuntimeMessage({
+                type: 'VISUAL_INDICATOR_STATE',
+                tabId: targetTabId,
+                phase: 'working',
+                statusText: `Gemini 正在执行 (${step}/${maxSteps})`
+              });
+            },
+            onThinkingDelta: (_delta, fullText) => {
+              updateMessageById(sessionId, assistantMsgId, (msg) => ({
+                ...msg,
+                thinking: {
+                  durationLabel: '思考中...',
+                  steps: splitThinkingSteps(fullText)
+                }
+              }));
+            },
+            onTextDelta: (_delta, fullText) => {
+              const elapsedSec = ((Date.now() - thinkingStartedAt) / 1000).toFixed(1);
+              updateMessageById(sessionId, assistantMsgId, (msg) => ({
+                ...msg,
+                text: fullText,
+                thinking:
+                  msg.thinking && msg.thinking.durationLabel === '思考中...'
+                    ? { ...msg.thinking, durationLabel: `${elapsedSec}s` }
+                    : msg.thinking
+              }));
+            },
+            onPlanUpdate: (steps, state) => {
+              updateMessageById(sessionId, assistantMsgId, (msg) => ({
+                ...msg,
+                plan: { steps, state }
+              }));
+            },
+            onPlanApproval: async (steps) => {
+              updateMessageById(sessionId, assistantMsgId, (msg) => ({
+                ...msg,
+                plan: { steps, state: 'pending' }
+              }));
+              void sendRuntimeMessage({
+                type: 'VISUAL_INDICATOR_STATE',
+                tabId: targetTabId,
+                phase: 'waiting_permission',
+                statusText: '等待批准执行计划'
+              });
+
+              const decisionResult = await new Promise<{
+                decision: 'approved' | 'rejected';
+                feedback?: string;
+              }>((resolve) => {
+                pendingPlanResolver = resolve;
+                controller.signal.addEventListener(
+                  'abort',
+                  () => {
+                    if (pendingPlanResolver === resolve) {
+                      pendingPlanResolver = null;
+                      resolve({ decision: 'rejected', feedback: '任务已中止' });
+                    }
+                  },
+                  { once: true }
+                );
+              });
+
+              if (!controller.signal.aborted) {
+                void sendRuntimeMessage({
+                  type: 'VISUAL_INDICATOR_STATE',
+                  tabId: targetTabId,
+                  phase: 'working',
+                  statusText: 'Gemini 正在操作此页面'
+                });
+              }
+              return decisionResult;
+            },
+            onToolCallStart: (record) => {
+              updateMessageById(sessionId, assistantMsgId, (msg) => {
+                const existing = msg.toolCalls ?? [];
+                if (existing.some((t) => t.id === record.id)) return msg;
+                return {
+                  ...msg,
+                  toolCalls: [...existing, record]
+                };
+              });
+            },
+            onToolCallUpdate: (record) => {
+              updateMessageById(sessionId, assistantMsgId, (msg) => {
+                const existing = msg.toolCalls ?? [];
+                const exists = existing.some((t) => t.id === record.id);
+                return {
+                  ...msg,
+                  toolCalls: exists
+                    ? existing.map((t) => (t.id === record.id ? record : t))
+                    : [...existing, record]
+                };
+              });
+            },
+            onPermissionRequest: async (request) => {
+              updateMessageById(sessionId, assistantMsgId, (msg) => ({
+                ...msg,
+                permissionRequest: { ...request, status: 'pending' }
+              }));
+              void sendRuntimeMessage({
+                type: 'VISUAL_INDICATOR_STATE',
+                tabId: targetTabId,
+                phase: 'waiting_permission',
+                statusText: '等待您的确认'
+              });
+
+              const decision = await new Promise<PermissionDecision>((resolve) => {
+                pendingAgentPermissionResolver = resolve;
+                controller.signal.addEventListener(
+                  'abort',
+                  () => {
+                    if (pendingAgentPermissionResolver === resolve) {
+                      pendingAgentPermissionResolver = null;
+                      resolve('deny');
+                    }
+                  },
+                  { once: true }
+                );
+              });
+
+              if (!controller.signal.aborted) {
+                void sendRuntimeMessage({
+                  type: 'VISUAL_INDICATOR_STATE',
+                  tabId: targetTabId,
+                  phase: 'working',
+                  statusText: 'Gemini 正在操作此页面'
+                });
+              }
+              return decision;
+            }
+          }
+        });
+
+        const elapsedSec = ((Date.now() - thinkingStartedAt) / 1000).toFixed(1);
+        updateMessageById(sessionId, assistantMsgId, (msg) => {
+          const nextThinking =
+            msg.thinking && msg.thinking.durationLabel === '思考中...'
+              ? { ...msg.thinking, durationLabel: `${elapsedSec}s` }
+              : msg.thinking;
+
+          if (!runResult.ok) {
+            if (runResult.stopReason === 'aborted') {
+              return {
+                ...msg,
+                thinking: nextThinking,
+                text: msg.text || '任务已停止。'
+              };
+            }
+            return {
+              ...msg,
+              thinking: nextThinking,
+              text: msg.text
+                ? `${msg.text}\n\n执行中断：${runResult.error ?? '未知错误'}`
+                : `执行失败：${runResult.error ?? '请检查模型服务配置或网络连通性。'}`
+            };
+          }
+
+          return {
+            ...msg,
+            thinking: nextThinking,
+            text: msg.text || runResult.finalText || '任务已执行完成。'
+          };
+        });
+
+        if (
+          !runResult.ok &&
+          runResult.stopReason === 'error' &&
+          runResult.error &&
+          /401|403|Key|凭证|Token/i.test(runResult.error)
+        ) {
+          set((s) => ({
+            credentialGuideMessageIds: [
+              ...s.credentialGuideMessageIds,
+              assistantMsgId
+            ]
+          }));
+        }
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        updateMessageById(sessionId, assistantMsgId, (msg) => ({
+          ...msg,
+          text: msg.text || `推理过程中发生异常：${message}`
+        }));
+      } finally {
+        if (activeAgentAbortController === controller) {
+          activeAgentAbortController = null;
+        }
+        pendingPlanResolver = null;
+        pendingAgentPermissionResolver = null;
+        set({ agentRunning: false, agentStepInfo: null });
+        void sendRuntimeMessage({
+          type: 'VISUAL_INDICATOR_STOP',
+          tabId: targetTabId
+        });
+      }
+    },
+
+    compactActiveSession: async () => {
+      if (get().compactingSession || get().agentRunning) return;
+      const sessionId = get().activeSessionId;
+      const currentSession = get().sessions.find((s) => s.id === sessionId);
+      if (!currentSession || currentSession.messages.length === 0) {
+        get().showToast('当前会话暂无可压缩的消息');
+        return;
+      }
+
+      const settings = useSettingsStore.getState();
+      const profile =
+        settings.profiles.find((p) => p.id === settings.activeProfileId) ??
+        settings.profiles[0];
+      const resolved = resolveProviderAndModel(
+        settings.providers,
+        profile.roles.navigator
+      );
+      if (!resolved) {
+        get().showToast('请先在配置中心启用 Navigator 模型');
+        return;
+      }
+      const cred = checkProviderCredentials(resolved.provider);
+      if (!cred.ok) {
+        const guideId = `msg-compact-guide-${Date.now()}`;
+        appendMessage(sessionId, {
+          id: guideId,
+          role: 'assistant',
+          text: `无法压缩对话历史：${cred.reason ?? '服务商凭证未配置'}。\n请前往配置中心完成配置后重试。`,
+          createdAt: Date.now()
+        });
+        set((s) => ({
+          credentialGuideMessageIds: [...s.credentialGuideMessageIds, guideId]
+        }));
+        return;
+      }
+
+      const llmMessages = convertChatMessagesToLlmMessages(currentSession.messages);
+      if (llmMessages.length === 0) {
+        get().showToast('当前会话暂无有效文本历史');
+        return;
+      }
+
+      set({ compactingSession: true });
+      try {
+        const summary = await compactSessionHistory(
+          llmMessages,
+          resolved.provider,
+          resolved.modelId
+        );
+        const now = Date.now();
+        set((state) => ({
+          sessions: state.sessions.map((sess) =>
+            sess.id !== sessionId
+              ? sess
+              : {
+                  ...sess,
+                  updatedAt: now,
+                  messages: [
+                    {
+                      id: `msg-compact-${now}`,
+                      role: 'assistant',
+                      text: `【会话上下文已压缩摘要】\n${summary}`,
+                      createdAt: now
+                    }
+                  ]
+                }
+          )
+        }));
+        get().showToast('会话上下文已压缩为精炼摘要');
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        get().showToast(`压缩摘要失败：${msg}`);
+      } finally {
+        set({ compactingSession: false });
+      }
     },
 
     updatePlanState: (messageId, nextState) => {
@@ -357,6 +872,15 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
             }
           : msg
       );
+      if (pendingPlanResolver) {
+        const resolver = pendingPlanResolver;
+        pendingPlanResolver = null;
+        resolver({
+          decision: nextState === 'approved' ? 'approved' : 'rejected',
+          feedback:
+            nextState === 'rejected' ? '用户要求调整或补充执行计划' : undefined
+        });
+      }
       if (nextState === 'approved') {
         get().showToast('已批准执行计划');
       } else if (nextState === 'rejected') {
@@ -377,9 +901,15 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
             }
           : msg
       );
-      if (pendingPermissionResolver) {
-        const resolver = pendingPermissionResolver;
-        pendingPermissionResolver = null;
+      if (pendingAgentPermissionResolver) {
+        const resolver = pendingAgentPermissionResolver;
+        pendingAgentPermissionResolver = null;
+        resolver(decision);
+        return;
+      }
+      if (pendingDemoPermissionResolver) {
+        const resolver = pendingDemoPermissionResolver;
+        pendingDemoPermissionResolver = null;
         resolver(decision);
       }
     },
@@ -389,9 +919,9 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
       const prevStatus = get().demoStatus;
       set({ demoStatus: 'stopped' });
 
-      if (pendingPermissionResolver) {
-        const resolver = pendingPermissionResolver;
-        pendingPermissionResolver = null;
+      if (pendingDemoPermissionResolver) {
+        const resolver = pendingDemoPermissionResolver;
+        pendingDemoPermissionResolver = null;
         resolver('deny');
       }
 
@@ -422,6 +952,10 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
     },
 
     handleExternalUserStop: () => {
+      if (get().agentRunning) {
+        get().stopAgentRun('已通过网页悬浮停止按钮中止当前推理');
+        return;
+      }
       const status = get().demoStatus;
       if (status === 'running' || status === 'waiting_permission') {
         get().stopPageDemo('已通过网页悬浮停止按钮安全中止当前操作');
@@ -431,6 +965,11 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
     },
 
     runPageDemo: async () => {
+      if (get().agentRunning) {
+        get().showToast('当前正在执行真实推理任务，请先停止后再启动演示');
+        return;
+      }
+
       const currentStatus = get().demoStatus;
       if (currentStatus === 'running' || currentStatus === 'waiting_permission') {
         get().stopPageDemo('用户已手动停止页面交互演示');
@@ -630,7 +1169,7 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
           }));
 
           decision = await new Promise<PermissionDecision>((resolve) => {
-            pendingPermissionResolver = resolve;
+            pendingDemoPermissionResolver = resolve;
           });
         }
 
@@ -642,7 +1181,7 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
         }
 
         if (decision === 'allow_domain') {
-          useSettingsStore.getState().addAllowedDomain(targetDomain);
+          await useSettingsStore.getState().addAllowedDomain(targetDomain);
           get().showToast(`已将 ${targetDomain} 写入已授权站点白名单`);
         }
 

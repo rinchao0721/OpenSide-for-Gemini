@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { Globe, Play, Square } from 'lucide-react';
+import { Globe, Loader2, Play, Square } from 'lucide-react';
 import type { ExtensionRuntimeMessage } from '@gemini-chrome/shared';
 import { M3TooltipProvider } from '../components/M3Tooltip';
-import { hasChromeRuntime } from '../lib/chrome';
+import { hasChromeRuntime, openExtensionOptionsPage } from '../lib/chrome';
 import { useSessionStore } from '../stores/sessionStore';
 import { useSettingsStore } from '../stores/settingsStore';
 import { ComposerBar, type ComposerHandle } from './components/ComposerBar';
@@ -20,11 +20,17 @@ export function SidepanelApp() {
   const sessions = useSessionStore((s) => s.sessions);
   const activeSessionId = useSessionStore((s) => s.activeSessionId);
   const demoStatus = useSessionStore((s) => s.demoStatus);
+  const agentRunning = useSessionStore((s) => s.agentRunning);
+  const agentStepInfo = useSessionStore((s) => s.agentStepInfo);
+  const credentialGuideMessageIds = useSessionStore(
+    (s) => s.credentialGuideMessageIds
+  );
   const activeTabInfo = useSessionStore((s) => s.activeTabInfo);
   const toastMessage = useSessionStore((s) => s.toastMessage);
   const refreshActiveTab = useSessionStore((s) => s.refreshActiveTab);
   const runPageDemo = useSessionStore((s) => s.runPageDemo);
   const stopPageDemo = useSessionStore((s) => s.stopPageDemo);
+  const stopAgentRun = useSessionStore((s) => s.stopAgentRun);
   const updatePlanState = useSessionStore((s) => s.updatePlanState);
   const resolvePermissionDecision = useSessionStore(
     (s) => s.resolvePermissionDecision
@@ -122,6 +128,7 @@ export function SidepanelApp() {
 
           <button
             type="button"
+            disabled={agentRunning}
             onClick={() => {
               if (isDemoBusy) {
                 stopPageDemo('用户已手动停止页面交互演示');
@@ -129,7 +136,7 @@ export function SidepanelApp() {
                 void runPageDemo();
               }
             }}
-            className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-full border-0 px-2.5 text-[11px] font-medium transition-opacity hover:opacity-90"
+            className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-full border-0 px-2.5 text-[11px] font-medium transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
             style={{
               backgroundColor: isDemoBusy
                 ? 'var(--m3-err-bg)'
@@ -151,11 +158,44 @@ export function SidepanelApp() {
           </button>
         </div>
 
+        {/* 真实推理运行进度条 */}
+        {agentRunning && agentStepInfo ? (
+          <div
+            className="flex shrink-0 items-center justify-between gap-2 px-3 py-1.5 text-[11px]"
+            style={{
+              backgroundColor: 'var(--m3-primary-container)',
+              color: 'var(--m3-on-primary-container)',
+              borderBottom: '1px solid var(--m3-outline)'
+            }}
+          >
+            <div className="flex min-w-0 items-center gap-1.5 font-medium">
+              <Loader2 size={12} className="shrink-0 animate-spin" />
+              <span className="truncate">
+                步骤 {agentStepInfo.step} / {agentStepInfo.maxSteps} · 推理中
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => stopAgentRun('用户已中止推理任务')}
+              className="inline-flex h-5 shrink-0 cursor-pointer items-center gap-1 rounded-full border-0 px-2 text-[10.5px] font-medium"
+              style={{
+                backgroundColor: 'var(--m3-err-bg)',
+                color: 'var(--m3-err)'
+              }}
+            >
+              <Square size={9} fill="currentColor" />
+              <span>停止</span>
+            </button>
+          </div>
+        ) : null}
+
         <MessageTimeline
           messages={activeSession.messages}
+          credentialGuideMessageIds={credentialGuideMessageIds}
           onPlanDecision={updatePlanState}
           onPermissionDecision={resolvePermissionDecision}
           onFocusComposerForAdjust={() => composerRef.current?.focusWithPlaceholder()}
+          onOpenOptions={openExtensionOptionsPage}
         />
 
         <QuickSettingsDrawer

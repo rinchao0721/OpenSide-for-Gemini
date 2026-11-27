@@ -20,6 +20,10 @@ import {
   type ShortcutItem
 } from '@gemini-chrome/shared';
 import { hasChromeStorage } from '../lib/chrome';
+import {
+  fetchProviderModels as fetchProviderModelsRemote,
+  pingProvider as pingProviderRemote
+} from '../llm';
 
 export type ThemeMode = 'light' | 'dark';
 
@@ -183,8 +187,18 @@ export interface SettingsStoreState extends PersistedSettings {
     modelId: string,
     capabilities?: ModelCapability[]
   ) => void;
-  fetchProviderModels: (providerId: string) => Promise<number>;
-  pingProvider: (providerId: string) => Promise<{ ok: boolean; ms: number }>;
+  fetchProviderModels: (providerId: string) => Promise<{
+    ok: boolean;
+    added: number;
+    total: number;
+    error?: string;
+  }>;
+  pingProvider: (providerId: string) => Promise<{
+    ok: boolean;
+    ms: number;
+    error?: string;
+    message?: string;
+  }>;
 
   // Profile 与角色路由管理
   setActiveProfile: (profileId: string) => void;
@@ -385,55 +399,67 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => {
     },
 
     fetchProviderModels: async (providerId) => {
-      await new Promise((r) => setTimeout(r, 320));
-      const candidates: Array<{
-        id: string;
-        capabilities: ModelCapability[];
-      }> = [
-        { id: 'gemini-2.5-pro-exp', capabilities: ['vision', 'thinking', 'tools'] },
-        { id: 'gemini-2.0-flash', capabilities: ['vision', 'tools'] }
-      ];
+      const prov = get().providers.find((p) => p.id === providerId);
+      if (!prov) {
+        return { ok: false, added: 0, total: 0, error: '未找到指定服务商' };
+      }
+
+      const res = await fetchProviderModelsRemote(prov);
+      if (!res.ok) {
+        return {
+          ok: false,
+          added: 0,
+          total: prov.models.length,
+          error: res.error || '拉取模型列表失败'
+        };
+      }
+
       let added = 0;
-      commit((s) => ({
+      let total = prov.models.length;
+      await commit((s) => ({
         providers: s.providers.map((p) => {
           if (p.id !== providerId) return p;
-          const existingIds = new Set(p.models.map((m) => m.id));
-          const extra = candidates
-            .filter((c) => !existingIds.has(c.id))
-            .map((c) => ({
-              id: c.id,
-              label: c.id,
-              enabled: true,
-              capabilities: c.capabilities
-            }));
-          added = extra.length;
-          return { ...p, models: [...p.models, ...extra] };
+          const existingMap = new Map(p.models.map((m) => [m.id, m]));
+          const merged = [...p.models];
+          for (const remote of res.models) {
+            const existing = existingMap.get(remote.id);
+            if (!existing) {
+              merged.push({ ...remote, enabled: true });
+              added += 1;
+            }
+          }
+          total = merged.length;
+          return { ...p, models: merged };
         })
       }));
-      return added;
+      return { ok: true, added, total };
     },
 
     pingProvider: async (providerId) => {
-      await new Promise((r) => setTimeout(r, 260));
       const prov = get().providers.find((p) => p.id === providerId);
-      const isOk =
-        prov?.protocol === 'gemini-cli' ||
-        prov?.protocol === 'vertex-ai' ||
-        Boolean(prov?.baseUrl?.trim());
-      const ms = prov?.protocol === 'gemini-cli' ? 14 : Math.floor(96 + Math.random() * 75);
-      commit((s) => ({
+      if (!prov) {
+        return { ok: false, ms: 0, error: '未找到指定服务商' };
+      }
+
+      const res = await pingProviderRemote(prov);
+      await commit((s) => ({
         providers: s.providers.map((p) =>
           p.id === providerId
             ? {
                 ...p,
-                lastPingMs: isOk ? ms : undefined,
-                lastPingStatus: isOk ? 'ok' : 'error',
-                cliHostReady: p.protocol === 'gemini-cli' ? true : p.cliHostReady
+                lastPingMs: res.latencyMs,
+                lastPingStatus: res.ok ? 'ok' : 'error'
               }
             : p
         )
       }));
-      return { ok: isOk, ms };
+
+      return {
+        ok: res.ok,
+        ms: res.latencyMs,
+        error: res.error,
+        message: res.message
+      };
     },
 
     setActiveProfile: (profileId) =>
