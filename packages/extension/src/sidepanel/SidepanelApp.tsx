@@ -16,13 +16,13 @@ import {
   openExtensionOptionsPage
 } from '../lib/chrome';
 import { normalizeSlashCommand } from '../lib/shortcutWorkflow';
-import { checkProviderCredentials } from '../llm';
+import { checkProviderCredentials, resolveProviderAndModel } from '../llm';
 import {
   DRAFT_SESSION_ID,
   setSidepanelLifecyclePort,
   useSessionStore
 } from '../stores/sessionStore';
-import { useSettingsStore } from '../stores/settingsStore';
+import { getEnabledModelOptions, useSettingsStore } from '../stores/settingsStore';
 import { ComposerBar, type ComposerHandle } from './components/ComposerBar';
 import { EngineToolsDrawer } from './components/EngineToolsDrawer';
 import { MessageTimeline } from './components/MessageTimeline';
@@ -313,10 +313,14 @@ export function SidepanelApp() {
         });
   const activeProfile =
     profiles.find((p) => p.id === activeProfileId) ?? profiles[0];
+  const enabledModelOptions = getEnabledModelOptions(providers);
   const mainModelRef = activeProfile?.roles.navigator;
   const mainProvider = mainModelRef
     ? providers.find((p) => p.id === mainModelRef.providerId)
     : undefined;
+  const resolvedMainModel = mainModelRef
+    ? resolveProviderAndModel(providers, mainModelRef)
+    : null;
   const credStatus = mainProvider
     ? checkProviderCredentials(mainProvider)
     : { ok: false, reason: t('sidepanel.app.setupEnableModel') };
@@ -324,14 +328,20 @@ export function SidepanelApp() {
     mainProvider?.protocol === 'gemini-cli' &&
     hasChromeRuntime() &&
     !bridgeRuntime.nativePermissionGranted;
-  const needsModelSetup = !credStatus.ok || cliNeedsPermission;
+  const needsModelSetup =
+    enabledModelOptions.length === 0 ||
+    !resolvedMainModel ||
+    !credStatus.ok ||
+    cliNeedsPermission;
   const setupHint = cliNeedsPermission
     ? t('sidepanel.app.setupCliPermission')
-    : 'code' in credStatus && credStatus.code
-      ? t(`sidepanel.credential.${credStatus.code}`, {
-          name: credStatus.providerName ?? ''
-        })
-      : credStatus.reason;
+    : !credStatus.ok
+      ? 'code' in credStatus && credStatus.code
+        ? t(`sidepanel.credential.${credStatus.code}`, {
+            name: credStatus.providerName ?? ''
+          })
+        : credStatus.reason
+      : t('sidepanel.app.setupEnableModel');
 
   const isRestrictedPage =
     Boolean(activeTabInfo) && activeTabInfo?.injectable === false;

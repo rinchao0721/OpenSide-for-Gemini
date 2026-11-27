@@ -49,6 +49,17 @@ const TEST_PROVIDER: ProviderConfig = {
   ]
 };
 
+const TEST_PROFILE: AgentProfile = {
+  ...DEFAULT_PROFILES[0],
+  roles: {
+    useSeparateRoleModels: false,
+    navigator: { providerId: 'google-ai-studio', modelId: 'gemini-2.5-pro' },
+    planner: { providerId: 'google-ai-studio', modelId: 'gemini-2.5-pro' },
+    plannerThinking: true,
+    smallFast: { providerId: 'google-ai-studio', modelId: 'gemini-2.5-flash-lite' }
+  }
+};
+
 describe('agentRunner', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -104,7 +115,7 @@ describe('agentRunner', () => {
     const onThinkingDelta = vi.fn();
 
     const result = await runAgentLoop({
-      profile: DEFAULT_PROFILES[0],
+      profile: TEST_PROFILE,
       providers: [TEST_PROVIDER],
       messages: [{ role: 'user', parts: [{ type: 'text', text: '帮我点击登录' }] }],
       sessionId: 'sess-perm-loop',
@@ -166,7 +177,7 @@ describe('agentRunner', () => {
     const onPlanUpdate = vi.fn();
 
     const result = await runAgentLoop({
-      profile: DEFAULT_PROFILES[0],
+      profile: TEST_PROFILE,
       providers: [TEST_PROVIDER],
       messages: [{ role: 'user', parts: [{ type: 'text', text: '帮我处理表单' }] }],
       sessionId: 'sess-plan-reject',
@@ -197,7 +208,7 @@ describe('agentRunner', () => {
 
   it('达到 maxSteps 上限时安全停止，且支持瞬间 AbortSignal 中断与瞬时异常重试', async () => {
     const limitedProfile: AgentProfile = {
-      ...DEFAULT_PROFILES[0],
+      ...TEST_PROFILE,
       maxSteps: 2,
       maxRetries: 1
     };

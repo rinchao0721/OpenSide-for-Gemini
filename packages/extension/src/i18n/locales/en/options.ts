@@ -71,7 +71,9 @@ export const options: WidenDict<typeof zhOptions> = {
       statusPending: 'Not tested',
       cliReadyWithMs: 'Ready · {ms} ms',
       cliReady: 'Ready',
-      cliDisconnected: 'Host disconnected'
+      cliDisconnected: 'Host disconnected',
+      keyAndFetchHint: 'Enter API key & fetch models first',
+      cliHostAndFetchHint: 'Connect host & fetch models first'
     },
     auth: {
       sectionTitle: 'Authentication & Endpoint',
@@ -149,6 +151,7 @@ export const options: WidenDict<typeof zhOptions> = {
       pingOk: 'Connection succeeded: {ms} ms',
       pingFailed: 'Connection failed. Check your API key and network.',
       fetchedAdded: 'Fetched {total} models ({added} new, disabled by default)',
+      fetchedAutoEnabled: 'Fetched {total} models; auto-enabled provider and default model',
       fetchedSynced: 'Model list synced ({total} models)',
       fetchFailed: 'Failed to fetch models',
       addedModel: 'Added model: {id}',

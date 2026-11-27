@@ -182,52 +182,91 @@ describe('settingsStore 与旧配置迁移', () => {
     expect(pAnthropic.models[0]?.id).toBe('claude-sonnet-4-20250514');
   });
 
-  it('fetchProviderModels 应保留完整列表且新增模型默认未启用，并支持批量启停', async () => {
-    vi.spyOn(llmModule, 'fetchProviderModels').mockResolvedValue({
-      ok: true,
-      latencyMs: 85,
-      models: [
-        {
-          id: 'gemini-3.5-flash',
-          label: 'Gemini 3.5 Flash (Latest)',
-          enabled: true,
-          capabilities: ['vision', 'thinking', 'tools'],
-          contextWindow: 1000000
-        },
-        {
-          id: 'text-embedding-004',
-          label: 'text-embedding-004',
-          enabled: true,
-          capabilities: []
-        },
-        {
-          id: 'gemini-4-preview',
-          label: 'gemini-4-preview',
-          enabled: true,
-          capabilities: ['vision', 'thinking', 'tools']
-        }
-      ]
-    });
+  it('fetchProviderModels 首次拉取自动启用服务商与首个可用模型并指向默认方案，非首次拉取新增模型默认未启用', async () => {
+    vi.spyOn(llmModule, 'fetchProviderModels')
+      .mockResolvedValueOnce({
+        ok: true,
+        latencyMs: 85,
+        models: [
+          {
+            id: 'text-embedding-004',
+            label: 'text-embedding-004',
+            enabled: true,
+            capabilities: []
+          },
+          {
+            id: 'gemini-3.5-flash',
+            label: 'Gemini 3.5 Flash (Latest)',
+            enabled: true,
+            capabilities: ['vision', 'thinking', 'tools'],
+            contextWindow: 1000000
+          }
+        ]
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        latencyMs: 70,
+        models: [
+          {
+            id: 'gemini-3.5-flash',
+            label: 'Gemini 3.5 Flash (Latest)',
+            enabled: true,
+            capabilities: ['vision', 'thinking', 'tools'],
+            contextWindow: 1000000
+          },
+          {
+            id: 'gemini-4-preview',
+            label: 'gemini-4-preview',
+            enabled: true,
+            capabilities: ['vision', 'thinking', 'tools']
+          }
+        ]
+      });
 
-    const res = await useSettingsStore
+    // 首次拉取：服务商原为关闭且无模型，应自动启用服务商并优先勾选带 vision/tools 的模型
+    const firstRes = await useSettingsStore
       .getState()
       .fetchProviderModels('google-ai-studio');
 
-    expect(res.ok).toBe(true);
-    expect(res.added).toBe(2);
+    expect(firstRes.ok).toBe(true);
+    expect(firstRes.added).toBe(2);
+    expect(firstRes.autoEnabled).toBe(true);
 
-    const studio = useSettingsStore
+    let studio = useSettingsStore
       .getState()
       .providers.find((p) => p.id === 'google-ai-studio')!;
+    expect(studio.enabled).toBe(true);
+    expect(studio.models.find((m) => m.id === 'gemini-3.5-flash')?.enabled).toBe(true);
+    expect(studio.models.find((m) => m.id === 'text-embedding-004')?.enabled).toBe(false);
 
-    const existing = studio.models.find((m) => m.id === 'gemini-3.5-flash');
-    expect(existing?.enabled).toBe(true);
-    expect(existing?.label).toBe('Gemini 3.5 Flash (Latest)');
+    const activeProfile = useSettingsStore
+      .getState()
+      .profiles.find((p) => p.id === useSettingsStore.getState().activeProfileId)!;
+    expect(activeProfile.roles.navigator).toEqual({
+      providerId: 'google-ai-studio',
+      modelId: 'gemini-3.5-flash'
+    });
 
-    const newlyAddedEmbed = studio.models.find((m) => m.id === 'text-embedding-004');
-    const newlyAddedPreview = studio.models.find((m) => m.id === 'gemini-4-preview');
-    expect(newlyAddedEmbed?.enabled).toBe(false);
-    expect(newlyAddedPreview?.enabled).toBe(false);
+    // 非首次拉取：关闭服务商后再次拉取，不应改变开关状态，新增模型默认不启用
+    useSettingsStore.getState().toggleProviderEnabled('google-ai-studio');
+    expect(
+      useSettingsStore
+        .getState()
+        .providers.find((p) => p.id === 'google-ai-studio')?.enabled
+    ).toBe(false);
+
+    const secondRes = await useSettingsStore
+      .getState()
+      .fetchProviderModels('google-ai-studio');
+    expect(secondRes.ok).toBe(true);
+    expect(secondRes.added).toBe(1);
+    expect(secondRes.autoEnabled).toBe(false);
+
+    studio = useSettingsStore
+      .getState()
+      .providers.find((p) => p.id === 'google-ai-studio')!;
+    expect(studio.enabled).toBe(false);
+    expect(studio.models.find((m) => m.id === 'gemini-4-preview')?.enabled).toBe(false);
 
     useSettingsStore
       .getState()
@@ -253,6 +292,64 @@ describe('settingsStore 与旧配置迁移', () => {
         .providers.find((p) => p.id === 'google-ai-studio')
         ?.models.find((m) => m.id === 'text-embedding-004')?.enabled
     ).toBe(false);
+  });
+
+  it('全新安装默认全部关闭且模型为空，空引用在解析与回退时安全返回不可用', () => {
+    const fresh = sanitizeSnapshot(null);
+    expect(fresh.providers.length).toBeGreaterThan(0);
+    for (const prov of fresh.providers) {
+      expect(prov.enabled).toBe(false);
+      expect(prov.models).toEqual([]);
+    }
+    for (const prof of fresh.profiles) {
+      expect(prof.roles.navigator).toEqual({ providerId: '', modelId: '' });
+      expect(prof.roles.planner).toEqual({ providerId: '', modelId: '' });
+      expect(prof.roles.smallFast).toEqual({ providerId: '', modelId: '' });
+    }
+    expect(getEnabledModelOptions(fresh.providers)).toEqual([]);
+    expect(
+      llmModule.resolveProviderAndModel(fresh.providers, fresh.profiles[0].roles.navigator)
+    ).toBeNull();
+    expect(
+      llmModule.resolveProviderAndModel(fresh.providers, null)
+    ).toBeNull();
+  });
+
+  it('首次拉取无 vision/tools 能力模型时兜底勾选第一个模型', async () => {
+    vi.spyOn(llmModule, 'fetchProviderModels').mockResolvedValueOnce({
+      ok: true,
+      latencyMs: 50,
+      models: [
+        {
+          id: 'plain-model-1',
+          label: 'plain-model-1',
+          enabled: false,
+          capabilities: []
+        },
+        {
+          id: 'plain-model-2',
+          label: 'plain-model-2',
+          enabled: false,
+          capabilities: []
+        }
+      ]
+    });
+
+    // 先重置为全新默认快照
+    useSettingsStore.setState(sanitizeSnapshot(null));
+    const res = await useSettingsStore
+      .getState()
+      .fetchProviderModels('openai-compat-relay');
+
+    expect(res.ok).toBe(true);
+    expect(res.autoEnabled).toBe(true);
+    const relay = useSettingsStore
+      .getState()
+      .providers.find((p) => p.id === 'openai-compat-relay')!;
+    expect(relay.enabled).toBe(true);
+    expect(relay.models[0]?.id).toBe('plain-model-1');
+    expect(relay.models[0]?.enabled).toBe(true);
+    expect(relay.models[1]?.enabled).toBe(false);
   });
 
   it('getEnabledModelOptions 应正确输出 supportsVision 视觉能力标识', () => {

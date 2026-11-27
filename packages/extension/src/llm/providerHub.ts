@@ -164,8 +164,9 @@ export function checkProviderCredentials(
  */
 export function resolveProviderAndModel(
   providers: ProviderConfig[],
-  ref: ModelRef
+  ref?: ModelRef | null
 ): ResolvedModelTarget | null {
+  if (!Array.isArray(providers) || !ref) return null;
   const providerId = ref.providerId?.trim();
   const modelId = ref.modelId?.trim();
   if (!providerId || !modelId) return null;
@@ -173,7 +174,8 @@ export function resolveProviderAndModel(
   const provider = providers.find((p) => p.id === providerId);
   if (!provider || !provider.enabled) return null;
 
-  const matchedModel = provider.models.find((m) => m.id === modelId);
+  const models = Array.isArray(provider.models) ? provider.models : [];
+  const matchedModel = models.find((m) => m.id === modelId);
   if (matchedModel && !matchedModel.enabled) {
     return null;
   }

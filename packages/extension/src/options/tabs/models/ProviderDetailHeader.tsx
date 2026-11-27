@@ -32,7 +32,16 @@ export function ProviderDetailHeader({
   const renderStatusBadge = (prov: ProviderConfig) => {
     if (prov.protocol === 'gemini-cli') {
       const ready = Boolean(prov.cliHostReady);
-      return (
+      const isCli = provider.protocol === 'gemini-cli';
+  const authReady = isCli
+    ? Boolean(provider.cliHostReady)
+    : provider.protocol === 'vertex-ai'
+      ? Boolean(provider.apiKey?.trim()) ||
+        (provider.vertexAuthMode === 'adc-proxy' && Boolean(provider.baseUrl?.trim()))
+      : Boolean(provider.apiKey?.trim()) || Boolean(provider.allowEmptyApiKey);
+  const switchDisabled = provider.models.length === 0 && !authReady;
+
+  return (
         <span
           className="inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium"
           style={{
@@ -56,7 +65,16 @@ export function ProviderDetailHeader({
     }
 
     const status = prov.lastPingStatus;
-    return (
+    const isCli = provider.protocol === 'gemini-cli';
+  const authReady = isCli
+    ? Boolean(provider.cliHostReady)
+    : provider.protocol === 'vertex-ai'
+      ? Boolean(provider.apiKey?.trim()) ||
+        (provider.vertexAuthMode === 'adc-proxy' && Boolean(provider.baseUrl?.trim()))
+      : Boolean(provider.apiKey?.trim()) || Boolean(provider.allowEmptyApiKey);
+  const switchDisabled = provider.models.length === 0 && !authReady;
+
+  return (
       <span
         className="inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium"
         style={{
@@ -95,6 +113,15 @@ export function ProviderDetailHeader({
       </span>
     );
   };
+
+  const isCli = provider.protocol === 'gemini-cli';
+  const authReady = isCli
+    ? Boolean(provider.cliHostReady)
+    : provider.protocol === 'vertex-ai'
+      ? Boolean(provider.apiKey?.trim()) ||
+        (provider.vertexAuthMode === 'adc-proxy' && Boolean(provider.baseUrl?.trim()))
+      : Boolean(provider.apiKey?.trim()) || Boolean(provider.allowEmptyApiKey);
+  const switchDisabled = provider.models.length === 0 && !authReady;
 
   return (
     <header className="flex flex-wrap items-center justify-between gap-3">
@@ -199,9 +226,17 @@ export function ProviderDetailHeader({
             <Trash2 size={16} />
           </button>
         ) : null}
+        {switchDisabled ? (
+          <span className="text-[11px] text-[var(--m3-text-3)]">
+            {isCli
+              ? t('options.models.header.cliHostAndFetchHint')
+              : t('options.models.header.keyAndFetchHint')}
+          </span>
+        ) : null}
         <M3Switch
           ariaLabel={t('options.models.header.toggleProviderAria')}
           checked={provider.enabled}
+          disabled={switchDisabled}
           onCheckedChange={() => onToggleProviderEnabled(provider.id)}
         />
       </div>

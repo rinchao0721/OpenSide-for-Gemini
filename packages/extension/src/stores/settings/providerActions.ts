@@ -202,9 +202,13 @@ export function createProviderActions(
 
       let added = 0;
       let total = prov.models.length;
-      await commit((s) => ({
-        providers: s.providers.map((p) => {
+      let autoEnabled = false;
+      let autoSelectedModelId: string | null = null;
+
+      await commit((s) => {
+        const nextProviders = s.providers.map((p) => {
           if (p.id !== providerId) return p;
+          const isFirstFetch = !p.enabled && p.models.length === 0;
           const existingMap = new Map(p.models.map((m) => [m.id, m]));
           const remoteIds = new Set<string>();
           const merged: ModelDescriptor[] = [];
@@ -237,10 +241,52 @@ export function createProviderActions(
           }
 
           total = merged.length;
+
+          // 首次拉取（关闭状态且原模型为空）成功后自动启用服务商并勾选首个可用模型
+          if (isFirstFetch && merged.length > 0) {
+            const preferred =
+              merged.find(
+                (m) =>
+                  m.capabilities.includes('vision') ||
+                  m.capabilities.includes('tools')
+              ) ?? merged[0];
+            autoSelectedModelId = preferred.id;
+            autoEnabled = true;
+            return {
+              ...p,
+              enabled: true,
+              models: merged.map((m) =>
+                m.id === preferred.id ? { ...m, enabled: true } : m
+              )
+            };
+          }
+
           return { ...p, models: merged };
-        })
-      }));
-      return { ok: true, added, total };
+        });
+
+        if (!autoEnabled || !autoSelectedModelId) {
+          return { providers: nextProviders };
+        }
+
+        const nextProfiles = s.profiles.map((prof) => {
+          if (prof.id !== s.activeProfileId) return prof;
+          const nav = prof.roles.navigator;
+          if (nav.providerId.trim() && nav.modelId.trim()) return prof;
+          return {
+            ...prof,
+            roles: {
+              ...prof.roles,
+              navigator: { providerId, modelId: autoSelectedModelId! }
+            }
+          };
+        });
+
+        return {
+          providers: nextProviders,
+          profiles: nextProfiles
+        };
+      });
+      return { ok: true, added, total, autoEnabled };
     },
 
     pingProvider: async (providerId) => {

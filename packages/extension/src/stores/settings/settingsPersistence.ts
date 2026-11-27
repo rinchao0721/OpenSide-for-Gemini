@@ -64,28 +64,46 @@ export function applyThemeToDocument(mode: ThemeMode): void {
 }
 
 export function resolveRoleFallback(
-  ref: ModelRef,
+  ref: ModelRef | undefined | null,
   providers: ProviderConfig[]
 ): ModelRef {
-  const targetProvider = providers.find((p) => p.id === ref.providerId);
+  const safeRef: ModelRef =
+    ref && typeof ref === 'object'
+      ? {
+          providerId: typeof ref.providerId === 'string' ? ref.providerId : '',
+          modelId: typeof ref.modelId === 'string' ? ref.modelId : ''
+        }
+      : { providerId: '', modelId: '' };
+
+  if (!Array.isArray(providers) || providers.length === 0) {
+    return { providerId: '', modelId: '' };
+  }
+
+  const targetProvider = safeRef.providerId.trim()
+    ? providers.find((p) => p.id === safeRef.providerId)
+    : undefined;
+
   if (!targetProvider || targetProvider.models.length === 0) {
     const fallbackProvider =
       providers.find((p) => p.enabled && p.models.some((m) => m.enabled)) ??
       providers.find((p) => p.enabled && p.models.length > 0) ??
       providers.find((p) => p.models.length > 0);
-    if (!fallbackProvider) return ref;
+    if (!fallbackProvider) return { providerId: '', modelId: '' };
     const replacement =
       fallbackProvider.models.find((m) => m.enabled) ?? fallbackProvider.models[0];
+    if (!replacement) return { providerId: '', modelId: '' };
     return {
       providerId: fallbackProvider.id,
       modelId: replacement.id
     };
   }
-  if (targetProvider.models.some((m) => m.id === ref.modelId)) {
-    return ref;
+
+  if (safeRef.modelId.trim() && targetProvider.models.some((m) => m.id === safeRef.modelId)) {
+    return safeRef;
   }
   const replacement =
     targetProvider.models.find((m) => m.enabled) ?? targetProvider.models[0];
+  if (!replacement) return { providerId: '', modelId: '' };
   return {
     providerId: targetProvider.id,
     modelId: replacement.id
@@ -187,6 +205,7 @@ export function sanitizeSnapshot(
     typeof __ENABLE_EXPERIMENTAL_WEB_BRIDGE__ !== 'undefined' &&
     __ENABLE_EXPERIMENTAL_WEB_BRIDGE__ === true;
 
+  // 判定依据：仅当存储中无快照或 providers 数组为空时（全新安装/空配置）才回退新默认值；老用户已有快照原样保留模型与开关
   const rawProviders =
     Array.isArray(raw.providers) && raw.providers.length > 0
       ? raw.providers

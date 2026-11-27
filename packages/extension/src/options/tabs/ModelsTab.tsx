@@ -217,8 +217,12 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
     const res = await fetchProviderModels(providerId);
     setFetching(false);
     if (res.ok) {
-      const msg =
-        res.added > 0
+      const msg = res.autoEnabled
+        ? t('options.models.notify.fetchedAutoEnabled', {
+            added: res.added,
+            total: res.total
+          })
+        : res.added > 0
           ? t('options.models.notify.fetchedAdded', {
               added: res.added,
               total: res.total
