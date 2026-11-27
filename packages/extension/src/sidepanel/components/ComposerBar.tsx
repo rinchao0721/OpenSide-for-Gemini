@@ -67,7 +67,6 @@ export const ComposerBar = forwardRef<ComposerHandle>(function ComposerBar(
   );
   const updateActiveProfileRole = useSettingsStore((s) => s.updateActiveProfileRole);
 
-  const demoStatus = useSessionStore((s) => s.demoStatus);
   const agentRunning = useSessionStore((s) => s.agentRunning);
   const activeTabInfo = useSessionStore((s) => s.activeTabInfo);
   const attachments = useSessionStore((s) => s.attachments);
@@ -86,7 +85,6 @@ export const ComposerBar = forwardRef<ComposerHandle>(function ComposerBar(
   );
   const sendUserPrompt = useSessionStore((s) => s.sendUserPrompt);
   const stopAgentRun = useSessionStore((s) => s.stopAgentRun);
-  const stopPageDemo = useSessionStore((s) => s.stopPageDemo);
   const showToast = useSessionStore((s) => s.showToast);
 
   const activeProfile =
@@ -111,8 +109,7 @@ export const ComposerBar = forwardRef<ComposerHandle>(function ComposerBar(
   const currentModelDisplay =
     activeProfile.roles.navigator.modelId || '选择模型';
 
-  const isBusy =
-    agentRunning || demoStatus === 'running' || demoStatus === 'waiting_permission';
+  const isBusy = agentRunning;
 
   const editor = useEditor({
     extensions: [
@@ -209,10 +206,6 @@ export const ComposerBar = forwardRef<ComposerHandle>(function ComposerBar(
   const handleSubmitOrStop = () => {
     if (agentRunning) {
       stopAgentRun('用户已停止当前推理任务');
-      return;
-    }
-    if (demoStatus === 'running' || demoStatus === 'waiting_permission') {
-      stopPageDemo('用户已点击停止按钮中止操作');
       return;
     }
     const text = editor?.getText().trim() ?? '';

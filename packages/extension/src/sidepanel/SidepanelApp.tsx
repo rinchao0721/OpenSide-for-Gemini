@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Circle, Globe, Loader2, Play, Square } from 'lucide-react';
+import { Circle, Globe, Loader2, Square } from 'lucide-react';
 import type { ExtensionRuntimeMessage } from '@gemini-chrome/shared';
 import { M3Dialog } from '../components/M3Dialog';
 import { M3TooltipProvider } from '../components/M3Tooltip';
@@ -9,6 +9,7 @@ import {
   openExtensionOptionsPage
 } from '../lib/chrome';
 import { normalizeSlashCommand } from '../lib/shortcutWorkflow';
+import { checkProviderCredentials } from '../llm';
 import { useSessionStore } from '../stores/sessionStore';
 import { useSettingsStore } from '../stores/settingsStore';
 import { ComposerBar, type ComposerHandle } from './components/ComposerBar';
@@ -23,9 +24,13 @@ export function SidepanelApp() {
   const composerRef = useRef<ComposerHandle>(null);
 
   const hydrate = useSettingsStore((s) => s.hydrate);
+  const developerMode = useSettingsStore((s) => s.developerMode);
+  const providers = useSettingsStore((s) => s.providers);
+  const profiles = useSettingsStore((s) => s.profiles);
+  const activeProfileId = useSettingsStore((s) => s.activeProfileId);
+  const bridgeRuntime = useSettingsStore((s) => s.bridgeRuntime);
   const sessions = useSessionStore((s) => s.sessions);
   const activeSessionId = useSessionStore((s) => s.activeSessionId);
-  const demoStatus = useSessionStore((s) => s.demoStatus);
   const agentRunning = useSessionStore((s) => s.agentRunning);
   const agentStepInfo = useSessionStore((s) => s.agentStepInfo);
   const credentialGuideMessageIds = useSessionStore(
@@ -34,8 +39,6 @@ export function SidepanelApp() {
   const activeTabInfo = useSessionStore((s) => s.activeTabInfo);
   const toastMessage = useSessionStore((s) => s.toastMessage);
   const refreshActiveTab = useSessionStore((s) => s.refreshActiveTab);
-  const runPageDemo = useSessionStore((s) => s.runPageDemo);
-  const stopPageDemo = useSessionStore((s) => s.stopPageDemo);
   const stopAgentRun = useSessionStore((s) => s.stopAgentRun);
   const updatePlanState = useSessionStore((s) => s.updatePlanState);
   const resolvePermissionDecision = useSessionStore(
@@ -155,10 +158,31 @@ export function SidepanelApp() {
     showToast(`已保存工作流快捷指令：${cmd}`);
   };
 
+  useEffect(() => {
+    if (!developerMode) {
+      setToolsDrawerOpen(false);
+    }
+  }, [developerMode]);
+
   const activeSession =
     sessions.find((s) => s.id === activeSessionId) ?? sessions[0];
-  const isDemoBusy =
-    demoStatus === 'running' || demoStatus === 'waiting_permission';
+  const activeProfile =
+    profiles.find((p) => p.id === activeProfileId) ?? profiles[0];
+  const mainModelRef = activeProfile?.roles.navigator;
+  const mainProvider = mainModelRef
+    ? providers.find((p) => p.id === mainModelRef.providerId)
+    : undefined;
+  const credStatus = mainProvider
+    ? checkProviderCredentials(mainProvider)
+    : { ok: false, reason: '请先在配置中心启用主模型' };
+  const cliNeedsPermission =
+    mainProvider?.protocol === 'gemini-cli' &&
+    hasChromeRuntime() &&
+    !bridgeRuntime.nativePermissionGranted;
+  const needsModelSetup = !credStatus.ok || cliNeedsPermission;
+  const setupHint = cliNeedsPermission
+    ? '使用本机 Gemini CLI 需先授予本机通信权限'
+    : credStatus.reason;
 
   return (
     <M3TooltipProvider>
@@ -185,7 +209,7 @@ export function SidepanelApp() {
           }}
         />
 
-        {/* 实机页面交互演示触发条 */}
+        {/* 当前标签页上下文栏 */}
         <div
           className="flex shrink-0 items-center justify-between gap-2 px-3 py-1.5"
           style={{
@@ -198,49 +222,18 @@ export function SidepanelApp() {
             <span className="truncate font-mono">
               {activeTabInfo?.domain || '当前标签页'}
             </span>
-            {activeTabInfo && !activeTabInfo.injectable ? (
-              <span
-                className="shrink-0 rounded-full px-1.5 py-0.5 text-[9.5px]"
-                style={{
-                  backgroundColor: 'var(--m3-surface-high)',
-                  color: 'var(--m3-text-3)'
-                }}
-              >
-                受限页
-              </span>
-            ) : null}
           </div>
-
-          <button
-            type="button"
-            disabled={agentRunning}
-            onClick={() => {
-              if (isDemoBusy) {
-                stopPageDemo('用户已手动停止页面交互演示');
-              } else {
-                void runPageDemo();
-              }
-            }}
-            className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-full border-0 px-2.5 text-[11px] font-medium transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
-            style={{
-              backgroundColor: isDemoBusy
-                ? 'var(--m3-err-bg)'
-                : 'var(--m3-primary)',
-              color: isDemoBusy ? 'var(--m3-err)' : 'var(--m3-on-primary)'
-            }}
-          >
-            {isDemoBusy ? (
-              <>
-                <Square size={10} fill="currentColor" />
-                <span>停止演示</span>
-              </>
-            ) : (
-              <>
-                <Play size={10} fill="currentColor" />
-                <span>运行页面交互演示</span>
-              </>
-            )}
-          </button>
+          {activeTabInfo && !activeTabInfo.injectable ? (
+            <span
+              className="shrink-0 rounded-full px-1.5 py-0.5 text-[9.5px]"
+              style={{
+                backgroundColor: 'var(--m3-surface-high)',
+                color: 'var(--m3-text-3)'
+              }}
+            >
+              受限页
+            </span>
+          ) : null}
         </div>
 
         {/* 真实推理运行进度条 */}
@@ -309,10 +302,18 @@ export function SidepanelApp() {
         <MessageTimeline
           messages={activeSession.messages}
           credentialGuideMessageIds={credentialGuideMessageIds}
+          activeModelLabel={mainModelRef?.modelId}
+          activeProviderName={mainProvider?.name}
+          needsModelSetup={needsModelSetup}
+          setupHint={setupHint}
           onPlanDecision={updatePlanState}
           onPermissionDecision={resolvePermissionDecision}
           onFocusComposerForAdjust={() => composerRef.current?.focusWithPlaceholder()}
-          onOpenOptions={openExtensionOptionsPage}
+          onApplySuggestion={(prompt) => {
+            setPendingComposerPrefill(prompt);
+            composerRef.current?.focusWithPlaceholder(prompt);
+          }}
+          onOpenOptions={() => openExtensionOptionsPage('models')}
         />
 
         <QuickSettingsDrawer
@@ -320,10 +321,12 @@ export function SidepanelApp() {
           onClose={() => setDrawerOpen(false)}
         />
 
-        <EngineToolsDrawer
-          open={toolsDrawerOpen}
-          onClose={() => setToolsDrawerOpen(false)}
-        />
+        {developerMode ? (
+          <EngineToolsDrawer
+            open={toolsDrawerOpen}
+            onClose={() => setToolsDrawerOpen(false)}
+          />
+        ) : null}
 
         <ComposerBar ref={composerRef} />
 

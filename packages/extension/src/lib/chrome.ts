@@ -192,6 +192,7 @@ export function getDefaultBridgeRuntimeState(
   wsPort = BRIDGE_DEFAULT_WS_PORT
 ): BridgeRuntimeState {
   return {
+    nativePermissionGranted: false,
     nativeMessagingReady: false,
     hostVersion: '',
     wsListening: false,
@@ -200,6 +201,43 @@ export function getDefaultBridgeRuntimeState(
     pendingPairings: [],
     cliInstalled: false
   };
+}
+
+export async function hasNativeMessagingPermission(): Promise<boolean> {
+  if (!hasChromeRuntime() || !chrome.permissions?.contains) {
+    return false;
+  }
+  try {
+    return await chrome.permissions.contains({ permissions: ['nativeMessaging'] });
+  } catch {
+    return false;
+  }
+}
+
+export async function requestNativeMessagingPermission(): Promise<{
+  ok: boolean;
+  granted: boolean;
+  error?: string;
+}> {
+  if (!hasChromeRuntime() || !chrome.permissions?.request) {
+    return {
+      ok: false,
+      granted: false,
+      error: '当前处于普通网页预览环境，请在 Chrome 扩展中授权。'
+    };
+  }
+  try {
+    const granted = await chrome.permissions.request({
+      permissions: ['nativeMessaging']
+    });
+    return { ok: true, granted: Boolean(granted) };
+  } catch (err) {
+    return {
+      ok: false,
+      granted: false,
+      error: err instanceof Error ? err.message : '申请本机通信权限失败'
+    };
+  }
 }
 
 export async function getBridgeStatus(): Promise<BridgeRuntimeState> {

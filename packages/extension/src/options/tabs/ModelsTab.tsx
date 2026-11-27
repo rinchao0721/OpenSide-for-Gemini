@@ -18,6 +18,10 @@ import {
 import { M3Dialog } from '../../components/M3Dialog';
 import { M3Select } from '../../components/M3Select';
 import { M3Switch } from '../../components/M3Switch';
+import {
+  hasChromeRuntime,
+  requestNativeMessagingPermission
+} from '../../lib/chrome';
 import { isLocalhostUrl } from '../../llm/providers/shared';
 import {
   useSettingsStore,
@@ -30,14 +34,30 @@ const CAPABILITY_LABELS: Record<ModelCapability, string> = {
   tools: '工具'
 };
 
-const PROTOCOL_LABELS: Record<ProviderConfig['protocol'], string> = {
+const PROTOCOL_LABELS: Record<
+  Exclude<ProviderConfig['protocol'], 'gemini-web-experimental'>,
+  string
+> = {
   'gemini-api': 'Gemini 原生',
   'vertex-ai': 'Vertex AI',
   'openai-compat': 'OpenAI 兼容',
   'anthropic-compat': 'Anthropic 兼容',
-  'gemini-cli': 'Native Messaging',
-  'gemini-web-experimental': 'Web Session'
+  'gemini-cli': 'Native Messaging'
 };
+
+function getProtocolLabel(protocol: ProviderConfig['protocol']): string {
+  if (
+    typeof __ENABLE_EXPERIMENTAL_WEB_BRIDGE__ !== 'undefined' &&
+    __ENABLE_EXPERIMENTAL_WEB_BRIDGE__ === true &&
+    protocol === 'gemini-web-experimental'
+  ) {
+    return 'Web Session';
+  }
+  if (protocol === 'gemini-web-experimental') {
+    return '自定义';
+  }
+  return PROTOCOL_LABELS[protocol];
+}
 
 const CUSTOM_PROTOCOL_DEFAULTS: Record<
   CustomProviderProtocol,
@@ -88,7 +108,10 @@ function getProviderShort(prov: ProviderConfig): string {
     case 'gemini-cli':
       return 'CL';
     case 'gemini-web-experimental':
-      return 'WB';
+      return typeof __ENABLE_EXPERIMENTAL_WEB_BRIDGE__ !== 'undefined' &&
+        __ENABLE_EXPERIMENTAL_WEB_BRIDGE__ === true
+        ? 'WB'
+        : 'AI';
   }
 }
 
@@ -105,6 +128,9 @@ function getEndpointPreview(prov: ProviderConfig): string {
 
 export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
   const providers = useSettingsStore((s) => s.providers);
+  const bridgeRuntime = useSettingsStore((s) => s.bridgeRuntime);
+  const refreshBridgeStatus = useSettingsStore((s) => s.refreshBridgeStatus);
+  const reconnectBridge = useSettingsStore((s) => s.reconnectBridge);
   const addPresetProvider = useSettingsStore((s) => s.addPresetProvider);
   const addCustomProvider = useSettingsStore((s) => s.addCustomProvider);
   const updateProvider = useSettingsStore((s) => s.updateProvider);
@@ -147,6 +173,7 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
 
   const [pinging, setPinging] = useState(false);
   const [fetching, setFetching] = useState(false);
+  const [grantingPermission, setGrantingPermission] = useState(false);
   const [pingFeedback, setPingFeedback] = useState<{
     ok: boolean;
     text: string;
@@ -177,7 +204,7 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
         preset.name.toLowerCase().includes(q) ||
         preset.baseUrl.toLowerCase().includes(q) ||
         (preset.badge ?? '').toLowerCase().includes(q) ||
-        PROTOCOL_LABELS[preset.protocol].toLowerCase().includes(q)
+        getProtocolLabel(preset.protocol).toLowerCase().includes(q)
     );
   }, [presetSearch]);
 
@@ -252,7 +279,24 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
     setCatalogViewOpen(false);
     setCustomDialogOpen(false);
     resetDetailTransientState();
-    onNotify(`已创建自定义供应商（${PROTOCOL_LABELS[customProtocol]}）`);
+    onNotify(`已创建自定义供应商（${getProtocolLabel(customProtocol)}）`);
+  };
+
+  const handleGrantNativePermission = async () => {
+    if (grantingPermission) return;
+    setGrantingPermission(true);
+    try {
+      const res = await requestNativeMessagingPermission();
+      if (res.granted) {
+        await refreshBridgeStatus();
+        await reconnectBridge();
+        onNotify('已授予本机通信权限，正在连接本地宿主');
+      } else {
+        onNotify(res.error || '未授予本机通信权限');
+      }
+    } finally {
+      setGrantingPermission(false);
+    }
   };
 
   const handlePing = async (providerId: string) => {
@@ -327,7 +371,9 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
           <div className="truncate text-[11.5px] font-semibold">{prov.name}</div>
           <div className="flex items-center gap-1 text-[10px] opacity-80">
             <span>{enabledCount} 个已启用</span>
-            {prov.protocol === 'gemini-web-experimental' ? (
+            {typeof __ENABLE_EXPERIMENTAL_WEB_BRIDGE__ !== 'undefined' &&
+            __ENABLE_EXPERIMENTAL_WEB_BRIDGE__ === true &&
+            prov.protocol === 'gemini-web-experimental' ? (
               <span
                 className="rounded-full px-1.5 text-[9.5px]"
                 style={{
@@ -541,7 +587,7 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
                             color: 'var(--m3-text-2)'
                           }}
                         >
-                          {preset.badge || PROTOCOL_LABELS[preset.protocol]}
+                          {preset.badge || getProtocolLabel(preset.protocol)}
                         </span>
                       </div>
                       <div className="truncate font-mono text-[10.5px] text-[var(--m3-text-3)]">
@@ -625,7 +671,7 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
                     color: 'var(--m3-text-2)'
                   }}
                 >
-                  {PROTOCOL_LABELS[selectedProvider.protocol]}
+                  {getProtocolLabel(selectedProvider.protocol)}
                 </span>
               </div>
             )}
@@ -1054,6 +1100,31 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
                     : '未连接本地宿主'}
                 </span>
               </div>
+              {hasChromeRuntime() && !bridgeRuntime.nativePermissionGranted ? (
+                <div
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl px-3 py-2.5"
+                  style={{
+                    backgroundColor: 'var(--m3-bg)',
+                    color: 'var(--m3-text-2)'
+                  }}
+                >
+                  <span className="min-w-0 flex-1 text-[11px] leading-relaxed">
+                    连接本机 Gemini CLI 需一次性授予本机进程通信权限。
+                  </span>
+                  <button
+                    type="button"
+                    disabled={grantingPermission}
+                    onClick={() => void handleGrantNativePermission()}
+                    className="h-7 shrink-0 cursor-pointer rounded-full border-0 px-3 text-[11px] font-medium disabled:opacity-60"
+                    style={{
+                      backgroundColor: 'var(--m3-primary)',
+                      color: 'var(--m3-on-primary)'
+                    }}
+                  >
+                    {grantingPermission ? '授权中...' : '授予本机通信权限'}
+                  </button>
+                </div>
+              ) : null}
               {pingFeedback ? (
                 <div
                   className="rounded-lg px-2.5 py-2 text-[11px] leading-relaxed break-words"
@@ -1070,7 +1141,9 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
             </div>
           )}
 
-          {selectedProvider.protocol === 'gemini-web-experimental' && (
+          {typeof __ENABLE_EXPERIMENTAL_WEB_BRIDGE__ !== 'undefined' &&
+            __ENABLE_EXPERIMENTAL_WEB_BRIDGE__ === true &&
+            selectedProvider.protocol === 'gemini-web-experimental' && (
             <div
               className="rounded-xl p-3 text-[11.5px] leading-relaxed"
               style={{

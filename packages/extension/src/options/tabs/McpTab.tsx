@@ -3,7 +3,11 @@ import { Copy, Plus, RefreshCw, Trash2, Unplug } from 'lucide-react';
 import { M3Dialog } from '../../components/M3Dialog';
 import { M3Select } from '../../components/M3Select';
 import { M3Switch } from '../../components/M3Switch';
-import { getExtensionId } from '../../lib/chrome';
+import {
+  getExtensionId,
+  hasChromeRuntime,
+  requestNativeMessagingPermission
+} from '../../lib/chrome';
 import {
   buildChromeBridgeSnippet,
   formatMcpServersToJson,
@@ -46,6 +50,7 @@ export function McpTab({ onNotify }: { onNotify: (msg: string) => void }) {
 
   const [portInput, setPortInput] = useState(String(activePort));
   const [reconnecting, setReconnecting] = useState(false);
+  const [grantingPermission, setGrantingPermission] = useState(false);
   const [applyingPort, setApplyingPort] = useState(false);
   const [revokingClientId, setRevokingClientId] = useState<string | null>(null);
   const [pingingIds, setPingingIds] = useState<Record<string, boolean>>({});
@@ -85,6 +90,23 @@ export function McpTab({ onNotify }: { onNotify: (msg: string) => void }) {
       }
     } finally {
       setReconnecting(false);
+    }
+  };
+
+  const handleGrantNativePermission = async () => {
+    if (grantingPermission) return;
+    setGrantingPermission(true);
+    try {
+      const res = await requestNativeMessagingPermission();
+      if (res.granted) {
+        await refreshBridgeStatus();
+        await reconnectBridge();
+        onNotify('已授予本机通信权限，正在连接本地宿主');
+      } else {
+        onNotify(res.error || '未授予本机通信权限');
+      }
+    } finally {
+      setGrantingPermission(false);
     }
   };
 
@@ -289,6 +311,29 @@ export function McpTab({ onNotify }: { onNotify: (msg: string) => void }) {
             />
           </div>
         </div>
+
+        {hasChromeRuntime() && !bridgeRuntime.nativePermissionGranted ? (
+          <div
+            className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] px-3 py-2.5"
+            style={{ backgroundColor: 'var(--m3-bg)', color: 'var(--m3-text-2)' }}
+          >
+            <span className="min-w-0 flex-1 text-[11px] leading-relaxed">
+              连接本地 MCP 宿主与外部 MCP 服务需一次性授予本机进程通信权限。
+            </span>
+            <button
+              type="button"
+              disabled={grantingPermission}
+              onClick={() => void handleGrantNativePermission()}
+              className="h-7 shrink-0 cursor-pointer rounded-full border-0 px-3 text-[11px] font-medium disabled:opacity-60"
+              style={{
+                backgroundColor: 'var(--m3-primary)',
+                color: 'var(--m3-on-primary)'
+              }}
+            >
+              {grantingPermission ? '授权中...' : '授予本机通信权限'}
+            </button>
+          </div>
+        ) : null}
 
         {bridgeRuntime.lastError ? (
           <div
