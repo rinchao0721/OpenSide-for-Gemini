@@ -75,10 +75,10 @@ const CURATED_TOOL_DEFAULTS: Partial<Record<BrowserToolName, Record<string, unkn
   shortcuts_list: {},
   shortcuts_execute: { command: '/summarize' },
   update_plan: {
-    steps: [{ title: '读取当前页面交互树', status: 'in_progress' }]
+    steps: [{ title: '读取当前页面交互树', status: 'active' }]
   },
   turn_answer_start: { summary: '准备汇总操作结果' },
-  gif_creator: { action: 'status' },
+  gif_creator: { action: 'start_recording' },
   browser_batch: {
     steps: [{ toolName: 'read_page', input: { filter: 'interactive' } }]
   }
