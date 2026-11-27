@@ -1,4 +1,11 @@
-import type { ActiveTabInfo, ExtensionRuntimeMessage } from '@gemini-chrome/shared';
+import type {
+  ActiveTabInfo,
+  EngineRuntimeStatus,
+  ExtensionRuntimeMessage,
+  ToolDefinition,
+  ToolExecutionRequest,
+  ToolExecutionResult
+} from '@gemini-chrome/shared';
 
 const RESTRICTED_PREFIXES = [
   'chrome://',
@@ -68,4 +75,67 @@ export function openExtensionOptionsPage(): void {
     return;
   }
   void sendRuntimeMessage({ type: 'OPEN_OPTIONS_PAGE' });
+}
+
+export async function getEngineStatus(): Promise<EngineRuntimeStatus | null> {
+  return sendRuntimeMessage<EngineRuntimeStatus>({ type: 'ENGINE_GET_STATUS' });
+}
+
+export async function listEngineTools(): Promise<{
+  ok: boolean;
+  tools: ToolDefinition[];
+}> {
+  const response = await sendRuntimeMessage<{
+    ok?: boolean;
+    tools?: ToolDefinition[];
+  }>({ type: 'ENGINE_LIST_TOOLS' });
+
+  if (!response || !Array.isArray(response.tools)) {
+    return { ok: false, tools: [] };
+  }
+  return {
+    ok: response.ok !== false,
+    tools: response.tools
+  };
+}
+
+export async function executeEngineTool(
+  request: ToolExecutionRequest
+): Promise<ToolExecutionResult> {
+  const response = await sendRuntimeMessage<ToolExecutionResult>({
+    type: 'ENGINE_EXECUTE_TOOL',
+    request
+  });
+
+  if (response) {
+    return response;
+  }
+
+  return {
+    ok: false,
+    toolName: request.toolName,
+    durationMs: 0,
+    tabId: request.tabId,
+    errorCode: 'UNKNOWN',
+    error: '当前处于普通网页预览环境，请在 Chrome 中加载扩展后再实机执行引擎工具。'
+  };
+}
+
+export async function detachAllEngineTabs(): Promise<{
+  ok: boolean;
+  error?: string;
+}> {
+  if (!hasChromeRuntime()) {
+    return {
+      ok: false,
+      error: '当前处于普通网页预览环境，无法操作 Chrome Debugger。'
+    };
+  }
+  const response = await sendRuntimeMessage<{ ok?: boolean; error?: string }>({
+    type: 'ENGINE_DETACH_ALL'
+  });
+  if (!response) {
+    return { ok: false, error: '未收到 Service Worker 响应' };
+  }
+  return { ok: Boolean(response.ok), error: response.error };
 }

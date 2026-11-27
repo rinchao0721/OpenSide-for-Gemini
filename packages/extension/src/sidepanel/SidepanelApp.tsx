@@ -6,12 +6,14 @@ import { hasChromeRuntime } from '../lib/chrome';
 import { useSessionStore } from '../stores/sessionStore';
 import { useSettingsStore } from '../stores/settingsStore';
 import { ComposerBar, type ComposerHandle } from './components/ComposerBar';
+import { EngineToolsDrawer } from './components/EngineToolsDrawer';
 import { MessageTimeline } from './components/MessageTimeline';
 import { QuickSettingsDrawer } from './components/QuickSettingsDrawer';
 import { SidepanelHeader } from './components/SidepanelHeader';
 
 export function SidepanelApp() {
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [toolsDrawerOpen, setToolsDrawerOpen] = useState(false);
   const composerRef = useRef<ComposerHandle>(null);
 
   const hydrate = useSettingsStore((s) => s.hydrate);
@@ -75,7 +77,21 @@ export function SidepanelApp() {
       >
         <SidepanelHeader
           drawerOpen={drawerOpen}
-          onToggleDrawer={() => setDrawerOpen((v) => !v)}
+          toolsDrawerOpen={toolsDrawerOpen}
+          onToggleDrawer={() => {
+            setDrawerOpen((v) => {
+              const next = !v;
+              if (next) setToolsDrawerOpen(false);
+              return next;
+            });
+          }}
+          onToggleToolsDrawer={() => {
+            setToolsDrawerOpen((v) => {
+              const next = !v;
+              if (next) setDrawerOpen(false);
+              return next;
+            });
+          }}
         />
 
         {/* 实机页面交互演示触发条 */}
@@ -145,6 +161,11 @@ export function SidepanelApp() {
         <QuickSettingsDrawer
           open={drawerOpen}
           onClose={() => setDrawerOpen(false)}
+        />
+
+        <EngineToolsDrawer
+          open={toolsDrawerOpen}
+          onClose={() => setToolsDrawerOpen(false)}
         />
 
         <ComposerBar ref={composerRef} />

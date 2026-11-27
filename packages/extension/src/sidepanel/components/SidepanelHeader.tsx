@@ -7,7 +7,8 @@ import {
   Plus,
   Settings,
   SlidersHorizontal,
-  Sun
+  Sun,
+  Wrench
 } from 'lucide-react';
 import { GeminiLogo } from '../../components/GeminiLogo';
 import { M3Tooltip } from '../../components/M3Tooltip';
@@ -17,12 +18,16 @@ import { useSettingsStore } from '../../stores/settingsStore';
 
 interface SidepanelHeaderProps {
   drawerOpen: boolean;
+  toolsDrawerOpen: boolean;
   onToggleDrawer: () => void;
+  onToggleToolsDrawer: () => void;
 }
 
 export function SidepanelHeader({
   drawerOpen,
-  onToggleDrawer
+  toolsDrawerOpen,
+  onToggleDrawer,
+  onToggleToolsDrawer
 }: SidepanelHeaderProps) {
   const themeMode = useSettingsStore((s) => s.themeMode);
   const toggleThemeMode = useSettingsStore((s) => s.toggleThemeMode);
@@ -122,6 +127,25 @@ export function SidepanelHeader({
       </div>
 
       <div className="flex shrink-0 items-center gap-0.5">
+        <M3Tooltip label="工具调试台 (23 个引擎工具)">
+          <button
+            type="button"
+            onClick={onToggleToolsDrawer}
+            aria-label="工具调试台"
+            className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border-0 transition-colors"
+            style={{
+              backgroundColor: toolsDrawerOpen
+                ? 'var(--m3-primary-container)'
+                : 'transparent',
+              color: toolsDrawerOpen
+                ? 'var(--m3-on-primary-container)'
+                : 'var(--m3-text-2)'
+            }}
+          >
+            <Wrench size={14} />
+          </button>
+        </M3Tooltip>
+
         <M3Tooltip label="快捷 Profile 与审批抽屉">
           <button
             type="button"

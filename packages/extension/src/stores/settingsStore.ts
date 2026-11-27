@@ -213,7 +213,7 @@ export interface SettingsStoreState extends PersistedSettings {
   // 安全策略与快捷指令
   addBlockedDomain: (pattern: string) => void;
   removeBlockedDomain: (pattern: string) => void;
-  addAllowedDomain: (domain: string) => void;
+  addAllowedDomain: (domain: string) => Promise<void>;
   removeAllowedDomain: (domain: string) => void;
   setRedactSensitiveFields: (enabled: boolean) => void;
   toggleShortcut: (shortcutId: string) => void;
@@ -242,13 +242,17 @@ function extractPersisted(state: SettingsStoreState): PersistedSettings {
 }
 
 export const useSettingsStore = create<SettingsStoreState>((set, get) => {
-  const commit = (updater: (prev: SettingsStoreState) => Partial<SettingsStoreState>) => {
+  const commit = (
+    updater: (prev: SettingsStoreState) => Partial<SettingsStoreState>
+  ): Promise<void> => {
+    let snapshotToPersist: PersistedSettings | null = null;
     set((prev) => {
       const next = { ...prev, ...updater(prev) };
       applyThemeToDocument(next.themeMode);
-      void persistSnapshot(extractPersisted(next));
+      snapshotToPersist = extractPersisted(next);
       return next;
     });
+    return snapshotToPersist ? persistSnapshot(snapshotToPersist) : Promise.resolve();
   };
 
   return {
@@ -594,10 +598,10 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => {
         }
       })),
 
-    addAllowedDomain: (domain) => {
-      const clean = domain.trim().toLowerCase();
+    addAllowedDomain: async (domain) => {
+      const clean = domain.trim().toLowerCase().replace(/^www\./, '');
       if (!clean) return;
-      commit((s) => {
+      await commit((s) => {
         if (s.security.allowedDomains.includes(clean)) return {};
         return {
           security: {
