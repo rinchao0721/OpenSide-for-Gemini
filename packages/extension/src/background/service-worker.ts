@@ -34,21 +34,22 @@ function isInjectableUrl(url?: string, security?: SecurityConfig): boolean {
   return !isRestrictedBrowserUrl(url, security);
 }
 
-async function queryActiveTab(): Promise<chrome.tabs.Tab | null> {
+async function queryActiveTab(windowId?: number): Promise<chrome.tabs.Tab | null> {
   try {
-    const [tab] = await chrome.tabs.query({
-      active: true,
-      lastFocusedWindow: true
-    });
+    const [tab] = await chrome.tabs.query(
+      typeof windowId === 'number'
+        ? { active: true, windowId }
+        : { active: true, lastFocusedWindow: true }
+    );
     return tab ?? null;
   } catch {
     return null;
   }
 }
 
-async function buildActiveTabInfo(): Promise<ActiveTabInfo> {
+async function buildActiveTabInfo(windowId?: number): Promise<ActiveTabInfo> {
   const [tab, { security }] = await Promise.all([
-    queryActiveTab(),
+    queryActiveTab(windowId),
     loadSecurityAndProfile()
   ]);
   const groupState = await tabGroupManager.resolveTabGroupState(tab);
@@ -285,7 +286,9 @@ chrome.commands?.onCommand.addListener((command) => {
       const tab = await queryActiveTab();
       if (tab?.windowId !== undefined) {
         chrome.sidePanel?.open({ windowId: tab.windowId }).catch(() => {});
-        chrome.runtime.sendMessage({ type: 'SIDEPANEL_TRIGGERED' }).catch(() => {});
+        chrome.runtime
+          .sendMessage({ type: 'SIDEPANEL_TRIGGERED', windowId: tab.windowId })
+          .catch(() => {});
       }
     })();
     return;
@@ -314,7 +317,9 @@ chrome.runtime.onMessage.addListener(
     }
 
     if (message.type === 'GET_ACTIVE_TAB') {
-      void buildActiveTabInfo()
+      void buildActiveTabInfo(
+        typeof message.windowId === 'number' ? message.windowId : undefined
+      )
         .then((info) => sendResponse(info))
         .catch(() =>
           sendResponse({

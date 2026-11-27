@@ -67,8 +67,32 @@ export async function sendRuntimeMessage<T = unknown>(
   }
 }
 
+let ownWindowIdPromise: Promise<number | null> | null = null;
+
+// 每个窗口各有一个面板实例，只能跟随自身所在窗口的活动标签页
+export function getOwnWindowId(): Promise<number | null> {
+  if (!ownWindowIdPromise) {
+    ownWindowIdPromise = (async () => {
+      if (typeof chrome === 'undefined' || !chrome.windows?.getCurrent) {
+        return null;
+      }
+      try {
+        const win = await chrome.windows.getCurrent();
+        return typeof win?.id === 'number' ? win.id : null;
+      } catch {
+        return null;
+      }
+    })();
+  }
+  return ownWindowIdPromise;
+}
+
 export async function getActiveTabInfo(): Promise<ActiveTabInfo> {
-  const response = await sendRuntimeMessage<ActiveTabInfo>({ type: 'GET_ACTIVE_TAB' });
+  const windowId = await getOwnWindowId();
+  const response = await sendRuntimeMessage<ActiveTabInfo>({
+    type: 'GET_ACTIVE_TAB',
+    ...(windowId !== null ? { windowId } : {})
+  });
   if (response) {
     return response;
   }

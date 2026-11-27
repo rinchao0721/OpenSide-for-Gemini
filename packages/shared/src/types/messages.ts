@@ -63,6 +63,7 @@ export type ExtensionRuntimeMessage =
     }
   | {
       type: 'GET_ACTIVE_TAB';
+      windowId?: number;
     }
   | {
       type: 'OFFSCREEN_PING';
@@ -193,6 +194,7 @@ export type ExtensionRuntimeMessage =
     }
   | {
       type: 'SIDEPANEL_TRIGGERED';
+      windowId?: number;
     };
 
 export const SESSIONS_STORAGE_KEY = 'openside_sessions_v1';

@@ -8,6 +8,7 @@ import { M3Dialog } from '../components/M3Dialog';
 import { M3TooltipProvider } from '../components/M3Tooltip';
 import {
   consumePendingTaskPrefill,
+  getOwnWindowId,
   hasChromeRuntime,
   openExtensionOptionsPage
 } from '../lib/chrome';
@@ -120,7 +121,17 @@ export function SidepanelApp() {
           return;
         }
         if (message?.type === 'SIDEPANEL_TRIGGERED') {
-          void handlePanelTriggered();
+          void (async () => {
+            const ownWindowId = await getOwnWindowId();
+            if (
+              typeof message.windowId === 'number' &&
+              ownWindowId !== null &&
+              message.windowId !== ownWindowId
+            ) {
+              return;
+            }
+            await handlePanelTriggered();
+          })();
           return;
         }
         if (message?.type === 'TAB_GROUP_REMOVED_EVENT') {
@@ -138,20 +149,28 @@ export function SidepanelApp() {
       };
       chrome.runtime.onMessage.addListener(onMsg);
 
-      const onTabActivated = () => {
-        void handleTabChanged();
+      // 只响应面板所在窗口的事件，避免多窗口时互相切换会话
+      const runIfOwnWindow = (windowId: number | undefined) => {
+        void getOwnWindowId().then((ownWindowId) => {
+          if (ownWindowId !== null && windowId !== ownWindowId) return;
+          void handleTabChanged();
+        });
+      };
+      const onTabActivated = (activeInfo: { windowId: number }) => {
+        runIfOwnWindow(activeInfo.windowId);
       };
       const onTabUpdated = (
         _tabId: number,
-        changeInfo: { status?: string; groupId?: number }
+        changeInfo: { status?: string; groupId?: number },
+        tab?: { windowId?: number }
       ) => {
         if (changeInfo.status === 'complete' || changeInfo.groupId !== undefined) {
-          void handleTabChanged();
+          runIfOwnWindow(tab?.windowId);
         }
       };
       const onWindowFocusChanged = (windowId: number) => {
         if (windowId !== -1) {
-          void handleTabChanged();
+          runIfOwnWindow(windowId);
         }
       };
 
