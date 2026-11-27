@@ -9,6 +9,7 @@ import {
   Settings,
   SlidersHorizontal,
   Sun,
+  Trash2,
   Wrench
 } from 'lucide-react';
 import { GeminiLogo } from '../../components/GeminiLogo';
@@ -60,6 +61,7 @@ export function SidepanelHeader({
   const compactingSession = useSessionStore((s) => s.compactingSession);
   const selectSession = useSessionStore((s) => s.selectSession);
   const createNewSession = useSessionStore((s) => s.createNewSession);
+  const deleteSession = useSessionStore((s) => s.deleteSession);
   const compactActiveSession = useSessionStore((s) => s.compactActiveSession);
 
   return (
@@ -196,14 +198,40 @@ export function SidepanelHeader({
                         : 'var(--m3-text)'
                     }}
                   >
-                    <span className="truncate font-medium">{sess.title}</span>
-                    {isActive ? (
-                      <Check size={13} className="shrink-0" />
-                    ) : (
-                      <span className="shrink-0 text-[10px] text-[var(--m3-text-3)]">
-                        {sess.messages.length} 条
-                      </span>
-                    )}
+                    <span className="min-w-0 flex-1 truncate font-medium">
+                      {sess.title}
+                    </span>
+                    <span className="flex shrink-0 items-center gap-1">
+                      {sess.archived ? (
+                        <span
+                          className="rounded px-1 py-0.5 text-[9px]"
+                          style={{
+                            backgroundColor: 'var(--m3-surface-high)',
+                            color: 'var(--m3-text-3)'
+                          }}
+                        >
+                          已归档
+                        </span>
+                      ) : null}
+                      {isActive ? (
+                        <Check size={13} className="shrink-0" />
+                      ) : (
+                        <span className="shrink-0 text-[10px] text-[var(--m3-text-3)]">
+                          {sess.messages.length} 条
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        aria-label={`删除会话 ${sess.title}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          deleteSession(sess.id);
+                        }}
+                        className="inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded border-0 bg-transparent text-[var(--m3-text-3)] hover:bg-[var(--m3-surface-high)] hover:text-[var(--m3-err)]"
+                      >
+                        <Trash2 size={11} />
+                      </button>
+                    </span>
                   </DropdownMenu.Item>
                 );
               })}

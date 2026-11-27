@@ -1,17 +1,21 @@
 import { create } from 'zustand';
-import type {
-  ActiveTabInfo,
-  ChatAttachment,
-  ChatMessage,
-  ChatSession,
-  LlmContentPart,
-  LlmMessage,
-  PermissionDecision,
-  PlanApprovalState,
-  RecordedWorkflowStep,
-  WorkflowRecordingState
-} from '@gemini-chrome/shared';
 import {
+  EXTENSION_GROUP_IDS_SESSION_KEY,
+  type ActiveTabInfo,
+  type ChatAttachment,
+  type ChatMessage,
+  type ChatSession,
+  type LlmContentPart,
+  type LlmMessage,
+  type PermissionDecision,
+  type PlanApprovalState,
+  type RecordedWorkflowStep,
+  type SidepanelLifecyclePortMessage,
+  type WorkflowRecordingState
+} from '@gemini-chrome/shared';
+import { formatTabGroupTitle } from '../engine/tabGroupManager';
+import {
+  ensureTabGroupForActiveTab,
   executeEngineTool,
   exportSessionGif,
   getActiveTabInfo,
@@ -33,7 +37,14 @@ import {
   resolveProviderAndModel,
   runAgentLoop
 } from '../llm';
+import {
+  loadPersistedSessions,
+  PERSIST_DEBOUNCE_MS,
+  savePersistedSessions
+} from './sessionPersistence';
 import { useSettingsStore } from './settingsStore';
+
+export const DRAFT_SESSION_ID = 'session-draft';
 
 function createInitialSessions(): ChatSession[] {
   return [
@@ -41,9 +52,20 @@ function createInitialSessions(): ChatSession[] {
       id: 'session-default',
       title: '新对话',
       updatedAt: Date.now(),
-      messages: []
+      messages: [],
+      groupId: null,
+      windowId: null,
+      archived: false
     }
   ];
+}
+
+function getCurrentModelGroupTitle(): string {
+  const settings = useSettingsStore.getState();
+  const profile =
+    settings.profiles.find((p) => p.id === settings.activeProfileId) ??
+    settings.profiles[0];
+  return formatTabGroupTitle(settings.providers, profile);
 }
 
 // 模块级运行时控制器，避免在 Zustand 状态中存放不可序列化对象
@@ -52,6 +74,21 @@ let pendingPlanResolver:
   | ((res: { decision: 'approved' | 'rejected'; feedback?: string }) => void)
   | null = null;
 let pendingAgentPermissionResolver: ((decision: PermissionDecision) => void) | null = null;
+let lifecyclePortRef: chrome.runtime.Port | null = null;
+let persistDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+
+export function setSidepanelLifecyclePort(port: chrome.runtime.Port | null): void {
+  lifecyclePortRef = port;
+}
+
+function postLifecyclePortMessage(msg: SidepanelLifecyclePortMessage): void {
+  if (!lifecyclePortRef) return;
+  try {
+    lifecyclePortRef.postMessage(msg);
+  } catch {
+    // 忽略端口已断开导致的发送异常
+  }
+}
 
 function parseImageAttachmentPart(att: ChatAttachment): LlmContentPart {
   if (att.previewUrl) {
@@ -162,7 +199,10 @@ export interface RecordedWorkflowDraft {
 export interface SessionStoreState {
   sessions: ChatSession[];
   activeSessionId: string;
+  hydrated: boolean;
   agentRunning: boolean;
+  runningSessionId: string | null;
+  runningTabId: number | null;
   agentStepInfo: AgentStepProgress | null;
   compactingSession: boolean;
   credentialGuideMessageIds: string[];
@@ -176,9 +216,15 @@ export interface SessionStoreState {
   toastMessage: string | null;
 
   showToast: (msg: string) => void;
+  hydrateSessions: (options?: { ensureGroupOnLoad?: boolean }) => Promise<void>;
+  flushPersistence: () => Promise<void>;
+  handlePanelTriggered: () => Promise<void>;
+  handleTabChanged: () => Promise<void>;
+  handleTabGroupRemoved: (groupId: number, sessionId?: string | null) => void;
   refreshActiveTab: () => Promise<ActiveTabInfo>;
   selectSession: (sessionId: string) => void;
   createNewSession: () => void;
+  deleteSession: (sessionId: string) => void;
   capturePageAttachment: () => Promise<void>;
   removeAttachment: (attachmentId: string) => void;
   setVoiceListening: (active: boolean) => void;
@@ -210,11 +256,70 @@ export interface SessionStoreState {
 
 let toastClearTimer: ReturnType<typeof setTimeout> | null = null;
 
+async function validateBoundGroupsOnHydrate(
+  sessions: ChatSession[]
+): Promise<ChatSession[]> {
+  if (typeof chrome === 'undefined' || !chrome.storage?.session) {
+    return sessions;
+  }
+
+  let extensionGroupIds = new Set<number>();
+  try {
+    const data = await chrome.storage.session.get(EXTENSION_GROUP_IDS_SESSION_KEY);
+    const raw = data?.[EXTENSION_GROUP_IDS_SESSION_KEY] as
+      | { extensionGroupIds?: number[] }
+      | undefined;
+    if (Array.isArray(raw?.extensionGroupIds)) {
+      extensionGroupIds = new Set(raw.extensionGroupIds);
+    }
+  } catch {
+    extensionGroupIds = new Set();
+  }
+
+  let aliveGroupIds: Set<number> | null = null;
+  if (chrome.tabGroups?.query) {
+    try {
+      const groups = await chrome.tabGroups.query({});
+      aliveGroupIds = new Set(groups.map((g) => g.id));
+    } catch {
+      aliveGroupIds = null;
+    }
+  }
+
+  return sessions.map((sess) => {
+    if (sess.archived || sess.groupId === null || sess.groupId === undefined) {
+      return sess;
+    }
+    const isExtGroup = extensionGroupIds.has(sess.groupId);
+    const isAlive = aliveGroupIds === null ? true : aliveGroupIds.has(sess.groupId);
+    if (!isExtGroup || !isAlive) {
+      return {
+        ...sess,
+        archived: true,
+        groupId: null
+      };
+    }
+    return sess;
+  });
+}
+
 export const useSessionStore = create<SessionStoreState>((set, get) => {
+  const schedulePersist = () => {
+    if (persistDebounceTimer) {
+      clearTimeout(persistDebounceTimer);
+    }
+    persistDebounceTimer = setTimeout(() => {
+      persistDebounceTimer = null;
+      const { sessions, activeSessionId } = get();
+      void savePersistedSessions(sessions, activeSessionId);
+    }, PERSIST_DEBOUNCE_MS);
+  };
+
   const updateMessageById = (
     sessionId: string,
     messageId: string,
-    updater: (msg: ChatMessage) => ChatMessage
+    updater: (msg: ChatMessage) => ChatMessage,
+    skipPersist = false
   ) => {
     set((state) => ({
       sessions: state.sessions.map((sess) =>
@@ -227,6 +332,9 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
             }
       )
     }));
+    if (!skipPersist) {
+      schedulePersist();
+    }
   };
 
   const appendMessage = (sessionId: string, message: ChatMessage) => {
@@ -241,12 +349,49 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
             }
       )
     }));
+    schedulePersist();
+  };
+
+  const ensureSessionBoundToActiveTab = async (
+    targetSessionId: string,
+    tabInfo: ActiveTabInfo
+  ): Promise<number | null> => {
+    if (!hasChromeRuntime() || tabInfo.tabId === null) {
+      return null;
+    }
+    const res = await ensureTabGroupForActiveTab(
+      targetSessionId,
+      getCurrentModelGroupTitle(),
+      tabInfo.tabId
+    );
+    if (!res.ok || typeof res.groupId !== 'number') {
+      return null;
+    }
+    set((state) => ({
+      sessions: state.sessions.map((sess) =>
+        sess.id === targetSessionId
+          ? {
+              ...sess,
+              archived: false,
+              groupId: res.groupId ?? null,
+              windowId: res.windowId ?? tabInfo.windowId ?? null,
+              updatedAt: Date.now()
+            }
+          : sess
+      )
+    }));
+    schedulePersist();
+    await get().refreshActiveTab();
+    return res.groupId;
   };
 
   return {
     sessions: createInitialSessions(),
     activeSessionId: 'session-default',
+    hydrated: false,
     agentRunning: false,
+    runningSessionId: null,
+    runningTabId: null,
     agentStepInfo: null,
     compactingSession: false,
     credentialGuideMessageIds: [],
@@ -267,6 +412,132 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
       }, 2400);
     },
 
+    flushPersistence: async () => {
+      if (persistDebounceTimer) {
+        clearTimeout(persistDebounceTimer);
+        persistDebounceTimer = null;
+      }
+      const { sessions, activeSessionId } = get();
+      await savePersistedSessions(sessions, activeSessionId);
+    },
+
+    hydrateSessions: async (options) => {
+      const loaded = await loadPersistedSessions();
+      if (loaded && loaded.sessions.length > 0) {
+        const validated = await validateBoundGroupsOnHydrate(loaded.sessions);
+        const preferredActive =
+          loaded.activeSessionId &&
+          validated.some((s) => s.id === loaded.activeSessionId)
+            ? loaded.activeSessionId
+            : validated[0].id;
+        set({
+          sessions: validated,
+          activeSessionId: preferredActive,
+          hydrated: true
+        });
+        void savePersistedSessions(validated, preferredActive);
+      } else {
+        set({ hydrated: true });
+      }
+
+      if (options?.ensureGroupOnLoad) {
+        await get().handlePanelTriggered();
+      }
+    },
+
+    handlePanelTriggered: async () => {
+      const tabInfo = await get().refreshActiveTab();
+      if (tabInfo.tabId === null) return;
+
+      if (tabInfo.isExtensionGroup) {
+        const matched = get().sessions.find(
+          (s) =>
+            !s.archived &&
+            ((tabInfo.boundSessionId && s.id === tabInfo.boundSessionId) ||
+              (typeof tabInfo.groupId === 'number' && s.groupId === tabInfo.groupId))
+        );
+        if (matched) {
+          set({ activeSessionId: matched.id });
+          return;
+        }
+      }
+
+      // 未分组或用户自建组标签页：立即新建扩展组并创建/复用空白会话与之绑定
+      const emptyDefault = get().sessions.find(
+        (s) =>
+          s.id === 'session-default' &&
+          s.messages.length === 0 &&
+          !s.archived &&
+          s.groupId == null
+      );
+      const targetId = emptyDefault?.id ?? `session-${Date.now().toString(36)}`;
+      if (!emptyDefault) {
+        const newSession: ChatSession = {
+          id: targetId,
+          title: '新对话',
+          updatedAt: Date.now(),
+          messages: [],
+          groupId: null,
+          windowId: tabInfo.windowId ?? null,
+          archived: false
+        };
+        set((s) => ({
+          sessions: [newSession, ...s.sessions],
+          activeSessionId: targetId
+        }));
+      } else {
+        set({ activeSessionId: targetId });
+      }
+
+      await ensureSessionBoundToActiveTab(targetId, tabInfo);
+    },
+
+    handleTabChanged: async () => {
+      const tabInfo = await get().refreshActiveTab();
+      if (tabInfo.isExtensionGroup) {
+        const matched = get().sessions.find(
+          (s) =>
+            !s.archived &&
+            ((tabInfo.boundSessionId && s.id === tabInfo.boundSessionId) ||
+              (typeof tabInfo.groupId === 'number' && s.groupId === tabInfo.groupId))
+        );
+        if (matched) {
+          set({ activeSessionId: matched.id });
+          return;
+        }
+      }
+
+      // 切换到扩展组外标签页：显示新会话引导，暂不建组
+      set({ activeSessionId: DRAFT_SESSION_ID });
+    },
+
+    handleTabGroupRemoved: (groupId, sessionId) => {
+      const state = get();
+      const matchedIds = state.sessions
+        .filter(
+          (s) =>
+            s.groupId === groupId || (Boolean(sessionId) && s.id === sessionId)
+        )
+        .map((s) => s.id);
+      if (matchedIds.length === 0) return;
+
+      if (state.runningSessionId && matchedIds.includes(state.runningSessionId)) {
+        get().stopAgentRun('标签组已关闭，当前任务已中止');
+      }
+
+      set((s) => ({
+        sessions: s.sessions.map((sess) =>
+          matchedIds.includes(sess.id)
+            ? { ...sess, archived: true, groupId: null, updatedAt: Date.now() }
+            : sess
+        ),
+        activeSessionId: matchedIds.includes(s.activeSessionId)
+          ? DRAFT_SESSION_ID
+          : s.activeSessionId
+      }));
+      schedulePersist();
+    },
+
     refreshActiveTab: async () => {
       const info = await getActiveTabInfo();
       set({ activeTabInfo: info });
@@ -274,27 +545,46 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
     },
 
     selectSession: (sessionId) => {
-      if (get().agentRunning) {
-        get().stopAgentRun('已切换会话，当前推理任务已安全停止');
-      }
+      // 运行中切换查看其它会话不得中止原任务，仅切换视图
       set({ activeSessionId: sessionId });
     },
 
     createNewSession: () => {
-      if (get().agentRunning) {
-        get().stopAgentRun();
-      }
       const newId = `session-${Date.now().toString(36)}`;
       const newSession: ChatSession = {
         id: newId,
         title: '新对话',
         updatedAt: Date.now(),
-        messages: []
+        messages: [],
+        groupId: null,
+        windowId: null,
+        archived: false
       };
       set((s) => ({
         sessions: [newSession, ...s.sessions],
         activeSessionId: newId
       }));
+      schedulePersist();
+    },
+
+    deleteSession: (sessionId) => {
+      if (get().runningSessionId === sessionId) {
+        get().stopAgentRun('已删除当前会话，推理任务已中止');
+      }
+      set((s) => {
+        const remaining = s.sessions.filter((sess) => sess.id !== sessionId);
+        const nextSessions =
+          remaining.length > 0 ? remaining : createInitialSessions();
+        const nextActive =
+          s.activeSessionId === sessionId
+            ? nextSessions[0].id
+            : s.activeSessionId;
+        return {
+          sessions: nextSessions,
+          activeSessionId: nextActive
+        };
+      });
+      schedulePersist();
     },
 
     capturePageAttachment: async () => {
@@ -457,12 +747,47 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
         resolver('deny');
       }
 
-      const tabId = get().activeTabInfo?.tabId ?? undefined;
+      const runningSessionId = get().runningSessionId;
+      const tabId = get().runningTabId ?? get().activeTabInfo?.tabId ?? undefined;
       void sendRuntimeMessage({ type: 'USER_STOP_AGENT', tabId });
       void sendRuntimeMessage({ type: 'VISUAL_INDICATOR_STOP', tabId });
+      if (runningSessionId) {
+        postLifecyclePortMessage({
+          type: 'SIDEPANEL_RUN_ENDED',
+          sessionId: runningSessionId
+        });
+      }
 
       const wasRunning = get().agentRunning;
-      set({ agentRunning: false, agentStepInfo: null });
+      set((state) => ({
+        agentRunning: false,
+        runningSessionId: null,
+        runningTabId: null,
+        agentStepInfo: null,
+        sessions: runningSessionId
+          ? state.sessions.map((sess) =>
+              sess.id !== runningSessionId
+                ? sess
+                : {
+                    ...sess,
+                    messages: sess.messages.map((m) =>
+                      m.role === 'assistant' && m.running
+                        ? {
+                            ...m,
+                            running: false,
+                            text:
+                              m.text ||
+                              (reasonText && reasonText.includes('关闭')
+                                ? reasonText
+                                : '任务已停止。')
+                          }
+                        : m
+                    )
+                  }
+            )
+          : state.sessions
+      }));
+      schedulePersist();
 
       if (reasonText && wasRunning) {
         get().showToast(reasonText);
@@ -471,7 +796,13 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
 
     sendUserPrompt: async (rawText, options) => {
       const text = rawText.trim();
-      if (!text || get().agentRunning) return false;
+      if (!text) return false;
+      if (get().agentRunning || get().runningSessionId !== null) {
+        if (get().runningSessionId !== get().activeSessionId) {
+          get().showToast('另一个标签组的任务正在运行，可先停止后再发起');
+        }
+        return false;
+      }
 
       const settings = useSettingsStore.getState();
       const matchedShortcut = findMatchedShortcutByInput(settings.shortcuts, text);
@@ -489,7 +820,40 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
         settings.incrementShortcutRunCount(matchedShortcut.shortcut.id);
       }
 
-      const sessionId = get().activeSessionId;
+      let sessionId = get().activeSessionId;
+      let existingSession = get().sessions.find((s) => s.id === sessionId);
+      if (!existingSession || sessionId === DRAFT_SESSION_ID) {
+        const createdId = `session-${Date.now().toString(36)}`;
+        const created: ChatSession = {
+          id: createdId,
+          title: '新对话',
+          updatedAt: Date.now(),
+          messages: [],
+          groupId: null,
+          windowId: tabInfo.windowId ?? null,
+          archived: false
+        };
+        set((s) => ({
+          sessions: [created, ...s.sessions],
+          activeSessionId: createdId
+        }));
+        sessionId = createdId;
+        existingSession = created;
+      }
+
+      // 首次在组外发送消息或继续已归档会话时，为当前标签页建组并绑定
+      let boundGroupId = existingSession.groupId ?? undefined;
+      if (
+        hasChromeRuntime() &&
+        tabInfo.tabId !== null &&
+        (existingSession.archived || !boundGroupId || !tabInfo.isExtensionGroup)
+      ) {
+        const gid = await ensureSessionBoundToActiveTab(sessionId, tabInfo);
+        if (gid !== null) {
+          boundGroupId = gid;
+        }
+      }
+
       const attachments = get().attachments;
       const now = Date.now();
 
@@ -505,10 +869,11 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
         attachments: [],
         sessions: s.sessions.map((sess) =>
           sess.id === sessionId && sess.messages.length <= 2
-            ? { ...sess, title: text.slice(0, 22) }
+            ? { ...sess, title: text.slice(0, 22), archived: false }
             : sess
         )
       }));
+      schedulePersist();
 
       // 用户消息入列并完成域名校验后立即通知编辑器清空输入，避免多轮推理期间文本框残留
       options?.onAccepted?.();
@@ -584,15 +949,26 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
 
       set({
         agentRunning: true,
+        runningSessionId: sessionId,
+        runningTabId: targetTabId ?? null,
         agentStepInfo: { step: 1, maxSteps: profile.maxSteps }
+      });
+
+      postLifecyclePortMessage({
+        type: 'SIDEPANEL_RUN_STARTED',
+        sessionId,
+        tabIds: typeof targetTabId === 'number' ? [targetTabId] : [],
+        groupId: boundGroupId
       });
 
       appendMessage(sessionId, {
         id: assistantMsgId,
         role: 'assistant',
         text: '',
-        createdAt: Date.now()
+        createdAt: Date.now(),
+        running: true
       });
+      await get().flushPersistence();
 
       void sendRuntimeMessage({
         type: 'VISUAL_INDICATOR_START',
@@ -630,24 +1006,34 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
               });
             },
             onThinkingDelta: (_delta, fullText) => {
-              updateMessageById(sessionId, assistantMsgId, (msg) => ({
-                ...msg,
-                thinking: {
-                  durationLabel: '思考中...',
-                  steps: splitThinkingSteps(fullText)
-                }
-              }));
+              updateMessageById(
+                sessionId,
+                assistantMsgId,
+                (msg) => ({
+                  ...msg,
+                  thinking: {
+                    durationLabel: '思考中...',
+                    steps: splitThinkingSteps(fullText)
+                  }
+                }),
+                true
+              );
             },
             onTextDelta: (_delta, fullText) => {
               const elapsedSec = ((Date.now() - thinkingStartedAt) / 1000).toFixed(1);
-              updateMessageById(sessionId, assistantMsgId, (msg) => ({
-                ...msg,
-                text: fullText,
-                thinking:
-                  msg.thinking && msg.thinking.durationLabel === '思考中...'
-                    ? { ...msg.thinking, durationLabel: `${elapsedSec}s` }
-                    : msg.thinking
-              }));
+              updateMessageById(
+                sessionId,
+                assistantMsgId,
+                (msg) => ({
+                  ...msg,
+                  text: fullText,
+                  thinking:
+                    msg.thinking && msg.thinking.durationLabel === '思考中...'
+                      ? { ...msg.thinking, durationLabel: `${elapsedSec}s` }
+                      : msg.thinking
+                }),
+                true
+              );
             },
             onPlanUpdate: (steps, state) => {
               updateMessageById(sessionId, assistantMsgId, (msg) => ({
@@ -766,12 +1152,14 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
             if (runResult.stopReason === 'aborted') {
               return {
                 ...msg,
+                running: false,
                 thinking: nextThinking,
                 text: msg.text || '任务已停止。'
               };
             }
             return {
               ...msg,
+              running: false,
               thinking: nextThinking,
               text: msg.text
                 ? `${msg.text}\n\n执行中断：${runResult.error ?? '未知错误'}`
@@ -781,6 +1169,7 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
 
           return {
             ...msg,
+            running: false,
             thinking: nextThinking,
             text: runResult.finalText || msg.text || '任务已执行完成。'
           };
@@ -803,6 +1192,7 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
         const message = err instanceof Error ? err.message : String(err);
         updateMessageById(sessionId, assistantMsgId, (msg) => ({
           ...msg,
+          running: false,
           text: msg.text || `推理过程中发生异常：${message}`
         }));
       } finally {
@@ -811,7 +1201,14 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
         }
         pendingPlanResolver = null;
         pendingAgentPermissionResolver = null;
-        set({ agentRunning: false, agentStepInfo: null });
+        postLifecyclePortMessage({ type: 'SIDEPANEL_RUN_ENDED', sessionId });
+        set({
+          agentRunning: false,
+          runningSessionId: null,
+          runningTabId: null,
+          agentStepInfo: null
+        });
+        schedulePersist();
         void sendRuntimeMessage({
           type: 'VISUAL_INDICATOR_STOP',
           tabId: targetTabId
@@ -891,6 +1288,7 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
                 }
           )
         }));
+        schedulePersist();
         get().showToast('会话上下文已压缩为精炼摘要');
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
@@ -901,7 +1299,7 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
     },
 
     updatePlanState: (messageId, nextState) => {
-      const sessionId = get().activeSessionId;
+      const sessionId = get().runningSessionId ?? get().activeSessionId;
       updateMessageById(sessionId, messageId, (msg) =>
         msg.plan
           ? {
@@ -927,7 +1325,7 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
     },
 
     resolvePermissionDecision: (messageId, decision) => {
-      const sessionId = get().activeSessionId;
+      const sessionId = get().runningSessionId ?? get().activeSessionId;
       updateMessageById(sessionId, messageId, (msg) =>
         msg.permissionRequest
           ? {

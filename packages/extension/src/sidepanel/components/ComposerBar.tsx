@@ -68,6 +68,8 @@ export const ComposerBar = forwardRef<ComposerHandle>(function ComposerBar(
   const updateActiveProfileRole = useSettingsStore((s) => s.updateActiveProfileRole);
 
   const agentRunning = useSessionStore((s) => s.agentRunning);
+  const activeSessionId = useSessionStore((s) => s.activeSessionId);
+  const runningSessionId = useSessionStore((s) => s.runningSessionId);
   const activeTabInfo = useSessionStore((s) => s.activeTabInfo);
   const attachments = useSessionStore((s) => s.attachments);
   const voiceListening = useSessionStore((s) => s.voiceListening);
@@ -109,7 +111,11 @@ export const ComposerBar = forwardRef<ComposerHandle>(function ComposerBar(
   const currentModelDisplay =
     activeProfile.roles.navigator.modelId || '选择模型';
 
-  const isBusy = agentRunning;
+  const isCurrentSessionRunning =
+    agentRunning && runningSessionId === activeSessionId;
+  const isOtherSessionRunning =
+    agentRunning && runningSessionId !== null && runningSessionId !== activeSessionId;
+  const isBusy = isCurrentSessionRunning;
 
   const editor = useEditor({
     extensions: [
@@ -130,7 +136,12 @@ export const ComposerBar = forwardRef<ComposerHandle>(function ComposerBar(
         if (event.key === 'Enter' && !event.shiftKey) {
           event.preventDefault();
           const state = useSessionStore.getState();
-          if (state.agentRunning) return true;
+          if (state.agentRunning || state.runningSessionId !== null) {
+            if (state.runningSessionId !== state.activeSessionId) {
+              state.showToast('另一个标签组的任务正在运行，可先停止后再发起');
+            }
+            return true;
+          }
           const currentText = view.state.doc.textContent.trim();
           if (currentText) {
             setSlashOpen(false);
@@ -204,8 +215,11 @@ export const ComposerBar = forwardRef<ComposerHandle>(function ComposerBar(
   }));
 
   const handleSubmitOrStop = () => {
-    if (agentRunning) {
+    if (isCurrentSessionRunning) {
       stopAgentRun('用户已停止当前推理任务');
+      return;
+    }
+    if (isOtherSessionRunning) {
       return;
     }
     const text = editor?.getText().trim() ?? '';
@@ -337,6 +351,29 @@ export const ComposerBar = forwardRef<ComposerHandle>(function ComposerBar(
               </button>
             </span>
           ))}
+        </div>
+      ) : null}
+
+      {isOtherSessionRunning ? (
+        <div
+          className="mb-1.5 flex items-center justify-between gap-2 rounded-[10px] px-2.5 py-1.5 text-[11px]"
+          style={{
+            backgroundColor: 'var(--m3-surface-high)',
+            color: 'var(--m3-text-2)'
+          }}
+        >
+          <span className="truncate">另一个标签组的任务正在运行，可先停止后再发起</span>
+          <button
+            type="button"
+            onClick={() => stopAgentRun('用户已停止推理任务')}
+            className="shrink-0 cursor-pointer rounded-full border-0 px-2 py-0.5 text-[10.5px] font-medium"
+            style={{
+              backgroundColor: 'var(--m3-err-bg)',
+              color: 'var(--m3-err)'
+            }}
+          >
+            停止
+          </button>
         </div>
       ) : null}
 
@@ -735,9 +772,10 @@ export const ComposerBar = forwardRef<ComposerHandle>(function ComposerBar(
 
             <button
               type="button"
+              disabled={isOtherSessionRunning}
               onClick={handleSubmitOrStop}
               aria-label={isBusy ? '停止当前任务' : '发送消息'}
-              className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border-0 transition-transform hover:scale-105"
+              className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border-0 transition-transform hover:scale-105 disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:scale-100"
               style={{
                 backgroundColor: isBusy
                   ? 'var(--m3-err)'
