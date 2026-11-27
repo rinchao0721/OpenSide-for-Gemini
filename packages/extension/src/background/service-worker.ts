@@ -11,8 +11,10 @@ import { gifRecorder } from '../engine/gifRecorder';
 import { offscreenManager } from '../engine/offscreenManager';
 import {
   extractDomain,
-  isRestrictedBrowserUrl
+  isRestrictedBrowserUrl,
+  loadSecurityAndProfile
 } from '../engine/securityGuard';
+import type { SecurityConfig } from '@gemini-chrome/shared';
 import { tabGroupManager } from '../engine/tabGroupManager';
 import { toolRegistry } from '../engine/toolRegistry';
 import { registerLocalCliBridgeAdapter } from '../llm/providers/geminiCliProvider';
@@ -20,9 +22,9 @@ import { nativeBridgeClient } from './nativeBridgeClient';
 import { schedulerManager } from './schedulerManager';
 import { workflowRecorderManager } from './workflowRecorderManager';
 
-function isInjectableUrl(url?: string): boolean {
+function isInjectableUrl(url?: string, security?: SecurityConfig): boolean {
   if (!url) return false;
-  return !isRestrictedBrowserUrl(url);
+  return !isRestrictedBrowserUrl(url, security);
 }
 
 async function queryActiveTab(): Promise<chrome.tabs.Tab | null> {
@@ -38,14 +40,17 @@ async function queryActiveTab(): Promise<chrome.tabs.Tab | null> {
 }
 
 async function buildActiveTabInfo(): Promise<ActiveTabInfo> {
-  const tab = await queryActiveTab();
+  const [tab, { security }] = await Promise.all([
+    queryActiveTab(),
+    loadSecurityAndProfile()
+  ]);
   const url = tab?.url ?? '';
   return {
     tabId: tab?.id ?? null,
     url,
     domain: extractDomain(url),
     title: tab?.title ?? '',
-    injectable: isInjectableUrl(url)
+    injectable: isInjectableUrl(url, security)
   };
 }
 
@@ -62,7 +67,8 @@ async function forwardToTargetTab(
       tab = await queryActiveTab();
     }
 
-    if (!tab?.id || !isInjectableUrl(tab.url)) {
+    const { security } = await loadSecurityAndProfile();
+    if (!tab?.id || !isInjectableUrl(tab.url, security)) {
       return;
     }
 

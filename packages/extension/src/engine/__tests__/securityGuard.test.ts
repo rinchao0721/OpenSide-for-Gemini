@@ -8,6 +8,8 @@ import {
 import {
   checkUrlAccess,
   evaluateToolPermission,
+  extractDomain,
+  isHardRestrictedBrowserUrl,
   isRestrictedBrowserUrl,
   matchDomainPattern,
   redirectTabToBlocked
@@ -49,6 +51,36 @@ describe('securityGuard', () => {
       expect(matchDomainPattern('CHROME://EXTENSIONS', 'chrome://*')).toBe(true);
       expect(matchDomainPattern('https://chrome.com', 'chrome://*')).toBe(false);
     });
+
+    it('防御 userinfo、末尾点、子域名与主域通配绕过', () => {
+      // userinfo 欺骗
+      expect(checkUrlAccess('https://evil.com@paypal.com/', DEFAULT_SECURITY_CONFIG).allowed).toBe(
+        false
+      );
+      expect(extractDomain('https://evil.com@paypal.com/')).toBe('paypal.com');
+      expect(extractDomain('https://evil.com@github.com:8443/user')).toBe('github.com');
+
+      // 末尾点绕过
+      expect(checkUrlAccess('https://paypal.com./', DEFAULT_SECURITY_CONFIG).allowed).toBe(false);
+      expect(extractDomain('https://paypal.com./')).toBe('paypal.com');
+
+      // 裸域名规则匹配子域
+      expect(checkUrlAccess('https://checkout.paypal.com/', DEFAULT_SECURITY_CONFIG).allowed).toBe(
+        false
+      );
+      expect(matchDomainPattern('https://checkout.paypal.com/', 'paypal.com')).toBe(true);
+      expect(matchDomainPattern('https://evilpaypal.com/', 'paypal.com')).toBe(false);
+
+      // *.alipay.com 同时匹配主域 alipay.com
+      expect(checkUrlAccess('https://alipay.com/', DEFAULT_SECURITY_CONFIG).allowed).toBe(false);
+      expect(matchDomainPattern('https://alipay.com/', '*.alipay.com')).toBe(true);
+      expect(matchDomainPattern('https://fake-alipay.com/', '*.alipay.com')).toBe(false);
+
+      // 非法 http(s) URL 视为 restricted
+      const malformed = checkUrlAccess('https://[invalid-host/', DEFAULT_SECURITY_CONFIG);
+      expect(malformed.allowed).toBe(false);
+      expect(malformed.reason).toBe('restricted');
+    });
   });
 
   describe('isRestrictedBrowserUrl & checkUrlAccess', () => {
@@ -59,7 +91,66 @@ describe('securityGuard', () => {
       expect(isRestrictedBrowserUrl('about:blank')).toBe(true);
       expect(isRestrictedBrowserUrl('devtools://devtools/bundled/inspector.html')).toBe(true);
       expect(isRestrictedBrowserUrl('https://chromewebstore.google.com/detail/xyz')).toBe(true);
+      expect(isRestrictedBrowserUrl('https://evil@chromewebstore.google.com./detail/xyz')).toBe(true);
       expect(isRestrictedBrowserUrl('https://github.com/trending')).toBe(false);
+    });
+
+    it('区分硬受限与软受限协议，白名单仅可放行匹配的软受限协议且黑名单优先', () => {
+      // 默认拦截 file: / blob: / filesystem:
+      expect(checkUrlAccess('file:///C:/Users/secret.txt', DEFAULT_SECURITY_CONFIG)).toMatchObject({
+        allowed: false,
+        reason: 'restricted'
+      });
+      expect(checkUrlAccess('blob:https://x.com/1', DEFAULT_SECURITY_CONFIG)).toMatchObject({
+        allowed: false,
+        reason: 'restricted'
+      });
+      expect(
+        checkUrlAccess('filesystem:https://x.com/temporary/a.txt', DEFAULT_SECURITY_CONFIG)
+      ).toMatchObject({
+        allowed: false,
+        reason: 'restricted'
+      });
+
+      // 白名单放行匹配的 file:///C:/dev/*
+      const fileAllowedSecurity: SecurityConfig = {
+        ...DEFAULT_SECURITY_CONFIG,
+        allowedDomains: ['file:///C:/dev/*', 'chrome://*'],
+        blockedDomains: [...DEFAULT_SECURITY_CONFIG.blockedDomains, 'file:///C:/dev/secret/*']
+      };
+      expect(checkUrlAccess('file:///C:/dev/app/index.html', fileAllowedSecurity).allowed).toBe(true);
+      expect(isRestrictedBrowserUrl('file:///C:/dev/app/index.html', fileAllowedSecurity)).toBe(
+        false
+      );
+
+      // 黑名单优先于 file 白名单
+      const blockedFile = checkUrlAccess('file:///C:/dev/secret/key.txt', fileAllowedSecurity);
+      expect(blockedFile.allowed).toBe(false);
+      expect(blockedFile.reason).toBe('blocked');
+
+      // 硬受限协议任何情况下不可被白名单放行
+      expect(isHardRestrictedBrowserUrl('chrome://settings')).toBe(true);
+      expect(checkUrlAccess('chrome://settings', fileAllowedSecurity)).toMatchObject({
+        allowed: false,
+        reason: 'blocked'
+      });
+      const onlyWhitelistSecurity: SecurityConfig = {
+        blockedDomains: [],
+        allowedDomains: ['chrome://*', 'chrome-extension://*', 'javascript:*', 'data:*'],
+        redactSensitiveFields: true
+      };
+      expect(checkUrlAccess('chrome://settings', onlyWhitelistSecurity)).toMatchObject({
+        allowed: false,
+        reason: 'restricted'
+      });
+      expect(checkUrlAccess('javascript:alert(1)', onlyWhitelistSecurity)).toMatchObject({
+        allowed: false,
+        reason: 'restricted'
+      });
+      expect(checkUrlAccess('data:text/html,<h1>x</h1>', onlyWhitelistSecurity)).toMatchObject({
+        allowed: false,
+        reason: 'restricted'
+      });
     });
 
     it('checkUrlAccess 区分 blocked 与 restricted 原因', () => {

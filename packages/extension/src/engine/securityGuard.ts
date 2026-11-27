@@ -21,6 +21,8 @@ const RESTRICTED_EXACT_SCHEMES = [
   'javascript:'
 ];
 
+const SOFT_RESTRICTED_SCHEMES = ['file:', 'blob:', 'filesystem:'];
+
 const RESTRICTED_WEBSTORE_PREFIXES = [
   'https://chrome.google.com/webstore',
   'https://chromewebstore.google.com'
@@ -100,31 +102,86 @@ function hasCustomScheme(value: string): boolean {
   return scheme !== 'http' && scheme !== 'https';
 }
 
+function normalizeHostname(hostname: string): string {
+  return hostname.trim().toLowerCase().replace(/\.+$/, '');
+}
+
+function parseHttpLikeUrl(raw: string): URL | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (/^https?:\/\//i.test(trimmed)) {
+    try {
+      return new URL(trimmed);
+    } catch {
+      return null;
+    }
+  }
+  if (hasCustomScheme(trimmed) || /^[a-z][a-z0-9+.-]*:/i.test(trimmed)) {
+    return null;
+  }
+  try {
+    return new URL(`https://${trimmed}`);
+  } catch {
+    return null;
+  }
+}
+
+function getSoftRestrictedScheme(url: string): string | null {
+  const lower = url.trim().toLowerCase();
+  return SOFT_RESTRICTED_SCHEMES.find((scheme) => lower.startsWith(scheme)) ?? null;
+}
+
+function isSoftRestrictedAllowed(url: string, security?: SecurityConfig): boolean {
+  if (!security?.allowedDomains?.length) return false;
+  const scheme = getSoftRestrictedScheme(url);
+  if (!scheme) return false;
+  return security.allowedDomains.some((rule) => {
+    const lowerRule = rule.trim().toLowerCase();
+    return lowerRule.startsWith(scheme) && matchDomainPattern(url, rule);
+  });
+}
+
 export function extractDomain(url: string): string {
   const raw = url.trim();
   if (!raw) return '';
   if (hasCustomScheme(raw)) {
-    const schemeEnd = raw.indexOf('://');
-    if (schemeEnd !== -1) {
-      const rest = raw.slice(schemeEnd + 3);
-      return rest.split('/')[0]?.toLowerCase() ?? '';
+    const softScheme = getSoftRestrictedScheme(raw);
+    if (softScheme === 'blob:' || softScheme === 'filesystem:') {
+      const inner = raw.slice(softScheme.length);
+      if (/^https?:\/\//i.test(inner)) {
+        const parsedInner = parseHttpLikeUrl(inner);
+        return parsedInner ? normalizeHostname(parsedInner.hostname).replace(/^www\./, '') : '';
+      }
     }
-    return '';
+    try {
+      const parsed = new URL(raw);
+      return normalizeHostname(parsed.hostname);
+    } catch {
+      return '';
+    }
   }
-  try {
-    const withProto = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
-    return new URL(withProto).hostname.toLowerCase().replace(/^www\./, '');
-  } catch {
-    const stripped = stripHttpAndWww(raw, true);
-    return stripped.split('/')[0]?.split(':')[0] ?? '';
-  }
+  const parsed = parseHttpLikeUrl(raw);
+  if (!parsed || !parsed.hostname) return '';
+  return normalizeHostname(parsed.hostname).replace(/^www\./, '');
 }
 
-export function isRestrictedBrowserUrl(url: string): boolean {
+export function isHardRestrictedBrowserUrl(url: string): boolean {
   const trimmed = url.trim().toLowerCase();
   if (!trimmed) return true;
   if (RESTRICTED_EXACT_SCHEMES.some((prefix) => trimmed.startsWith(prefix))) {
     return true;
+  }
+  if (/^https?:\/\//i.test(trimmed)) {
+    const parsed = parseHttpLikeUrl(trimmed);
+    if (!parsed || !parsed.hostname) return true;
+    const host = normalizeHostname(parsed.hostname);
+    const path = parsed.pathname.toLowerCase();
+    if (
+      host === 'chromewebstore.google.com' ||
+      (host === 'chrome.google.com' && path.startsWith('/webstore'))
+    ) {
+      return true;
+    }
   }
   if (RESTRICTED_WEBSTORE_PREFIXES.some((prefix) => trimmed.startsWith(prefix))) {
     return true;
@@ -132,20 +189,38 @@ export function isRestrictedBrowserUrl(url: string): boolean {
   return false;
 }
 
+export function isRestrictedBrowserUrl(url: string, security?: SecurityConfig): boolean {
+  if (isHardRestrictedBrowserUrl(url)) {
+    return true;
+  }
+  if (getSoftRestrictedScheme(url)) {
+    return !isSoftRestrictedAllowed(url, security);
+  }
+  return false;
+}
+
 export function matchDomainPattern(url: string, pattern: string): boolean {
-  const rawUrl = url.trim().toLowerCase();
+  const rawUrl = url.trim();
   const rawPattern = pattern.trim().toLowerCase();
   if (!rawUrl || !rawPattern) return false;
 
-  // 协议前缀模式（如 chrome://*、edge://*）直接匹配完整 URL
+  // 协议前缀模式（如 chrome://*、file:///C:/dev/*）直接匹配完整 URL
   if (hasCustomScheme(rawPattern)) {
-    return globToRegex(rawPattern, true).test(rawUrl);
+    return globToRegex(rawPattern, true).test(rawUrl.toLowerCase());
   }
 
   // 非 http(s) 的受限协议 URL 不匹配普通域名规则
   if (hasCustomScheme(rawUrl)) {
     return false;
   }
+
+  const parsedUrl = parseHttpLikeUrl(rawUrl);
+  if (!parsedUrl || !parsedUrl.hostname) {
+    return false;
+  }
+  const targetHost = normalizeHostname(parsedUrl.hostname);
+  const targetHostNoWww = targetHost.replace(/^www\./, '');
+  const targetPath = (parsedUrl.pathname || '/').toLowerCase();
 
   const normalizedPattern = stripHttpAndWww(rawPattern, true);
   if (!normalizedPattern) return false;
@@ -155,23 +230,41 @@ export function matchDomainPattern(url: string, pattern: string): boolean {
     ? normalizedPattern
     : `${normalizedPattern}/*`;
 
-  const { host: patternHost, path: patternPath } = splitHostAndPath(effectivePattern);
-  const hostRegex = globToRegex(patternHost, false);
+  const { host: rawPatternHost, path: patternPath } = splitHostAndPath(effectivePattern);
+  const hostNoUser = rawPatternHost.includes('@')
+    ? rawPatternHost.slice(rawPatternHost.lastIndexOf('@') + 1)
+    : rawPatternHost;
+  const patternHost = normalizeHostname(hostNoUser.split(':')[0] ?? hostNoUser).replace(
+    /^www\./,
+    ''
+  );
+  if (!patternHost) return false;
+
   const pathRegex = globToRegex(patternPath, true);
+  if (!pathRegex.test(targetPath)) {
+    return false;
+  }
 
-  const candidates = [
-    stripHttpAndWww(rawUrl, true),
-    stripHttpAndWww(rawUrl, false)
-  ];
-
-  return candidates.some((candidate) => {
-    const { host, path } = splitHostAndPath(candidate);
-    const hostWithoutPort = host.split(':')[0] ?? host;
+  if (!patternHost.includes('*')) {
     return (
-      (hostRegex.test(host) || hostRegex.test(hostWithoutPort)) &&
-      pathRegex.test(path)
+      targetHost === patternHost ||
+      targetHost.endsWith(`.${patternHost}`) ||
+      targetHostNoWww === patternHost ||
+      targetHostNoWww.endsWith(`.${patternHost}`)
     );
-  });
+  }
+
+  const hostRegex = globToRegex(patternHost, false);
+  if (hostRegex.test(targetHost) || hostRegex.test(targetHostNoWww)) {
+    return true;
+  }
+
+  if (patternHost.startsWith('*.')) {
+    const apexRegex = globToRegex(patternHost.slice(2), false);
+    return apexRegex.test(targetHost) || apexRegex.test(targetHostNoWww);
+  }
+
+  return false;
 }
 
 export interface UrlAccessResult {
@@ -192,7 +285,20 @@ export function checkUrlAccess(
     return { allowed: false, reason: 'restricted', domain };
   }
 
-  // 先匹配用户显式配置的黑名单规则（如 chrome://* 或 *.bank.*）
+  // 解析失败的 http(s) URL 直接视为受限
+  if (/^https?:\/\//i.test(trimmed)) {
+    const parsed = parseHttpLikeUrl(trimmed);
+    if (!parsed || !parsed.hostname) {
+      return {
+        allowed: false,
+        reason: 'restricted',
+        matchedRule: trimmed,
+        domain
+      };
+    }
+  }
+
+  // 先匹配用户显式配置的黑名单规则（如 chrome://* 或 *.bank.*），优先级高于白名单
   for (const rule of security.blockedDomains) {
     if (matchDomainPattern(trimmed, rule)) {
       return {
@@ -204,7 +310,7 @@ export function checkUrlAccess(
     }
   }
 
-  if (isRestrictedBrowserUrl(trimmed)) {
+  if (isRestrictedBrowserUrl(trimmed, security)) {
     return {
       allowed: false,
       reason: 'restricted',
@@ -296,7 +402,7 @@ export function evaluateToolPermission(
         };
       }
     }
-    if (!PURE_META_TOOLS.has(toolName) && isRestrictedBrowserUrl(trimmedDomain)) {
+    if (!PURE_META_TOOLS.has(toolName) && isRestrictedBrowserUrl(trimmedDomain, security)) {
       return {
         decision: 'block',
         matchedRule: trimmedDomain,
