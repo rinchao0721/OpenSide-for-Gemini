@@ -116,7 +116,7 @@ function parseSmallFastJson(rawText: string): Array<{ refId: string; reason: str
       const reason =
         typeof obj.reason === 'string' && obj.reason.trim()
           ? obj.reason.trim()
-          : 'small_fast 语义匹配';
+          : '快速定位语义匹配';
       items.push({ refId, reason });
     }
     return items;

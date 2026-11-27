@@ -28,6 +28,8 @@ const DEFAULT_RECONNECT_BASE_MS = 1_000;
 const DEFAULT_RECONNECT_MAX_MS = 16_000;
 const DEFAULT_MAX_RECONNECT_ATTEMPTS = 5;
 const DEFAULT_RECONNECT_WAIT_MS = 1_500;
+const NATIVE_PERMISSION_REQUIRED_ERROR =
+  '尚未授予本机通信权限（nativeMessaging），请在配置中心授权后使用。';
 
 const utf8Encoder = new TextEncoder();
 
@@ -194,9 +196,11 @@ export class BridgeChunkAssembler {
 
 export function createDisconnectedBridgeState(
   lastError?: string,
-  wsPort = BRIDGE_DEFAULT_WS_PORT
+  wsPort = BRIDGE_DEFAULT_WS_PORT,
+  nativePermissionGranted = false
 ): BridgeRuntimeState {
   return {
+    nativePermissionGranted,
     nativeMessagingReady: false,
     hostVersion: '',
     wsListening: false,
@@ -243,6 +247,7 @@ interface CachedExternalTool {
 }
 
 export interface NativeBridgeClientDeps {
+  hasNativePermission?: () => Promise<boolean>;
   connectNative?: (hostName: string) => chrome.runtime.Port;
   listTools?: () => ToolDefinition[];
   executeTool?: (req: ToolExecutionRequest) => Promise<ToolExecutionResult>;
@@ -257,6 +262,21 @@ export interface NativeBridgeClientDeps {
   reconnectMaxDelayMs?: number;
   maxReconnectAttempts?: number;
   reconnectWaitMs?: number;
+}
+
+async function defaultHasNativePermission(
+  hasCustomConnectNative: boolean
+): Promise<boolean> {
+  if (typeof chrome !== 'undefined' && chrome.permissions?.contains) {
+    try {
+      return await chrome.permissions.contains({
+        permissions: ['nativeMessaging']
+      });
+    } catch {
+      return false;
+    }
+  }
+  return hasCustomConnectNative;
 }
 
 async function defaultLoadBridgeSettings(): Promise<{
@@ -342,6 +362,7 @@ export class NativeBridgeClient {
   private readonly externalToolCache = new Map<string, CachedExternalTool>();
 
   private port: chrome.runtime.Port | null = null;
+  private nativePermissionGranted = false;
   private runtimeState: BridgeRuntimeState = createDisconnectedBridgeState();
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private reconnectAttempts = 0;
@@ -349,7 +370,11 @@ export class NativeBridgeClient {
   private externalToolCacheAt = 0;
 
   constructor(deps: NativeBridgeClientDeps = {}) {
+    const hasCustomConnectNative = typeof deps.connectNative === 'function';
     this.deps = {
+      hasNativePermission:
+        deps.hasNativePermission ??
+        (() => defaultHasNativePermission(hasCustomConnectNative)),
       connectNative:
         deps.connectNative ??
         ((hostName) => {
@@ -402,6 +427,31 @@ export class NativeBridgeClient {
     };
   }
 
+  /**
+   * 同步 nativeMessaging 可选权限状态；未授权时断开并阻止重连，已授权且 shouldConnect=true 时建连。
+   */
+  async syncPermissionAndConnect(shouldConnect: boolean): Promise<BridgeRuntimeState> {
+    const granted = await this.deps.hasNativePermission().catch(() => false);
+    if (!granted) {
+      this.applyUnpermittedState();
+      return this.getRuntimeState();
+    }
+
+    this.nativePermissionGranted = true;
+    this.runtimeState = {
+      ...this.runtimeState,
+      nativePermissionGranted: true
+    };
+
+    if (shouldConnect && !this.port) {
+      this.connect();
+    } else {
+      this.emitStateUpdate();
+    }
+
+    return this.getRuntimeState();
+  }
+
   connect(): boolean {
     if (this.port) {
       return true;
@@ -418,7 +468,8 @@ export class NativeBridgeClient {
         err instanceof Error ? err.message : '无法连接本地 Native Messaging 宿主';
       this.runtimeState = createDisconnectedBridgeState(
         message,
-        this.runtimeState.wsPort
+        this.runtimeState.wsPort,
+        this.nativePermissionGranted
       );
       this.emitStateUpdate();
       this.scheduleReconnect();
@@ -426,6 +477,11 @@ export class NativeBridgeClient {
     }
 
     this.port = nextPort;
+    this.nativePermissionGranted = true;
+    this.runtimeState = {
+      ...this.runtimeState,
+      nativePermissionGranted: true
+    };
 
     nextPort.onMessage.addListener((raw) => {
       this.handleIncomingRaw(raw);
@@ -464,6 +520,13 @@ export class NativeBridgeClient {
   }
 
   async reconnect(): Promise<BridgeRuntimeState> {
+    const granted = await this.deps.hasNativePermission().catch(() => false);
+    if (!granted) {
+      this.applyUnpermittedState();
+      return this.getRuntimeState();
+    }
+
+    this.nativePermissionGranted = true;
     this.disconnectInternal(false);
     this.reconnectAttempts = 0;
     this.connect();
@@ -566,7 +629,16 @@ export class NativeBridgeClient {
 
   async pingCli(): Promise<Extract<HostToBridgeMessage, { type: 'CLI_PING_RESULT' }>> {
     if (!this.port) {
-      this.connect();
+      const state = await this.syncPermissionAndConnect(true);
+      if (!state.nativePermissionGranted) {
+        return {
+          type: 'CLI_PING_RESULT',
+          requestId: '',
+          installed: false,
+          latencyMs: 0,
+          error: NATIVE_PERMISSION_REQUIRED_ERROR
+        };
+      }
     }
     if (!this.port) {
       return {
@@ -597,20 +669,52 @@ export class NativeBridgeClient {
     },
     onEvent: (event: CliStreamChunkEvent) => void
   ): void {
-    if (!this.port) {
-      this.connect();
-    }
-    if (!this.port) {
-      onEvent({
-        runId: req.runId,
-        kind: 'error',
-        error:
-          this.runtimeState.lastError ||
-          '本地 Native Messaging 宿主未连接，请先运行宿主安装脚本并重载扩展'
-      });
+    if (this.port) {
+      this.dispatchCliRunStart(req, onEvent);
       return;
     }
 
+    void this.syncPermissionAndConnect(true)
+      .then((state) => {
+        if (!state.nativePermissionGranted) {
+          onEvent({
+            runId: req.runId,
+            kind: 'error',
+            error: NATIVE_PERMISSION_REQUIRED_ERROR
+          });
+          return;
+        }
+        if (!this.port) {
+          onEvent({
+            runId: req.runId,
+            kind: 'error',
+            error:
+              this.runtimeState.lastError ||
+              '本地 Native Messaging 宿主未连接，请先运行宿主安装脚本并重载扩展'
+          });
+          return;
+        }
+        this.dispatchCliRunStart(req, onEvent);
+      })
+      .catch(() => {
+        onEvent({
+          runId: req.runId,
+          kind: 'error',
+          error: NATIVE_PERMISSION_REQUIRED_ERROR
+        });
+      });
+  }
+
+  private dispatchCliRunStart(
+    req: {
+      runId: string;
+      modelId: string;
+      prompt: string;
+      systemPrompt?: string;
+      cwd?: string;
+    },
+    onEvent: (event: CliStreamChunkEvent) => void
+  ): void {
     this.cliRunListeners.set(req.runId, onEvent);
     const sent = this.postToHost({
       type: 'CLI_RUN_START',
@@ -643,7 +747,17 @@ export class NativeBridgeClient {
     server: McpServerEntry
   ): Promise<Extract<HostToBridgeMessage, { type: 'EXTERNAL_MCP_PING_RESULT' }>> {
     if (!this.port) {
-      this.connect();
+      const state = await this.syncPermissionAndConnect(true);
+      if (!state.nativePermissionGranted) {
+        return {
+          type: 'EXTERNAL_MCP_PING_RESULT',
+          requestId: '',
+          ok: false,
+          latencyMs: 0,
+          toolCount: 0,
+          error: NATIVE_PERMISSION_REQUIRED_ERROR
+        };
+      }
     }
     if (!this.port) {
       return {
@@ -668,7 +782,18 @@ export class NativeBridgeClient {
     servers: McpServerEntry[]
   ): Promise<Extract<HostToBridgeMessage, { type: 'EXTERNAL_MCP_TOOLS_RESULT' }>> {
     if (!this.port) {
-      this.connect();
+      const state = await this.syncPermissionAndConnect(true);
+      if (!state.nativePermissionGranted) {
+        return {
+          type: 'EXTERNAL_MCP_TOOLS_RESULT',
+          requestId: '',
+          ok: false,
+          tools: [],
+          errors: {
+            permission: NATIVE_PERMISSION_REQUIRED_ERROR
+          }
+        };
+      }
     }
     if (!this.port) {
       return {
@@ -700,7 +825,15 @@ export class NativeBridgeClient {
     args: Record<string, unknown>
   ): Promise<Extract<HostToBridgeMessage, { type: 'EXTERNAL_MCP_CALL_RESULT' }>> {
     if (!this.port) {
-      this.connect();
+      const state = await this.syncPermissionAndConnect(true);
+      if (!state.nativePermissionGranted) {
+        return {
+          type: 'EXTERNAL_MCP_CALL_RESULT',
+          requestId: '',
+          ok: false,
+          error: NATIVE_PERMISSION_REQUIRED_ERROR
+        };
+      }
     }
     if (!this.port) {
       return {
@@ -972,6 +1105,8 @@ export class NativeBridgeClient {
         this.pendingPairings.clear();
         this.runtimeState = {
           ...msg.state,
+          nativePermissionGranted:
+            msg.state.nativePermissionGranted ?? this.nativePermissionGranted,
           connectedClients: [...(msg.state.connectedClients ?? [])],
           pendingPairings: [...(msg.state.pendingPairings ?? [])]
         };
@@ -1083,6 +1218,22 @@ export class NativeBridgeClient {
     }
   }
 
+  private applyUnpermittedState(): void {
+    this.nativePermissionGranted = false;
+    this.manualDisconnect = true;
+    this.clearReconnectTimer();
+    const activePort = this.port;
+    this.port = null;
+    if (activePort) {
+      try {
+        activePort.disconnect();
+      } catch {
+        // 忽略端口已关闭异常
+      }
+    }
+    this.cleanupAfterDisconnect(undefined, false);
+  }
+
   private disconnectInternal(manual: boolean): void {
     this.manualDisconnect = manual;
     this.clearReconnectTimer();
@@ -1111,7 +1262,7 @@ export class NativeBridgeClient {
     }
   }
 
-  private cleanupAfterDisconnect(reason?: string): void {
+  private cleanupAfterDisconnect(reason?: string, preservePermission = true): void {
     this.chunkAssembler.clear();
     this.pendingPairings.clear();
     this.externalToolCache.clear();
@@ -1137,9 +1288,11 @@ export class NativeBridgeClient {
       }
     }
 
+    const granted = preservePermission ? this.nativePermissionGranted : false;
     this.runtimeState = createDisconnectedBridgeState(
       reason,
-      this.runtimeState.wsPort
+      this.runtimeState.wsPort,
+      granted
     );
     this.emitStateUpdate();
   }

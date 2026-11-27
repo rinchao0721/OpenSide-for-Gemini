@@ -333,4 +333,109 @@ describe('nativeBridgeClient', () => {
     expect(state.cliInstalled).toBe(true);
     expect(state.cliVersion).toBe('0.51.0');
   });
+
+  it('未授予 nativeMessaging 权限时不调用 connectNative 也不重试，授权后建连、撤销后自动断开并广播', async () => {
+    vi.useFakeTimers();
+    try {
+      let permissionGranted = false;
+      let connectCount = 0;
+      const ports: MockNativePort[] = [];
+      const broadcasts: Array<{ type: string; state?: { nativePermissionGranted?: boolean; nativeMessagingReady?: boolean; lastError?: string } }> = [];
+
+      const client = new NativeBridgeClient({
+        hasNativePermission: async () => permissionGranted,
+        connectNative: () => {
+          connectCount += 1;
+          const p = createMockNativePort();
+          ports.push(p);
+          return p.port;
+        },
+        loadBridgeSettings: async () => ({ wsPort: 39412, localServerEnabled: true }),
+        onBroadcastRuntimeMessage: (m) => {
+          broadcasts.push(m as typeof broadcasts[number]);
+        },
+        openPairingTab: async () => {},
+        reconnectBaseDelayMs: 50,
+        maxReconnectAttempts: 5
+      });
+
+      // 初始未授权：syncPermissionAndConnect(true)、reconnect、pingCli 等均不调用 connectNative 且不设误导性 lastError
+      const unpermittedState = await client.syncPermissionAndConnect(true);
+      expect(unpermittedState.nativePermissionGranted).toBe(false);
+      expect(unpermittedState.nativeMessagingReady).toBe(false);
+      expect(unpermittedState.lastError).toBeUndefined();
+      expect(connectCount).toBe(0);
+
+      await client.reconnect();
+      const pingRes = await client.pingCli();
+      expect(pingRes.installed).toBe(false);
+      expect(pingRes.error).toContain('尚未授予本机通信权限');
+
+      const mcpPingRes = await client.pingExternalMcp({
+        id: 'fs',
+        name: 'fs',
+        enabled: true,
+        transport: 'stdio',
+        command: 'npx',
+        status: 'disconnected'
+      });
+      expect(mcpPingRes.ok).toBe(false);
+      expect(mcpPingRes.error).toContain('尚未授予本机通信权限');
+
+      const mcpListRes = await client.listExternalMcpTools([]);
+      expect(mcpListRes.ok).toBe(false);
+      expect(mcpListRes.errors?.permission).toContain('尚未授予本机通信权限');
+
+      const cliEvents: CliStreamChunkEvent[] = [];
+      client.startCliRun(
+        { runId: 'run-unpermitted', modelId: 'gemini-3.5-flash', prompt: 'hi' },
+        (ev) => cliEvents.push(ev)
+      );
+      await vi.waitFor(() => {
+        expect(cliEvents).toHaveLength(1);
+      });
+      expect(cliEvents[0].kind).toBe('error');
+      expect(cliEvents[0].error).toContain('尚未授予本机通信权限');
+
+      vi.advanceTimersByTime(5_000);
+      expect(connectCount).toBe(0);
+
+      // 授予权限后同步连接
+      permissionGranted = true;
+      const grantedState = await client.syncPermissionAndConnect(true);
+      expect(connectCount).toBe(1);
+      expect(grantedState.nativePermissionGranted).toBe(true);
+
+      ports[0].emitFromHost({
+        type: 'BRIDGE_STATE_EVENT',
+        state: {
+          nativeMessagingReady: true,
+          hostVersion: '0.1.0',
+          wsListening: true,
+          wsPort: 39412,
+          connectedClients: [],
+          pendingPairings: [],
+          cliInstalled: true
+        }
+      } satisfies HostToBridgeMessage);
+      expect(client.getRuntimeState().nativeMessagingReady).toBe(true);
+      expect(client.getRuntimeState().nativePermissionGranted).toBe(true);
+
+      // 撤销权限后自动断开并广播 nativePermissionGranted: false
+      permissionGranted = false;
+      const revokedState = await client.syncPermissionAndConnect(false);
+      expect(revokedState.nativePermissionGranted).toBe(false);
+      expect(revokedState.nativeMessagingReady).toBe(false);
+      expect(revokedState.lastError).toBeUndefined();
+      expect(client.isConnected()).toBe(false);
+      expect(ports[0].port.disconnect).toHaveBeenCalledTimes(1);
+
+      vi.advanceTimersByTime(5_000);
+      expect(connectCount).toBe(1);
+      const lastBroadcast = broadcasts[broadcasts.length - 1];
+      expect(lastBroadcast?.state?.nativePermissionGranted).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

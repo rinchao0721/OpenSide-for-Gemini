@@ -675,4 +675,50 @@ describe('providers & providerHub', () => {
     expect(inferModelCapabilities('gemini-2.5-flash-tts')).toEqual([]);
     expect(inferModelCapabilities('text-embedding-004')).toEqual([]);
   });
+
+  it('实验模式开关激活后，gemini-web-experimental 仅在服务商启用时路由至网页桥接', async () => {
+    const webProvider: ProviderConfig = {
+      id: 'gemini-web-bridge',
+      name: 'Gemini 网页桥接',
+      protocol: 'gemini-web-experimental',
+      enabled: false,
+      models: [
+        {
+          id: 'gemini-web-session',
+          label: '网页会话（实验）',
+          enabled: true,
+          capabilities: []
+        }
+      ]
+    };
+
+    try {
+      vi.stubGlobal('__ENABLE_EXPERIMENTAL_WEB_BRIDGE__', true);
+
+      // 开关未手动打开时仍拒绝凭证
+      expect(checkProviderCredentials(webProvider).ok).toBe(false);
+      const disabledPing = await pingProvider(webProvider);
+      expect(disabledPing.ok).toBe(false);
+      expect(disabledPing.error).toContain('当前未启用');
+
+      // 用户显式启用后放行并拉取本地模型列表
+      const enabledWebProvider: ProviderConfig = { ...webProvider, enabled: true };
+      expect(checkProviderCredentials(enabledWebProvider).ok).toBe(true);
+
+      const modelsRes = await fetchProviderModels(enabledWebProvider);
+      expect(modelsRes.ok).toBe(true);
+      expect(modelsRes.models[0].id).toBe('gemini-web-session');
+
+      vi.stubGlobal('chrome', {
+        tabs: {
+          query: vi.fn(async () => [])
+        }
+      });
+      const noTabPing = await pingProvider(enabledWebProvider);
+      expect(noTabPing.ok).toBe(false);
+      expect(noTabPing.error).toContain('未检测到已打开的网页会话标签页');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
