@@ -106,7 +106,7 @@ export function McpTab({ onNotify }: { onNotify: (msg: string) => void }) {
         <div className="flex items-center justify-between gap-3">
           <div className="min-w-0">
             <div className="text-[12.5px] font-semibold text-[var(--m3-text)]">
-              Chrome 本地 MCP Server（被外部 Agent 驱动）
+              Chrome 本地 MCP Server
             </div>
             <div className="mt-0.5 text-[11px] text-[var(--m3-text-2)]">
               Native Messaging（
