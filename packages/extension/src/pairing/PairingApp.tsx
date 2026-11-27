@@ -24,10 +24,10 @@ export function PairingApp() {
   const requestId = params.get('requestId')?.trim() || '';
   const queryClientName = params.get('client')?.trim() || '';
   const queryOrigin = params.get('origin')?.trim() || '';
-  const queryCode = params.get('code')?.trim() || '';
 
   const [loading, setLoading] = useState(() => hasChromeRuntime());
   const [pairing, setPairing] = useState<BridgePairingRequest | null>(null);
+  const [pairCodeInput, setPairCodeInput] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [decision, setDecision] = useState<'pending' | 'approved' | 'rejected'>(
@@ -72,7 +72,6 @@ export function PairingApp() {
   const clientName = pairing?.clientName || queryClientName || '未命名客户端';
   const originLabel =
     pairing?.origin || queryOrigin || `ws://127.0.0.1:${mcpBridgeStatus.wsPort}`;
-  const pairCode = pairing?.pairCode || queryCode || '------';
   const requestInvalid = inExtension && !loading && !pairing;
 
   const handleDecision = async (approved: boolean) => {
@@ -82,10 +81,20 @@ export function PairingApp() {
       return;
     }
 
+    const trimmedCode = pairCodeInput.trim();
+    if (approved && !trimmedCode) {
+      setErrorMessage('请输入 MCP 客户端终端中显示的配对码。');
+      return;
+    }
+
     setSubmitting(true);
     setErrorMessage(null);
     try {
-      const res = await submitPairingDecision(activeRequestId, approved);
+      const res = await submitPairingDecision(
+        activeRequestId,
+        approved,
+        approved ? trimmedCode : undefined
+      );
       if (!res.ok) {
         setErrorMessage(res.error || '提交配对决策失败，请确认宿主连接状态。');
         return;
@@ -137,14 +146,29 @@ export function PairingApp() {
               {originLabel}
             </span>
           </div>
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[var(--m3-text-2)]">配对验证码</span>
-            <span
-              className="rounded-md px-2 py-0.5 font-mono text-[11px] font-semibold"
-              style={{ backgroundColor: 'var(--m3-bg)' }}
+          <div className="flex flex-col gap-1.5 pt-1">
+            <label
+              htmlFor="pairing-code-input"
+              className="text-[var(--m3-text-2)]"
             >
-              {pairCode}
-            </span>
+              请输入 MCP 客户端终端中显示的配对码
+            </label>
+            <input
+              id="pairing-code-input"
+              type="text"
+              value={pairCodeInput}
+              onChange={(e) => setPairCodeInput(e.target.value)}
+              disabled={loading || submitting || requestInvalid || decision !== 'pending'}
+              placeholder="例如 GMC-1234"
+              autoComplete="off"
+              spellCheck={false}
+              className="h-9 w-full rounded-lg px-3 font-mono text-[12px] outline-none"
+              style={{
+                backgroundColor: 'var(--m3-bg)',
+                color: 'var(--m3-text)',
+                border: '1px solid var(--m3-outline)'
+              }}
+            />
           </div>
         </div>
 

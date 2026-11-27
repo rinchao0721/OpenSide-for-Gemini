@@ -321,7 +321,8 @@ export async function getPairingInfo(requestId?: string): Promise<{
 
 export async function submitPairingDecision(
   requestId: string,
-  approved: boolean
+  approved: boolean,
+  pairCode?: string
 ): Promise<{ ok: boolean; error?: string }> {
   if (!hasChromeRuntime()) {
     return {
@@ -332,7 +333,8 @@ export async function submitPairingDecision(
   const response = await sendRuntimeMessage<{ ok?: boolean; error?: string }>({
     type: 'BRIDGE_PAIRING_DECISION',
     requestId,
-    approved
+    approved,
+    pairCode
   });
   if (!response) {
     return { ok: false, error: '未收到 Service Worker 响应' };

@@ -531,12 +531,18 @@ chrome.runtime.onMessage.addListener(
     if (message.type === 'BRIDGE_PAIRING_DECISION') {
       const ok = nativeBridgeClient.resolvePairingDecision(
         message.requestId,
-        message.approved
+        message.approved,
+        message.pairCode
       );
       sendResponse(
         ok
           ? { ok: true }
-          : { ok: false, error: '未连接到本地桥接宿主或配对请求已失效' }
+          : {
+              ok: false,
+              error: message.approved
+                ? '配对码校验失败或请求已失效，请核对终端显示的配对码'
+                : '未连接到本地桥接宿主或配对请求已失效'
+            }
       );
       return false;
     }

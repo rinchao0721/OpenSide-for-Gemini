@@ -96,6 +96,7 @@ export type ExtensionRuntimeMessage =
       type: 'BRIDGE_PAIRING_DECISION';
       requestId: string;
       approved: boolean;
+      pairCode?: string;
     }
   | {
       type: 'BRIDGE_GET_PAIRING_INFO';
