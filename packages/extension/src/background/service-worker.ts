@@ -7,6 +7,7 @@ import {
   type ExtensionRuntimeMessage
 } from '@gemini-chrome/shared';
 import { cdpManager } from '../engine/cdpManager';
+import { gifRecorder } from '../engine/gifRecorder';
 import { offscreenManager } from '../engine/offscreenManager';
 import {
   extractDomain,
@@ -14,7 +15,10 @@ import {
 } from '../engine/securityGuard';
 import { tabGroupManager } from '../engine/tabGroupManager';
 import { toolRegistry } from '../engine/toolRegistry';
+import { registerLocalCliBridgeAdapter } from '../llm/providers/geminiCliProvider';
 import { nativeBridgeClient } from './nativeBridgeClient';
+import { schedulerManager } from './schedulerManager';
+import { workflowRecorderManager } from './workflowRecorderManager';
 
 function isInjectableUrl(url?: string): boolean {
   if (!url) return false;
@@ -99,10 +103,34 @@ function initBackgroundEngine(): void {
   void offscreenManager.ensureOffscreenDocument();
   bridgeConnectAttempted = true;
   nativeBridgeClient.connect();
+  void schedulerManager.syncAllAlarms();
 }
 
-// 顶层同步注册调试器事件监听，保证 MV3 Service Worker 冷启动唤醒首拍即捕获事件
+// 注册 Service Worker 本地 CLI 直连适配器，支持定时任务后台免 Port 运行 local-gemini-cli
+registerLocalCliBridgeAdapter({
+  startCliRun: (req, onEvent) => {
+    ensureBridgeConnectOnce();
+    nativeBridgeClient.startCliRun(req, onEvent);
+  },
+  abortCliRun: (runId) => {
+    nativeBridgeClient.abortCliRun(runId);
+  },
+  pingCli: () => {
+    ensureBridgeConnectOnce();
+    return nativeBridgeClient.pingCli();
+  }
+});
+
+// 顶层同步注册调试器、定时闹钟与系统通知监听，确保 MV3 冷启动唤醒首拍即捕获事件
 cdpManager.init();
+
+chrome.alarms?.onAlarm?.addListener((alarm) => {
+  void schedulerManager.handleAlarm(alarm);
+});
+
+chrome.notifications?.onClicked?.addListener((notificationId) => {
+  void schedulerManager.handleNotificationClicked(notificationId);
+});
 
 chrome.runtime.onInstalled.addListener(() => {
   chrome.sidePanel?.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
@@ -111,6 +139,18 @@ chrome.runtime.onInstalled.addListener(() => {
 
 chrome.runtime.onStartup?.addListener(() => {
   initBackgroundEngine();
+});
+
+chrome.tabs?.onRemoved?.addListener((tabId) => {
+  cdpManager.cleanupTab(tabId);
+});
+
+chrome.tabs?.onUpdated?.addListener((tabId, changeInfo, tab) => {
+  void workflowRecorderManager.handleTabUpdated(tabId, changeInfo, tab);
+});
+
+chrome.tabGroups?.onRemoved?.addListener((group) => {
+  tabGroupManager.handleGroupRemoved(group.id);
 });
 
 chrome.runtime.onConnect?.addListener((port) => {
@@ -173,14 +213,6 @@ chrome.runtime.onConnect?.addListener((port) => {
     }
     activeRunIds.clear();
   });
-});
-
-chrome.tabs?.onRemoved?.addListener((tabId) => {
-  cdpManager.cleanupTab(tabId);
-});
-
-chrome.tabGroups?.onRemoved?.addListener((group) => {
-  tabGroupManager.handleGroupRemoved(group.id);
 });
 
 chrome.commands?.onCommand.addListener((command) => {
@@ -334,6 +366,101 @@ chrome.runtime.onMessage.addListener(
             toolName: message.request?.toolName ?? 'computer',
             durationMs: 0,
             errorCode: 'UNKNOWN',
+            error: err instanceof Error ? err.message : String(err)
+          })
+        );
+      return true;
+    }
+
+    if (message.type === 'WORKFLOW_RECORD_START') {
+      void workflowRecorderManager
+        .startRecording(message.tabId)
+        .then((res) => sendResponse(res))
+        .catch((err) =>
+          sendResponse({
+            ok: false,
+            error: err instanceof Error ? err.message : String(err)
+          })
+        );
+      return true;
+    }
+
+    if (message.type === 'WORKFLOW_RECORD_STOP') {
+      void workflowRecorderManager
+        .stopRecording()
+        .then((res) => sendResponse(res))
+        .catch((err) =>
+          sendResponse({
+            ok: false,
+            steps: [],
+            compiledPrompt: '',
+            suggestedTitle: '',
+            suggestedCommand: '/workflow',
+            error: err instanceof Error ? err.message : String(err)
+          })
+        );
+      return true;
+    }
+
+    if (message.type === 'WORKFLOW_RECORD_GET_STATUS') {
+      sendResponse({
+        ok: true,
+        state: workflowRecorderManager.getState()
+      });
+      return false;
+    }
+
+    if (message.type === 'WORKFLOW_RECORD_STEP_CAPTURED') {
+      workflowRecorderManager.recordStep(message.step, sender.tab?.id);
+      return false;
+    }
+
+    if (message.type === 'GIF_EXPORT_OPEN') {
+      void gifRecorder
+        .exportGif(message.sessionId)
+        .then((res) => sendResponse(res))
+        .catch((err) =>
+          sendResponse({
+            ok: false,
+            error: err instanceof Error ? err.message : String(err)
+          })
+        );
+      return true;
+    }
+
+    if (message.type === 'SCHEDULED_TASKS_SYNC') {
+      void schedulerManager
+        .syncAllAlarms()
+        .then((res) => sendResponse(res))
+        .catch((err) =>
+          sendResponse({
+            ok: false,
+            error: err instanceof Error ? err.message : String(err)
+          })
+        );
+      return true;
+    }
+
+    if (message.type === 'SCHEDULED_TASK_RUN_NOW') {
+      void schedulerManager
+        .runTaskById(message.taskId)
+        .then((res) => sendResponse(res))
+        .catch((err) =>
+          sendResponse({
+            ok: false,
+            error: err instanceof Error ? err.message : String(err)
+          })
+        );
+      return true;
+    }
+
+    if (message.type === 'TEST_NOTIFICATION_SOUND') {
+      void schedulerManager
+        .playNotificationSound(message.tone)
+        .then((res) => sendResponse(res))
+        .catch((err) =>
+          sendResponse({
+            ok: false,
             error: err instanceof Error ? err.message : String(err)
           })
         );

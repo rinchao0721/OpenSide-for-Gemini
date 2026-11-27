@@ -65,7 +65,7 @@
   },
   "web_accessible_resources": [
     {
-      "resources": ["pairing.html", "blocked.html"],
+      "resources": ["pairing.html", "blocked.html", "gif_viewer.html"],
       "matches": ["<all_urls>"]
     }
   ]

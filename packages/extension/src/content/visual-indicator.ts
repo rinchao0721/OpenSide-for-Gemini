@@ -1,9 +1,11 @@
 import type {
   CursorDemoStepPayload,
   ExtensionRuntimeMessage,
-  IndicatorPhase
+  IndicatorPhase,
+  RecordedWorkflowStep
 } from '@gemini-chrome/shared';
 import { animateCursorBezier, type CursorMotionHandle, type Point2D } from './cursor-motion';
+import { WorkflowDomRecorder } from './workflow-recorder';
 
 const HOST_ID = 'gemini-chrome-visual-indicator-root';
 
@@ -383,6 +385,14 @@ const globalFlags = window as unknown as Record<string, boolean>;
 if (!globalFlags.__GEMINI_CHROME_VISUAL_INDICATOR_READY__) {
   globalFlags.__GEMINI_CHROME_VISUAL_INDICATOR_READY__ = true;
   const controller = new VisualIndicatorController();
+  const workflowRecorder = new WorkflowDomRecorder((step: RecordedWorkflowStep) => {
+    chrome.runtime
+      .sendMessage({
+        type: 'WORKFLOW_RECORD_STEP_CAPTURED',
+        step
+      })
+      .catch(() => {});
+  });
 
   chrome.runtime.onMessage.addListener((message: ExtensionRuntimeMessage) => {
     if (!message || typeof message !== 'object') return;
@@ -405,7 +415,16 @@ if (!globalFlags.__GEMINI_CHROME_VISUAL_INDICATOR_READY__) {
       case 'VISUAL_CAPTURE_RESTORE':
         controller.setCaptured(false);
         break;
+      case 'WORKFLOW_RECORD_START':
+        workflowRecorder.start();
+        controller.start('正在录制工作流步骤...');
+        break;
+      case 'WORKFLOW_RECORD_STOP':
+        workflowRecorder.stop();
+        controller.stop();
+        break;
       case 'USER_STOP_AGENT':
+        workflowRecorder.stop();
         controller.stop();
         break;
       default:

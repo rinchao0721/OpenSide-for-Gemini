@@ -82,15 +82,37 @@ export const metaTools: RegisteredTool[] = [
         throw new EngineError('INVALID_INPUT', `未找到快捷指令: ${id || command}`);
       }
       const extraArgs = typeof input.arguments === 'string' ? input.arguments.trim() : '';
-      const resolvedPrompt = extraArgs
+      const steps = Array.isArray(target.recordedSteps) ? target.recordedSteps : [];
+      const stepsSection =
+        steps.length > 0
+          ? `\n\n参考录制步骤（共 ${steps.length} 步，可结合 browser_batch 批量容错执行）：\n${steps
+              .map((step, idx) => {
+                const detail = [
+                  step.type,
+                  step.selector ? `selector=${step.selector}` : '',
+                  step.label ? `label="${step.label}"` : '',
+                  step.url ? `url=${step.url}` : '',
+                  step.value !== undefined ? `value=${step.value}` : '',
+                  step.key ? `key=${step.key}` : ''
+                ]
+                  .filter(Boolean)
+                  .join(' ');
+                return `${idx + 1}. ${detail}`;
+              })
+              .join('\n')}`
+          : '';
+
+      const basePrompt = extraArgs
         ? `${target.prompt}\n\n附加参数：${extraArgs}`
         : target.prompt;
+      const resolvedPrompt = `${basePrompt}${stepsSection}`;
 
       return {
         text: resolvedPrompt,
         data: {
           shortcut: target,
-          resolvedPrompt
+          resolvedPrompt,
+          ...(steps.length > 0 ? { recordedSteps: steps } : {})
         }
       };
     }
@@ -158,7 +180,7 @@ export const metaTools: RegisteredTool[] = [
   {
     definition: {
       name: 'gif_creator',
-      description: '控制操作过程截图帧缓冲录制与导出统计（阶段 5 对接 Offscreen GIF 编码）。',
+      description: '控制操作过程截图帧缓冲录制、GIF89a 编码导出并打开预览查看器。',
       category: 'workflow',
       riskLevel: 'read',
       inputSchema: {
@@ -201,9 +223,24 @@ export const metaTools: RegisteredTool[] = [
         }
         case 'export': {
           const summary = gifRecorder.exportSummary(ctx.sessionId);
+          const { frames } = gifRecorder.getFrames(ctx.sessionId);
+          if (frames.length === 0) {
+            return {
+              text: `当前帧缓冲为空，请先开启录制或执行网页操作（${summary.encoderNote}）`,
+              data: { ...summary, record: null, viewerUrl: null }
+            };
+          }
+          const exported = await gifRecorder.exportGif(ctx.sessionId);
+          if (!exported.ok || !exported.record) {
+            throw new EngineError('UNKNOWN', exported.error ?? 'GIF 导出失败');
+          }
           return {
-            text: `已汇总 ${summary.frameCount} 帧（约 ${summary.totalBytes} 字节），${summary.encoderNote}`,
-            data: summary
+            text: `已导出 GIF（${exported.record.width}×${exported.record.height}，${exported.record.frameCount} 帧，${Math.round(exported.record.byteSize / 1024)} KB），已打开查看器`,
+            data: {
+              ...summary,
+              record: exported.record,
+              viewerUrl: exported.viewerUrl
+            }
           };
         }
         default:
