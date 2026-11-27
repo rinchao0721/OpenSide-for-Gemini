@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PROVIDER_PRESETS, type ProviderConfig } from '@gemini-chrome/shared';
+import * as chromeLib from '../../lib/chrome';
 import * as llmModule from '../../llm';
 import {
   getEnabledModelOptions,
@@ -291,5 +292,131 @@ describe('settingsStore 与旧配置迁移', () => {
     expect(
       options.find((o) => o.modelId === 'text-only-model')?.supportsVision
     ).toBe(false);
+  });
+
+  it('sanitizeSnapshot 应清洗历史伪连接 bridge 字段并保留合法端口与开关', () => {
+    const legacy = sanitizeSnapshot({
+      mcpBridgeStatus: {
+        localServerEnabled: false,
+        nativeMessagingReady: true,
+        wsPort: 41234,
+        connectedClients: ['fake-client']
+      }
+    });
+    expect(legacy.mcpBridgeStatus.localServerEnabled).toBe(false);
+    expect(legacy.mcpBridgeStatus.nativeMessagingReady).toBe(false);
+    expect(legacy.mcpBridgeStatus.wsPort).toBe(41234);
+    expect(legacy.mcpBridgeStatus.connectedClients).toEqual([]);
+
+    const invalidPort = sanitizeSnapshot({
+      mcpBridgeStatus: {
+        localServerEnabled: true,
+        nativeMessagingReady: true,
+        wsPort: 80,
+        connectedClients: ['fake-client']
+      }
+    });
+    expect(invalidPort.mcpBridgeStatus.wsPort).toBe(39412);
+    expect(invalidPort.mcpBridgeStatus.nativeMessagingReady).toBe(false);
+    expect(invalidPort.mcpBridgeStatus.connectedClients).toEqual([]);
+  });
+
+  it('pingMcpServer 应写入真实测活成功与失败结果及错误原因', async () => {
+    useSettingsStore.getState().replaceMcpServers([
+      {
+        id: 'srv-test',
+        name: 'srv-test',
+        enabled: true,
+        transport: 'stdio',
+        command: 'npx',
+        args: ['-y', '@modelcontextprotocol/server-memory'],
+        status: 'disconnected'
+      }
+    ]);
+
+    const spy = vi
+      .spyOn(chromeLib, 'pingExternalMcpServer')
+      .mockResolvedValueOnce({
+        ok: true,
+        latencyMs: 42,
+        toolCount: 5
+      })
+      .mockResolvedValueOnce({
+        ok: false,
+        latencyMs: 0,
+        toolCount: 0,
+        error: '连接超时'
+      });
+
+    const okRes = await useSettingsStore.getState().pingMcpServer('srv-test');
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(okRes).toEqual({
+      ok: true,
+      latencyMs: 42,
+      toolCount: 5,
+      error: undefined
+    });
+    const connectedSrv = useSettingsStore
+      .getState()
+      .mcpServers.find((s) => s.id === 'srv-test');
+    expect(connectedSrv?.status).toBe('connected');
+    expect(connectedSrv?.toolCount).toBe(5);
+    expect(connectedSrv?.lastCheckedMs).toBe(42);
+    expect(useSettingsStore.getState().mcpServerErrors['srv-test']).toBeUndefined();
+
+    const failRes = await useSettingsStore.getState().pingMcpServer('srv-test');
+    expect(failRes.ok).toBe(false);
+    expect(failRes.error).toBe('连接超时');
+    const errorSrv = useSettingsStore
+      .getState()
+      .mcpServers.find((s) => s.id === 'srv-test');
+    expect(errorSrv?.status).toBe('error');
+    expect(useSettingsStore.getState().mcpServerErrors['srv-test']).toBe('连接超时');
+  });
+
+  it('refreshBridgeStatus 应同步更新 bridgeRuntime 与 local-gemini-cli 探测状态', async () => {
+    vi.spyOn(chromeLib, 'getBridgeStatus')
+      .mockResolvedValueOnce({
+        nativeMessagingReady: true,
+        hostVersion: '0.1.0',
+        wsListening: true,
+        wsPort: 40123,
+        connectedClients: [
+          {
+            clientId: 'cli-1',
+            clientName: 'Gemini CLI',
+            connectedAt: 1000,
+            lastSeenAt: 2000
+          }
+        ],
+        pendingPairings: [],
+        cliInstalled: true,
+        cliVersion: '1.2.3'
+      })
+      .mockResolvedValueOnce({
+        nativeMessagingReady: false,
+        hostVersion: '',
+        wsListening: false,
+        wsPort: 40123,
+        connectedClients: [],
+        pendingPairings: [],
+        cliInstalled: false
+      });
+
+    await useSettingsStore.getState().refreshBridgeStatus();
+    let state = useSettingsStore.getState();
+    expect(state.bridgeRuntime.nativeMessagingReady).toBe(true);
+    expect(state.bridgeRuntime.wsListening).toBe(true);
+    expect(state.bridgeRuntime.wsPort).toBe(40123);
+    expect(state.mcpBridgeStatus.connectedClients).toEqual(['Gemini CLI']);
+    let localCli = state.providers.find((p) => p.id === 'local-gemini-cli');
+    expect(localCli?.cliHostReady).toBe(true);
+    expect(localCli?.cliAccountHint).toContain('1.2.3');
+
+    await useSettingsStore.getState().refreshBridgeStatus();
+    state = useSettingsStore.getState();
+    expect(state.bridgeRuntime.nativeMessagingReady).toBe(false);
+    localCli = state.providers.find((p) => p.id === 'local-gemini-cli');
+    expect(localCli?.cliHostReady).toBe(false);
   });
 });

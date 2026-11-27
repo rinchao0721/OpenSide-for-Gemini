@@ -1,23 +1,100 @@
 import { useEffect, useState } from 'react';
-import { CheckCircle2, Link2, ShieldCheck, XCircle } from 'lucide-react';
+import type { BridgePairingRequest } from '@gemini-chrome/shared';
+import {
+  AlertCircle,
+  CheckCircle2,
+  Link2,
+  Loader2,
+  ShieldCheck,
+  XCircle
+} from 'lucide-react';
 import { GeminiLogo } from '../components/GeminiLogo';
+import {
+  getPairingInfo,
+  hasChromeRuntime,
+  submitPairingDecision
+} from '../lib/chrome';
 import { useSettingsStore } from '../stores/settingsStore';
 
 export function PairingApp() {
   const hydrate = useSettingsStore((s) => s.hydrate);
   const mcpBridgeStatus = useSettingsStore((s) => s.mcpBridgeStatus);
+
+  const params = new URLSearchParams(window.location.search);
+  const requestId = params.get('requestId')?.trim() || '';
+  const queryClientName = params.get('client')?.trim() || '';
+  const queryOrigin = params.get('origin')?.trim() || '';
+  const queryCode = params.get('code')?.trim() || '';
+
+  const [loading, setLoading] = useState(() => hasChromeRuntime());
+  const [pairing, setPairing] = useState<BridgePairingRequest | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [decision, setDecision] = useState<'pending' | 'approved' | 'rejected'>(
     'pending'
   );
 
   useEffect(() => {
     void hydrate();
-  }, [hydrate]);
 
-  const params = new URLSearchParams(window.location.search);
-  const clientName = params.get('client') || 'Gemini CLI';
-  const originLabel = params.get('origin') || `ws://127.0.0.1:${mcpBridgeStatus.wsPort}`;
-  const pairCode = params.get('code') || 'GMC-4829';
+    if (!hasChromeRuntime()) {
+      setLoading(false);
+      return;
+    }
+
+    let cancelled = false;
+    setLoading(true);
+    setErrorMessage(null);
+
+    void getPairingInfo(requestId || undefined)
+      .then((res) => {
+        if (cancelled) return;
+        if (!res.ok || !res.pairing) {
+          setPairing(null);
+          setErrorMessage(
+            res.error || '配对请求已过期或不存在，请在外部客户端重新发起连接。'
+          );
+          return;
+        }
+        setPairing(res.pairing);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [hydrate, requestId]);
+
+  const inExtension = hasChromeRuntime();
+  const activeRequestId = pairing?.requestId || requestId;
+  const clientName = pairing?.clientName || queryClientName || '未命名客户端';
+  const originLabel =
+    pairing?.origin || queryOrigin || `ws://127.0.0.1:${mcpBridgeStatus.wsPort}`;
+  const pairCode = pairing?.pairCode || queryCode || '------';
+  const requestInvalid = inExtension && !loading && !pairing;
+
+  const handleDecision = async (approved: boolean) => {
+    if (submitting || requestInvalid) return;
+    if (!activeRequestId) {
+      setErrorMessage('缺少配对请求编号，无法提交决策。');
+      return;
+    }
+
+    setSubmitting(true);
+    setErrorMessage(null);
+    try {
+      const res = await submitPairingDecision(activeRequestId, approved);
+      if (!res.ok) {
+        setErrorMessage(res.error || '提交配对决策失败，请确认宿主连接状态。');
+        return;
+      }
+      setDecision(approved ? 'approved' : 'rejected');
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   return (
     <div
@@ -62,11 +139,27 @@ export function PairingApp() {
           </div>
           <div className="flex items-center justify-between gap-2">
             <span className="text-[var(--m3-text-2)]">配对验证码</span>
-            <span className="rounded-md px-2 py-0.5 font-mono text-[11px] font-semibold" style={{ backgroundColor: 'var(--m3-bg)' }}>
+            <span
+              className="rounded-md px-2 py-0.5 font-mono text-[11px] font-semibold"
+              style={{ backgroundColor: 'var(--m3-bg)' }}
+            >
               {pairCode}
             </span>
           </div>
         </div>
+
+        {errorMessage ? (
+          <div
+            className="mb-4 flex items-start gap-2 rounded-xl px-3.5 py-2.5 text-[11.5px] leading-relaxed"
+            style={{
+              backgroundColor: 'var(--m3-err-bg)',
+              color: 'var(--m3-err)'
+            }}
+          >
+            <AlertCircle size={15} className="mt-0.5 shrink-0" />
+            <span>{errorMessage}</span>
+          </div>
+        ) : null}
 
         <div
           className="mb-5 flex items-start gap-2 rounded-xl p-3 text-[11.5px] leading-relaxed"
@@ -82,8 +175,9 @@ export function PairingApp() {
           <div className="flex items-center justify-end gap-2">
             <button
               type="button"
-              onClick={() => setDecision('rejected')}
-              className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full border-0 px-4 text-[12px] font-medium"
+              disabled={loading || submitting || requestInvalid}
+              onClick={() => void handleDecision(false)}
+              className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full border-0 px-4 text-[12px] font-medium disabled:cursor-not-allowed disabled:opacity-50"
               style={{
                 backgroundColor: 'var(--m3-surface-high)',
                 color: 'var(--m3-text)'
@@ -94,15 +188,20 @@ export function PairingApp() {
             </button>
             <button
               type="button"
-              onClick={() => setDecision('approved')}
-              className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full border-0 px-5 text-[12px] font-medium"
+              disabled={loading || submitting || requestInvalid}
+              onClick={() => void handleDecision(true)}
+              className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full border-0 px-5 text-[12px] font-medium disabled:cursor-not-allowed disabled:opacity-50"
               style={{
                 backgroundColor: 'var(--m3-primary)',
                 color: 'var(--m3-on-primary)'
               }}
             >
-              <Link2 size={14} />
-              <span>批准配对</span>
+              {submitting || loading ? (
+                <Loader2 size={14} className="animate-spin" />
+              ) : (
+                <Link2 size={14} />
+              )}
+              <span>{loading ? '核验中...' : submitting ? '提交中...' : '批准配对'}</span>
             </button>
           </div>
         ) : (

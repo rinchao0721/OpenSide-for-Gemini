@@ -122,7 +122,7 @@ export function buildChromeBridgeSnippet(wsPort: number): string {
       mcpServers: {
         'gemini-chrome-bridge': {
           command: 'gemini-chrome-mcp',
-          args: ['--port', String(wsPort), '--group', 'Gemini']
+          args: ['--port', String(wsPort), '--client-name', 'Gemini CLI']
         }
       }
     },
