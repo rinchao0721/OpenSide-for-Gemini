@@ -1,11 +1,36 @@
 import type { SVGProps } from 'react';
 
-// 原创 Material Design 3 几何徽标：圆角浏览器框 + 实心侧边栏 + 镂空菱形导标 + 左侧双横线
+// 滑出侧栏徽标：右侧开口的窗口框 + 从开口滑出的实心侧栏块
+// 几何参数与 scripts/generate-icons.mjs 保持一致
 export function GeminiLogo({
   size = 16,
+  variant = 'mark',
   className = '',
   ...props
-}: { size?: number } & SVGProps<SVGSVGElement>) {
+}: { size?: number; variant?: 'mark' | 'tile' } & SVGProps<SVGSVGElement>) {
+  if (variant === 'tile') {
+    return (
+      <svg
+        width={size}
+        height={size}
+        viewBox="0 0 24 24"
+        className={className}
+        aria-hidden="true"
+        {...props}
+      >
+        <rect x="0" y="0" width="24" height="24" rx="6.75" fill="var(--m3-primary)" />
+        <path
+          d="M12.2 5.6H7.4A3.4 3.4 0 0 0 4 9v6a3.4 3.4 0 0 0 3.4 3.4h4.8"
+          fill="none"
+          stroke="var(--m3-on-primary)"
+          strokeWidth="2"
+          strokeLinecap="round"
+        />
+        <rect x="11" y="7.6" width="9" height="8.8" rx="2.6" fill="var(--m3-on-primary)" />
+      </svg>
+    );
+  }
+
   return (
     <svg
       width={size}
@@ -15,37 +40,14 @@ export function GeminiLogo({
       aria-hidden="true"
       {...props}
     >
-      <rect
-        x="2"
-        y="3"
-        width="20"
-        height="18"
-        rx="3.5"
+      <path
+        d="M12.5 4.2H6.6A4 4 0 0 0 2.6 8.2v7.6a4 4 0 0 0 4 4h5.9"
         fill="none"
         stroke="var(--m3-primary)"
-        strokeWidth="1.8"
+        strokeWidth="2.2"
+        strokeLinecap="round"
       />
-      <path
-        fill="var(--m3-primary)"
-        fillRule="evenodd"
-        d="M13 5C13 4.448 13.448 4 14 4H19C20.105 4 21 4.895 21 6V18C21 19.105 20.105 20 19 20H14C13.448 20 13 19.552 13 19V5ZM17 9.2L19.6 12L17 14.8L14.4 12Z"
-      />
-      <rect
-        x="5"
-        y="9"
-        width="5.5"
-        height="1.8"
-        rx="0.9"
-        fill="var(--m3-primary)"
-      />
-      <rect
-        x="5"
-        y="13.2"
-        width="4"
-        height="1.8"
-        rx="0.9"
-        fill="var(--m3-primary)"
-      />
+      <rect x="11" y="6.6" width="10.6" height="10.8" rx="3" fill="var(--m3-primary)" />
     </svg>
   );
 }

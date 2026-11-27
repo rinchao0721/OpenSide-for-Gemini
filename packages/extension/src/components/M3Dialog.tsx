@@ -1,6 +1,7 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import { X } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { useT } from '../i18n';
 
 interface M3DialogProps {
   open: boolean;
@@ -17,6 +18,7 @@ export function M3Dialog({
   description,
   children
 }: M3DialogProps) {
+  const { t } = useT();
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
@@ -41,7 +43,7 @@ export function M3Dialog({
               <button
                 type="button"
                 className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-[var(--m3-text-2)] hover:bg-[var(--m3-surface-high)]"
-                aria-label="关闭"
+                aria-label={t('common.action.close')}
               >
                 <X size={14} />
               </button>

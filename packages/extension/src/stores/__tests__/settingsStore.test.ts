@@ -537,6 +537,19 @@ describe('settingsStore 与旧配置迁移', () => {
     expect(preserved.developerMode).toBe(true);
   });
 
+  it('uiLanguage 默认跟随系统，非法值回落 system，切换后写入持久化快照', () => {
+    expect(sanitizeSnapshot({}).uiLanguage).toBe('system');
+    expect(sanitizeSnapshot({ uiLanguage: 'en' }).uiLanguage).toBe('en');
+    expect(
+      sanitizeSnapshot({ uiLanguage: 'fr' as unknown as 'en' }).uiLanguage
+    ).toBe('system');
+
+    useSettingsStore.getState().setUiLanguage('zh');
+    expect(useSettingsStore.getState().uiLanguage).toBe('zh');
+    useSettingsStore.getState().setUiLanguage('system');
+    expect(useSettingsStore.getState().uiLanguage).toBe('system');
+  });
+
   it('纯净模式下应过滤 gemini-web-experimental 并平滑回退方案模型，实验模式下保留且默认禁用', () => {
     const legacySnapshot = {
       providers: [

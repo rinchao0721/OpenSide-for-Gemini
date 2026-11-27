@@ -1,0 +1,17 @@
+{
+  "extName": {
+    "message": "OpenSide for Gemini"
+  },
+  "extDescription": {
+    "message": "面向 Chrome 的开源多模型侧边栏智能体与双向 MCP 浏览器助手（非官方独立项目）"
+  },
+  "actionTitle": {
+    "message": "打开 OpenSide 侧边栏"
+  },
+  "cmdToggleSidePanel": {
+    "message": "打开或切换 OpenSide 侧边栏"
+  },
+  "cmdStopAgent": {
+    "message": "停止当前正在运行的任务"
+  }
+}

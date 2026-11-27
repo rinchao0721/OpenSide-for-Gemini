@@ -1,5 +1,6 @@
 import * as Select from '@radix-ui/react-select';
 import { Check, ChevronDown } from 'lucide-react';
+import { useT } from '../i18n';
 
 export interface M3SelectOption {
   value: string;
@@ -19,10 +20,11 @@ export function M3Select({
   value,
   onValueChange,
   options,
-  placeholder = '请选择',
+  placeholder,
   ariaLabel,
   disabled = false
 }: M3SelectProps) {
+  const { t } = useT();
   const validOptions = options.filter((opt) => opt.value.length > 0);
   const safeValue = validOptions.some((opt) => opt.value === value) ? value : undefined;
 
@@ -37,7 +39,7 @@ export function M3Select({
         }}
       >
         <span className="truncate text-left">
-          <Select.Value placeholder={placeholder} />
+          <Select.Value placeholder={placeholder ?? t('common.select.placeholder')} />
         </span>
         <Select.Icon className="shrink-0 opacity-70">
           <ChevronDown size={14} />

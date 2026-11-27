@@ -1,0 +1,17 @@
+{
+  "extName": {
+    "message": "OpenSide for Gemini"
+  },
+  "extDescription": {
+    "message": "Open-source multi-model sidebar agent and two-way MCP browser assistant for Chrome (unofficial, independent project)"
+  },
+  "actionTitle": {
+    "message": "Open OpenSide side panel"
+  },
+  "cmdToggleSidePanel": {
+    "message": "Open or toggle the OpenSide side panel"
+  },
+  "cmdStopAgent": {
+    "message": "Stop the running task"
+  }
+}

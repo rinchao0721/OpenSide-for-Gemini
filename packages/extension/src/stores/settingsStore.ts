@@ -50,6 +50,7 @@ import {
 import { inferModelCapabilities } from '../llm/providers/shared';
 
 export type ThemeMode = 'light' | 'dark';
+export type UiLanguagePreference = 'system' | 'zh' | 'en';
 export type CustomProviderProtocol =
   | 'openai-compat'
   | 'gemini-api'
@@ -65,6 +66,7 @@ const DEFAULT_BASE_URL_BY_PROTOCOL: Record<CustomProviderProtocol, string> = {
 
 export interface PersistedSettings {
   themeMode: ThemeMode;
+  uiLanguage: UiLanguagePreference;
   developerMode: boolean;
   providers: ProviderConfig[];
   profiles: AgentProfile[];
@@ -137,6 +139,7 @@ function getDefaultSnapshot(): PersistedSettings {
 
   return {
     themeMode: 'light',
+    uiLanguage: 'system',
     developerMode: false,
     providers,
     profiles: structuredClone(DEFAULT_PROFILES),
@@ -365,6 +368,8 @@ export function sanitizeSnapshot(
 
   return {
     themeMode: raw.themeMode === 'dark' ? 'dark' : 'light',
+    uiLanguage:
+      raw.uiLanguage === 'zh' || raw.uiLanguage === 'en' ? raw.uiLanguage : 'system',
     developerMode: typeof raw.developerMode === 'boolean' ? raw.developerMode : false,
     providers,
     profiles,
@@ -498,6 +503,7 @@ export interface SettingsStoreState extends PersistedSettings {
   hydrate: () => Promise<void>;
   setThemeMode: (mode: ThemeMode) => void;
   toggleThemeMode: () => void;
+  setUiLanguage: (lang: UiLanguagePreference) => void;
   setDeveloperMode: (enabled: boolean) => void;
 
   // 服务商与模型管理
@@ -643,6 +649,7 @@ function buildBridgeStatePatch(
 function extractPersisted(state: SettingsStoreState): PersistedSettings {
   return {
     themeMode: state.themeMode,
+    uiLanguage: state.uiLanguage,
     developerMode: Boolean(state.developerMode),
     providers: state.providers.map((prov) =>
       prov.id === 'local-gemini-cli' || prov.protocol === 'gemini-cli'
@@ -755,6 +762,8 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => {
 
     toggleThemeMode: () =>
       commit((s) => ({ themeMode: s.themeMode === 'light' ? 'dark' : 'light' })),
+
+    setUiLanguage: (lang) => commit(() => ({ uiLanguage: lang })),
 
     setDeveloperMode: (enabled) => commit(() => ({ developerMode: enabled })),
 
