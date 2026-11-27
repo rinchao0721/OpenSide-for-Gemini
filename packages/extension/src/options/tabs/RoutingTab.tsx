@@ -329,6 +329,23 @@ export function RoutingTab({ onNotify }: { onNotify: (msg: string) => void }) {
             >
               {t('options.routing.automation.modeAuto')}
             </button>
+            <button
+              type="button"
+              onClick={() => setActiveProfilePermissionMode('full')}
+              className="cursor-pointer rounded-full border-0 px-3 py-1 text-[11.5px] font-medium"
+              style={{
+                backgroundColor:
+                  activeProfile.permissionMode === 'full'
+                    ? 'var(--m3-bg)'
+                    : 'transparent',
+                color:
+                  activeProfile.permissionMode === 'full'
+                    ? 'var(--m3-warn)'
+                    : 'var(--m3-text-2)'
+              }}
+            >
+              {t('options.routing.automation.modeFull')}
+            </button>
           </div>
         </div>
 

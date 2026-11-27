@@ -65,6 +65,20 @@ export class TabGroupManager {
   private extensionGroupIds = new Set<number>();
   private sessionLoaded = false;
   private sessionLoadPromise: Promise<void> | null = null;
+  private tabGroupedListener: ((tabId: number) => void) | null = null;
+
+  // 标签页进入扩展组后的回调，避免 tabs.onUpdated 早于组登记导致误判
+  setTabGroupedListener(listener: ((tabId: number) => void) | null): void {
+    this.tabGroupedListener = listener;
+  }
+
+  private notifyTabGrouped(tabId: number): void {
+    try {
+      this.tabGroupedListener?.(tabId);
+    } catch {
+      // 回调异常不影响分组流程
+    }
+  }
 
   resetForTesting(): void {
     this.sessionGroupIds.clear();
@@ -162,6 +176,11 @@ export class TabGroupManager {
     return Array.from(this.extensionGroupIds);
   }
 
+  async isExtensionGroupLoaded(groupId: number): Promise<boolean> {
+    await this.ensureSessionStateLoaded();
+    return this.isExtensionGroup(groupId);
+  }
+
   isExtensionGroup(groupId: number): boolean {
     return groupId >= 0 && this.extensionGroupIds.has(groupId);
   }
@@ -236,6 +255,7 @@ export class TabGroupManager {
     const newGroupId = await chrome.tabs.group({ tabIds: [tabId] });
     this.sessionGroupIds.set(sessionId, newGroupId);
     this.extensionGroupIds.add(newGroupId);
+    this.notifyTabGrouped(tabId);
     await this.saveSessionState();
 
     const title = explicitTitle?.trim()
@@ -270,6 +290,7 @@ export class TabGroupManager {
       if (boundSessionId === sessionId || boundSessionId === null) {
         this.sessionGroupIds.set(sessionId, currentGroupId);
         await this.saveSessionState();
+        this.notifyTabGrouped(tabId);
         return {
           groupId: currentGroupId,
           windowId: tab.windowId,
@@ -282,6 +303,7 @@ export class TabGroupManager {
     if (existingGroupId !== null) {
       try {
         await chrome.tabs.group({ tabIds: [tabId], groupId: existingGroupId });
+        this.notifyTabGrouped(tabId);
         return {
           groupId: existingGroupId,
           windowId: tab.windowId,
@@ -311,6 +333,7 @@ export class TabGroupManager {
     if (existingGroupId !== null) {
       try {
         await chrome.tabs.group({ tabIds: [tabId], groupId: existingGroupId });
+        this.notifyTabGrouped(tabId);
         return existingGroupId;
       } catch {
         // 原分组可能已被外部关闭，降级重建分组

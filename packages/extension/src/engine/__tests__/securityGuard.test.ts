@@ -325,6 +325,71 @@ describe('securityGuard', () => {
       expect(batchWithBlock.decision).toBe('block');
       expect(batchWithBlock.blockReason).toBe('blocked');
     });
+
+    it('完全访问放行高风险操作，但黑名单与受限协议仍强制拦截', () => {
+      const fullProfile: AgentProfile = {
+        ...structuredClone(askProfile),
+        permissionMode: 'full',
+        autoApprove: {
+          readPage: false,
+          clickAndInput: false,
+          formSubmit: false,
+          executeJs: false
+        }
+      };
+      const site = 'https://example.com';
+
+      expect(
+        evaluateToolPermission('javascript_tool', { code: '1+1' }, site, fullProfile, security)
+          .decision
+      ).toBe('allow');
+      expect(
+        evaluateToolPermission('form_input', { submit: true }, site, fullProfile, security)
+          .decision
+      ).toBe('allow');
+      expect(
+        evaluateToolPermission('file_upload', {}, site, fullProfile, security).decision
+      ).toBe('allow');
+      expect(
+        evaluateToolPermission('read_page', {}, site, fullProfile, security).decision
+      ).toBe('allow');
+      expect(
+        evaluateToolPermission('navigate', { url: 'https://github.com' }, site, fullProfile, security)
+          .decision
+      ).toBe('allow');
+      expect(
+        evaluateToolPermission(
+          'browser_batch',
+          { steps: [{ toolName: 'javascript_tool', input: { code: '1' } }] },
+          site,
+          fullProfile,
+          security
+        ).decision
+      ).toBe('allow');
+
+      // 自动托管下 JS 注入仍需确认，确保 full 与 auto 语义区分
+      expect(
+        evaluateToolPermission('javascript_tool', { code: '1+1' }, site, autoProfile, security)
+          .decision
+      ).toBe('ask');
+
+      expect(
+        evaluateToolPermission('javascript_tool', { code: '1' }, 'https://my.bank.com', fullProfile, security)
+      ).toMatchObject({ decision: 'block', blockReason: 'blocked' });
+      expect(
+        evaluateToolPermission(
+          'navigate',
+          { url: 'https://www.paypal.com/signin' },
+          site,
+          fullProfile,
+          security
+        ).decision
+      ).toBe('block');
+      expect(
+        evaluateToolPermission('computer', { action: 'left_click' }, 'chrome://settings', fullProfile, security)
+          .decision
+      ).toBe('block');
+    });
   });
 
   it('redirectTabToBlocked 会跳转至扩展 blocked.html 并附带 domain 与 rule 参数', async () => {

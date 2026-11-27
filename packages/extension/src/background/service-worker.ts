@@ -26,6 +26,7 @@ import {
   nativeBridgeClient
 } from './nativeBridgeClient';
 import { schedulerManager } from './schedulerManager';
+import { SidePanelScope } from './sidePanelScope';
 import { attachSidepanelLifecyclePort, createDefaultLifecycleDeps, trackSessionTabForLifecycle } from './sidepanelLifecycle';
 import { workflowRecorderManager } from './workflowRecorderManager';
 
@@ -125,6 +126,15 @@ function initBackgroundEngine(): void {
   void schedulerManager.syncAllAlarms();
 }
 
+const sidePanelScope = new SidePanelScope({
+  sidePanel: typeof chrome !== 'undefined' ? chrome.sidePanel : undefined,
+  isExtensionGroup: (groupId) => tabGroupManager.isExtensionGroupLoaded(groupId),
+  queryAllTabs: () => chrome.tabs.query({})
+});
+tabGroupManager.setTabGroupedListener((tabId) => sidePanelScope.markTabGrouped(tabId));
+// Service Worker 每次唤醒都重放一次，保证全局禁用与按标签启用状态一致
+void sidePanelScope.init();
+
 // 注册 Service Worker 本地 CLI 直连适配器，支持定时任务后台免 Port 运行 local-gemini-cli
 void initBackgroundLocale({ mirror: true });
 registerLocalCliBridgeAdapter({
@@ -176,8 +186,18 @@ chrome.notifications?.onButtonClicked?.addListener(
 );
 
 chrome.runtime.onInstalled.addListener(() => {
-  chrome.sidePanel?.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
+  void sidePanelScope.init();
   initBackgroundEngine();
+});
+
+chrome.action?.onClicked?.addListener((tab) => {
+  if (typeof tab.id !== 'number') return;
+  sidePanelScope.openForUserGesture(tab.id);
+  if (typeof tab.windowId === 'number') {
+    chrome.runtime
+      .sendMessage({ type: 'SIDEPANEL_TRIGGERED', windowId: tab.windowId })
+      .catch(() => {});
+  }
 });
 
 chrome.runtime.onStartup?.addListener(() => {
@@ -186,10 +206,20 @@ chrome.runtime.onStartup?.addListener(() => {
 
 chrome.tabs?.onRemoved?.addListener((tabId) => {
   cdpManager.cleanupTab(tabId);
+  sidePanelScope.forgetTab(tabId);
+});
+
+chrome.tabs?.onCreated?.addListener((tab) => {
+  if (typeof tab.id === 'number') {
+    void sidePanelScope.syncTab(tab.id, tab.groupId);
+  }
 });
 
 chrome.tabs?.onUpdated?.addListener((tabId, changeInfo, tab) => {
   void workflowRecorderManager.handleTabUpdated(tabId, changeInfo, tab);
+  if (changeInfo.groupId !== undefined) {
+    void sidePanelScope.syncTab(tabId, changeInfo.groupId);
+  }
 });
 
 chrome.tabGroups?.onRemoved?.addListener((group) => {
@@ -290,12 +320,22 @@ chrome.runtime.onConnect?.addListener((port) => {
   });
 });
 
-chrome.commands?.onCommand.addListener((command) => {
+chrome.commands?.onCommand.addListener((command, commandTab) => {
   if (command === 'toggle-side-panel') {
+    // 快捷键回调自带标签页，直接同步打开以保留用户手势
+    if (typeof commandTab?.id === 'number') {
+      sidePanelScope.openForUserGesture(commandTab.id);
+      if (typeof commandTab.windowId === 'number') {
+        chrome.runtime
+          .sendMessage({ type: 'SIDEPANEL_TRIGGERED', windowId: commandTab.windowId })
+          .catch(() => {});
+      }
+      return;
+    }
     void (async () => {
       const tab = await queryActiveTab();
-      if (tab?.windowId !== undefined) {
-        chrome.sidePanel?.open({ windowId: tab.windowId }).catch(() => {});
+      if (typeof tab?.id === 'number') {
+        sidePanelScope.openForUserGesture(tab.id);
         chrome.runtime
           .sendMessage({ type: 'SIDEPANEL_TRIGGERED', windowId: tab.windowId })
           .catch(() => {});
