@@ -27,6 +27,7 @@ const EXTERNAL_TOOLS_CACHE_TTL_MS = 5_000;
 const DEFAULT_RECONNECT_BASE_MS = 1_000;
 const DEFAULT_RECONNECT_MAX_MS = 16_000;
 const DEFAULT_MAX_RECONNECT_ATTEMPTS = 5;
+const DEFAULT_RECONNECT_WAIT_MS = 1_500;
 
 const utf8Encoder = new TextEncoder();
 
@@ -255,6 +256,7 @@ export interface NativeBridgeClientDeps {
   reconnectBaseDelayMs?: number;
   reconnectMaxDelayMs?: number;
   maxReconnectAttempts?: number;
+  reconnectWaitMs?: number;
 }
 
 async function defaultLoadBridgeSettings(): Promise<{
@@ -376,7 +378,8 @@ export class NativeBridgeClient {
       rpcTimeoutMs: deps.rpcTimeoutMs ?? DEFAULT_RPC_TIMEOUT_MS,
       reconnectBaseDelayMs: deps.reconnectBaseDelayMs ?? DEFAULT_RECONNECT_BASE_MS,
       reconnectMaxDelayMs: deps.reconnectMaxDelayMs ?? DEFAULT_RECONNECT_MAX_MS,
-      maxReconnectAttempts: deps.maxReconnectAttempts ?? DEFAULT_MAX_RECONNECT_ATTEMPTS
+      maxReconnectAttempts: deps.maxReconnectAttempts ?? DEFAULT_MAX_RECONNECT_ATTEMPTS,
+      reconnectWaitMs: deps.reconnectWaitMs ?? DEFAULT_RECONNECT_WAIT_MS
     };
   }
 
@@ -464,9 +467,36 @@ export class NativeBridgeClient {
     this.disconnectInternal(false);
     this.reconnectAttempts = 0;
     this.connect();
-    if (this.port) {
-      this.postToHost({ type: 'BRIDGE_GET_STATE' });
+    if (!this.port) {
+      return this.getRuntimeState();
     }
+
+    const activePort = this.port;
+    await new Promise<void>((resolve) => {
+      let settled = false;
+      let unsubscribe: () => void = () => {};
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        unsubscribe();
+        resolve();
+      };
+      const timer = setTimeout(done, this.deps.reconnectWaitMs);
+
+      unsubscribe = this.addStateListener((state) => {
+        if (
+          state.nativeMessagingReady ||
+          Boolean(state.lastError) ||
+          this.port !== activePort
+        ) {
+          done();
+        }
+      });
+
+      this.postToHost({ type: 'BRIDGE_GET_STATE' });
+    });
+
     return this.getRuntimeState();
   }
 

@@ -1048,8 +1048,10 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
                   }}
                 >
                   {selectedProvider.cliHostReady
-                    ? `已就绪 · ${selectedProvider.lastPingMs ?? 0} ms`
-                    : '待安装本地宿主'}
+                    ? typeof selectedProvider.lastPingMs === 'number'
+                      ? `已就绪 · ${selectedProvider.lastPingMs} ms`
+                      : '已就绪'
+                    : '未连接本地宿主'}
                 </span>
               </div>
               {pingFeedback ? (

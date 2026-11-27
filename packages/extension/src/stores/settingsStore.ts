@@ -168,14 +168,15 @@ export function sanitizeSnapshot(
     if (prov.id === 'openai-compat-relay' && prov.name === 'OpenAI 兼容中转') {
       return { ...prov, name: '自定义' };
     }
-    if (
-      prov.id === 'local-gemini-cli' &&
-      typeof prov.cliAccountHint === 'string' &&
-      prov.cliAccountHint.includes('阶段 4')
-    ) {
+    if (prov.id === 'local-gemini-cli' || prov.protocol === 'gemini-cli') {
       return {
         ...prov,
-        cliAccountHint: '通过 Native Messaging 复用本机 Gemini CLI 宿主'
+        cliHostReady: false,
+        cliAccountHint:
+          typeof prov.cliAccountHint === 'string' &&
+          prov.cliAccountHint.includes('阶段 4')
+            ? '通过 Native Messaging 复用本机 Gemini CLI 宿主'
+            : prov.cliAccountHint
       };
     }
     return prov;
@@ -490,7 +491,11 @@ function buildBridgeStatePatch(
 function extractPersisted(state: SettingsStoreState): PersistedSettings {
   return {
     themeMode: state.themeMode,
-    providers: state.providers,
+    providers: state.providers.map((prov) =>
+      prov.id === 'local-gemini-cli' || prov.protocol === 'gemini-cli'
+        ? { ...prov, cliHostReady: false }
+        : prov
+    ),
     profiles: state.profiles,
     activeProfileId: state.activeProfileId,
     mcpBridgeStatus: {
@@ -801,7 +806,13 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => {
             ? {
                 ...p,
                 lastPingMs: res.latencyMs,
-                lastPingStatus: res.ok ? 'ok' : 'error'
+                lastPingStatus: res.ok ? 'ok' : 'error',
+                ...(p.protocol === 'gemini-cli'
+                  ? {
+                      cliHostReady: res.ok,
+                      ...(res.ok && res.message ? { cliAccountHint: res.message } : {})
+                    }
+                  : {})
               }
             : p
         )

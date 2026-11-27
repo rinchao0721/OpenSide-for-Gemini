@@ -10,9 +10,9 @@
 | 阶段 1 | 核心扩展界面与视觉反馈 | 已完成 | Sidepanel / Options / Pairing / Blocked 页面、Shadow DOM 页面指示器 |
 | 阶段 2 | 浏览器自动化执行引擎 | 已完成 | 23 个 CDP/DOM 工具、全站无障碍树、Tab Group 隔离、安全网关、Offscreen 保活 |
 | 阶段 3 | 统一模型接入与多轮闭环 | 已完成 | 原生流式协议适配器、多轮 Agent 状态机、真实测活与模型拉取、Sidepanel 流式联调 |
-| **阶段 3.5** | **模型选择简化与可扩展供应商** | **当前优先** | 单主模型优先、预设与「自定义」三协议供应商目录、完整模型列表与读图标识 |
-| 阶段 4 | 本地双向 MCP 桥接 | 待开始 | `packages/mcp-bridge`、Native Messaging 宿主、免 Key 本地 CLI、外部 MCP Server 接入 |
-| 阶段 5 | 高级自动化与工作流 | 待开始 | Shortcuts 编排与触发、操作录制、`chrome.alarms` 定时任务、GIF 导出、语音输入 |
+| 阶段 3.5 | 模型选择简化与可扩展供应商 | 已完成 | 单主模型优先、预设与「自定义」三协议供应商目录、完整模型列表与读图标识 |
+| 阶段 4 | 本地双向 MCP 桥接 | 已完成 | `packages/mcp-bridge`、Native Messaging 宿主、免 Key 本地 CLI、外部 MCP Server 接入 |
+| **阶段 5** | **高级自动化与工作流** | **下一阶段** | Shortcuts 编排与触发、操作录制、`chrome.alarms` 定时任务、GIF 导出、语音输入 |
 | 阶段 6 | 实验网页桥接与极简收官发布 | 待开始 | `gemini.google.com` 实验桥接、全量 UI 极简化审计、开源文档与首版发布 |
 
 ---

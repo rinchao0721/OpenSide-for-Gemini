@@ -300,4 +300,37 @@ describe('nativeBridgeClient', () => {
       vi.useRealTimers();
     }
   });
+
+  it('reconnect 等待宿主异步状态回执后直接返回在线 BridgeRuntimeState', async () => {
+    const mockPort = createMockNativePort();
+    const client = new NativeBridgeClient({
+      connectNative: () => mockPort.port,
+      loadBridgeSettings: async () => ({ wsPort: 39412, localServerEnabled: true }),
+      onBroadcastRuntimeMessage: () => {},
+      openPairingTab: async () => {},
+      reconnectWaitMs: 500
+    });
+
+    setTimeout(() => {
+      mockPort.emitFromHost({
+        type: 'BRIDGE_STATE_EVENT',
+        state: {
+          nativeMessagingReady: true,
+          hostVersion: '0.1.0',
+          wsListening: true,
+          wsPort: 39412,
+          connectedClients: [],
+          pendingPairings: [],
+          cliInstalled: true,
+          cliVersion: '0.51.0'
+        }
+      } satisfies HostToBridgeMessage);
+    }, 15);
+
+    const state = await client.reconnect();
+    expect(state.nativeMessagingReady).toBe(true);
+    expect(state.wsListening).toBe(true);
+    expect(state.cliInstalled).toBe(true);
+    expect(state.cliVersion).toBe('0.51.0');
+  });
 });

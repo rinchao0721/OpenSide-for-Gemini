@@ -234,6 +234,7 @@ chrome.runtime.onMessage.addListener(
       } else {
         chrome.runtime.openOptionsPage().catch(() => {});
       }
+      sendResponse({ ok: true });
       return false;
     }
 

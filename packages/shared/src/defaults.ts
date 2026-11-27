@@ -209,13 +209,11 @@ export const DEFAULT_MCP_SERVERS: McpServerEntry[] = [
   {
     id: 'filesystem',
     name: 'filesystem',
-    enabled: true,
+    enabled: false,
     transport: 'stdio',
     command: 'npx',
     args: ['-y', '@modelcontextprotocol/server-filesystem', 'F:/workspace'],
-    toolCount: 8,
-    status: 'connected',
-    lastCheckedMs: 18
+    status: 'disconnected'
   },
   {
     id: 'github',
@@ -223,7 +221,6 @@ export const DEFAULT_MCP_SERVERS: McpServerEntry[] = [
     enabled: false,
     transport: 'streamable-http',
     url: 'https://api.githubcopilot.com/mcp/',
-    toolCount: 14,
     status: 'disconnected'
   }
 ];
