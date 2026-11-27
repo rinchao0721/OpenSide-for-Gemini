@@ -1,8 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
-import { Globe, Loader2, Play, Square } from 'lucide-react';
+import { Circle, Globe, Loader2, Play, Square } from 'lucide-react';
 import type { ExtensionRuntimeMessage } from '@gemini-chrome/shared';
+import { M3Dialog } from '../components/M3Dialog';
 import { M3TooltipProvider } from '../components/M3Tooltip';
-import { hasChromeRuntime, openExtensionOptionsPage } from '../lib/chrome';
+import {
+  consumePendingTaskPrefill,
+  hasChromeRuntime,
+  openExtensionOptionsPage
+} from '../lib/chrome';
+import { normalizeSlashCommand } from '../lib/shortcutWorkflow';
 import { useSessionStore } from '../stores/sessionStore';
 import { useSettingsStore } from '../stores/settingsStore';
 import { ComposerBar, type ComposerHandle } from './components/ComposerBar';
@@ -36,15 +42,61 @@ export function SidepanelApp() {
     (s) => s.resolvePermissionDecision
   );
   const handleExternalUserStop = useSessionStore((s) => s.handleExternalUserStop);
+  const workflowRecordingState = useSessionStore((s) => s.workflowRecordingState);
+  const pendingRecordedDraft = useSessionStore((s) => s.pendingRecordedDraft);
+  const refreshWorkflowRecordingStatus = useSessionStore(
+    (s) => s.refreshWorkflowRecordingStatus
+  );
+  const stopWorkflowRecording = useSessionStore(
+    (s) => s.stopWorkflowRecording
+  );
+  const dismissRecordedDraft = useSessionStore((s) => s.dismissRecordedDraft);
+  const setWorkflowRecordingState = useSessionStore(
+    (s) => s.setWorkflowRecordingState
+  );
+  const setPendingComposerPrefill = useSessionStore(
+    (s) => s.setPendingComposerPrefill
+  );
+  const showToast = useSessionStore((s) => s.showToast);
+
+  const addShortcut = useSettingsStore((s) => s.addShortcut);
+  const [draftCommand, setDraftCommand] = useState('');
+  const [draftTitle, setDraftTitle] = useState('');
+  const [draftDomain, setDraftDomain] = useState('');
+  const [draftPrompt, setDraftPrompt] = useState('');
+
+  useEffect(() => {
+    if (!pendingRecordedDraft) return;
+    setDraftCommand(pendingRecordedDraft.suggestedCommand || '/workflow');
+    setDraftTitle(pendingRecordedDraft.suggestedTitle || '录制工作流');
+    setDraftDomain(pendingRecordedDraft.domain ?? '');
+    setDraftPrompt(pendingRecordedDraft.compiledPrompt || '');
+  }, [pendingRecordedDraft]);
 
   useEffect(() => {
     void hydrate();
     void refreshActiveTab();
+    void refreshWorkflowRecordingStatus();
+    void consumePendingTaskPrefill().then((prefill) => {
+      if (prefill?.prompt) {
+        setPendingComposerPrefill(prefill.prompt);
+        showToast(`已载入定时任务：${prefill.title}`);
+      }
+    });
 
     if (hasChromeRuntime() && chrome.runtime.onMessage) {
       const onMsg = (message: ExtensionRuntimeMessage) => {
         if (message?.type === 'USER_STOP_AGENT') {
           handleExternalUserStop();
+          return;
+        }
+        if (message?.type === 'WORKFLOW_RECORD_STATE_BROADCAST' && message.state) {
+          setWorkflowRecordingState(message.state);
+          return;
+        }
+        if (message?.type === 'SCHEDULED_TASK_PREFILL' && message.prompt) {
+          setPendingComposerPrefill(message.prompt);
+          showToast(`已载入定时任务：${message.title}`);
         }
       };
       chrome.runtime.onMessage.addListener(onMsg);
@@ -68,7 +120,40 @@ export function SidepanelApp() {
       };
     }
     return undefined;
-  }, [hydrate, refreshActiveTab, handleExternalUserStop]);
+  }, [
+    hydrate,
+    refreshActiveTab,
+    handleExternalUserStop,
+    refreshWorkflowRecordingStatus,
+    setWorkflowRecordingState,
+    setPendingComposerPrefill,
+    showToast
+  ]);
+
+  const handleSaveRecordedShortcut = () => {
+    if (!pendingRecordedDraft) return;
+    const cmd = normalizeSlashCommand(draftCommand);
+    const title = draftTitle.trim();
+    const prompt = draftPrompt.trim();
+    if (!cmd || cmd === '/') {
+      showToast('请输入有效的斜杠指令名称');
+      return;
+    }
+    if (!title) {
+      showToast('请输入快捷指令标题');
+      return;
+    }
+    addShortcut({
+      command: cmd,
+      title,
+      boundDomain: draftDomain.trim() || undefined,
+      prompt: prompt || pendingRecordedDraft.compiledPrompt,
+      enabled: true,
+      recordedSteps: pendingRecordedDraft.steps
+    });
+    dismissRecordedDraft();
+    showToast(`已保存工作流快捷指令：${cmd}`);
+  };
 
   const activeSession =
     sessions.find((s) => s.id === activeSessionId) ?? sessions[0];
@@ -189,6 +274,38 @@ export function SidepanelApp() {
           </div>
         ) : null}
 
+        {/* 真实工作流操作录制提示条 */}
+        {workflowRecordingState?.recording ? (
+          <div
+            className="flex shrink-0 items-center justify-between gap-2 px-3 py-1.5 text-[11px]"
+            style={{
+              backgroundColor: 'var(--m3-err-bg)',
+              color: 'var(--m3-err)',
+              borderBottom: '1px solid var(--m3-outline)'
+            }}
+          >
+            <div className="flex min-w-0 items-center gap-1.5 font-medium">
+              <Circle size={8} fill="currentColor" className="shrink-0 animate-pulse" />
+              <span className="truncate">
+                正在录制操作流程 · 已捕获 {workflowRecordingState.stepCount} 步
+                {workflowRecordingState.domain ? ` (${workflowRecordingState.domain})` : ''}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => void stopWorkflowRecording()}
+              className="inline-flex h-5 shrink-0 cursor-pointer items-center gap-1 rounded-full border-0 px-2.5 text-[10.5px] font-medium"
+              style={{
+                backgroundColor: 'var(--m3-err)',
+                color: '#FFFFFF'
+              }}
+            >
+              <Square size={9} fill="currentColor" />
+              <span>停止并保存</span>
+            </button>
+          </div>
+        ) : null}
+
         <MessageTimeline
           messages={activeSession.messages}
           credentialGuideMessageIds={credentialGuideMessageIds}
@@ -209,6 +326,112 @@ export function SidepanelApp() {
         />
 
         <ComposerBar ref={composerRef} />
+
+        {/* 停止录制后的快捷指令保存弹窗 */}
+        <M3Dialog
+          open={Boolean(pendingRecordedDraft)}
+          onOpenChange={(open) => {
+            if (!open) dismissRecordedDraft();
+          }}
+          title="保存录制的工作流快捷指令"
+          description={
+            pendingRecordedDraft
+              ? `已捕获 ${pendingRecordedDraft.steps.length} 个交互步骤，保存后可通过斜杠指令快速复用。`
+              : undefined
+          }
+        >
+          <div className="flex flex-col gap-2.5">
+            <div>
+              <label className="mb-1 block text-[11px] font-medium text-[var(--m3-text-2)]">
+                斜杠命令
+              </label>
+              <input
+                type="text"
+                value={draftCommand}
+                onChange={(e) => setDraftCommand(e.target.value)}
+                className="h-8 w-full rounded-[10px] border border-transparent px-2.5 font-mono text-[11.5px] outline-none focus:border-[var(--m3-primary)]"
+                style={{
+                  backgroundColor: 'var(--m3-surface)',
+                  color: 'var(--m3-text)'
+                }}
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-[11px] font-medium text-[var(--m3-text-2)]">
+                标题
+              </label>
+              <input
+                type="text"
+                value={draftTitle}
+                onChange={(e) => setDraftTitle(e.target.value)}
+                className="h-8 w-full rounded-[10px] border border-transparent px-2.5 text-[11.5px] outline-none focus:border-[var(--m3-primary)]"
+                style={{
+                  backgroundColor: 'var(--m3-surface)',
+                  color: 'var(--m3-text)'
+                }}
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-[11px] font-medium text-[var(--m3-text-2)]">
+                绑定域名（可选）
+              </label>
+              <input
+                type="text"
+                value={draftDomain}
+                onChange={(e) => setDraftDomain(e.target.value)}
+                placeholder="留空则在全部受控站点生效"
+                className="h-8 w-full rounded-[10px] border border-transparent px-2.5 font-mono text-[11.5px] outline-none focus:border-[var(--m3-primary)]"
+                style={{
+                  backgroundColor: 'var(--m3-surface)',
+                  color: 'var(--m3-text)'
+                }}
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-[11px] font-medium text-[var(--m3-text-2)]">
+                工作流提示词模板
+              </label>
+              <textarea
+                rows={4}
+                value={draftPrompt}
+                onChange={(e) => setDraftPrompt(e.target.value)}
+                className="w-full resize-y rounded-[10px] border border-transparent p-2.5 text-[11.5px] outline-none focus:border-[var(--m3-primary)]"
+                style={{
+                  backgroundColor: 'var(--m3-surface)',
+                  color: 'var(--m3-text)'
+                }}
+              />
+            </div>
+
+            <div className="mt-1 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={dismissRecordedDraft}
+                className="h-8 cursor-pointer rounded-full border-0 px-3.5 text-[11.5px] font-medium"
+                style={{
+                  backgroundColor: 'var(--m3-surface-high)',
+                  color: 'var(--m3-text)'
+                }}
+              >
+                放弃
+              </button>
+              <button
+                type="button"
+                onClick={handleSaveRecordedShortcut}
+                className="h-8 cursor-pointer rounded-full border-0 px-4 text-[11.5px] font-medium"
+                style={{
+                  backgroundColor: 'var(--m3-primary)',
+                  color: 'var(--m3-on-primary)'
+                }}
+              >
+                保存指令
+              </button>
+            </div>
+          </div>
+        </M3Dialog>
 
         {toastMessage ? (
           <div

@@ -7,15 +7,26 @@ import type {
   LlmContentPart,
   LlmMessage,
   PermissionDecision,
-  PlanApprovalState
+  PlanApprovalState,
+  RecordedWorkflowStep,
+  WorkflowRecordingState
 } from '@gemini-chrome/shared';
 import {
   executeEngineTool,
+  exportSessionGif,
   getActiveTabInfo,
+  getWorkflowRecordingStatus,
   hasChromeRuntime,
   listEngineTools,
-  sendRuntimeMessage
+  sendRuntimeMessage,
+  startWorkflowRecording as startWorkflowRecordingRuntime,
+  stopWorkflowRecording as stopWorkflowRecordingRuntime
 } from '../lib/chrome';
+import {
+  buildHybridShortcutPrompt,
+  checkShortcutDomainMatch,
+  findMatchedShortcutByInput
+} from '../lib/shortcutWorkflow';
 import {
   checkProviderCredentials,
   compactSessionHistory,
@@ -258,6 +269,14 @@ export interface AgentStepProgress {
   maxSteps: number;
 }
 
+export interface RecordedWorkflowDraft {
+  steps: RecordedWorkflowStep[];
+  compiledPrompt: string;
+  suggestedTitle: string;
+  suggestedCommand: string;
+  domain?: string;
+}
+
 export interface SessionStoreState {
   sessions: ChatSession[];
   activeSessionId: string;
@@ -270,6 +289,9 @@ export interface SessionStoreState {
   attachments: ChatAttachment[];
   voiceListening: boolean;
   recordingWorkflow: boolean;
+  workflowRecordingState: WorkflowRecordingState | null;
+  pendingRecordedDraft: RecordedWorkflowDraft | null;
+  pendingComposerPrefill: string | null;
   toastMessage: string | null;
 
   showToast: (msg: string) => void;
@@ -279,9 +301,23 @@ export interface SessionStoreState {
   capturePageAttachment: () => Promise<void>;
   addMockScreenshotAttachment: () => void;
   removeAttachment: (attachmentId: string) => void;
-  toggleVoiceListening: () => string | null;
-  toggleWorkflowRecording: () => void;
-  sendUserPrompt: (text: string) => Promise<void>;
+  setVoiceListening: (active: boolean) => void;
+  refreshWorkflowRecordingStatus: () => Promise<WorkflowRecordingState | null>;
+  startWorkflowRecording: (tabId?: number) => Promise<boolean>;
+  stopWorkflowRecording: () => Promise<{
+    ok: boolean;
+    steps: RecordedWorkflowStep[];
+    compiledPrompt: string;
+    suggestedTitle: string;
+    suggestedCommand: string;
+    domain?: string;
+    error?: string;
+  }>;
+  dismissRecordedDraft: () => void;
+  setWorkflowRecordingState: (state: WorkflowRecordingState | null) => void;
+  exportRecordedGif: (sessionId?: string) => Promise<boolean>;
+  setPendingComposerPrefill: (text: string | null) => void;
+  sendUserPrompt: (text: string) => Promise<boolean>;
   stopAgentRun: (reasonText?: string) => void;
   compactActiveSession: () => Promise<void>;
   updatePlanState: (messageId: string, state: PlanApprovalState) => void;
@@ -338,6 +374,9 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
     attachments: [],
     voiceListening: false,
     recordingWorkflow: false,
+    workflowRecordingState: null,
+    pendingRecordedDraft: null,
+    pendingComposerPrefill: null,
     toastMessage: null,
 
     showToast: (msg) => {
@@ -450,22 +489,107 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
       }));
     },
 
-    toggleVoiceListening: () => {
-      const next = !get().voiceListening;
-      set({ voiceListening: next });
-      if (next) {
-        get().showToast('正在语音听写... 再次点击完成转写');
-        return null;
-      }
-      return '帮我读取当前页面主体内容并提取关键操作按钮';
+    setVoiceListening: (active) => {
+      set({ voiceListening: active });
     },
 
-    toggleWorkflowRecording: () => {
-      const next = !get().recordingWorkflow;
-      set({ recordingWorkflow: next });
+    setWorkflowRecordingState: (state) => {
+      set({
+        workflowRecordingState: state,
+        recordingWorkflow: Boolean(state?.recording)
+      });
+    },
+
+    refreshWorkflowRecordingStatus: async () => {
+      const res = await getWorkflowRecordingStatus();
+      if (res.ok && res.state) {
+        set({
+          workflowRecordingState: res.state,
+          recordingWorkflow: res.state.recording
+        });
+        return res.state;
+      }
+      return null;
+    },
+
+    startWorkflowRecording: async (tabId) => {
+      const targetTabId = tabId ?? get().activeTabInfo?.tabId ?? undefined;
+      const res = await startWorkflowRecordingRuntime(targetTabId);
+      if (res.ok) {
+        const nextState: WorkflowRecordingState = res.state ?? {
+          recording: true,
+          tabId: targetTabId ?? null,
+          startedAt: Date.now(),
+          stepCount: 0,
+          steps: []
+        };
+        set({
+          workflowRecordingState: nextState,
+          recordingWorkflow: true,
+          pendingRecordedDraft: null
+        });
+        get().showToast('已开始录制页面操作流程');
+        return true;
+      }
+      get().showToast(res.error || '无法启动操作录制');
+      return false;
+    },
+
+    stopWorkflowRecording: async () => {
+      const res = await stopWorkflowRecordingRuntime();
+      const stoppedState: WorkflowRecordingState = {
+        recording: false,
+        tabId: null,
+        startedAt: null,
+        domain: res.domain,
+        stepCount: res.steps.length,
+        steps: res.steps
+      };
+      set({
+        workflowRecordingState: stoppedState,
+        recordingWorkflow: false
+      });
+
+      if (!res.ok) {
+        get().showToast(res.error || '停止操作录制失败');
+        return res;
+      }
+
+      if (res.steps.length > 0) {
+        set({
+          pendingRecordedDraft: {
+            steps: res.steps,
+            compiledPrompt: res.compiledPrompt,
+            suggestedTitle: res.suggestedTitle,
+            suggestedCommand: res.suggestedCommand,
+            domain: res.domain
+          }
+        });
+      } else {
+        set({ pendingRecordedDraft: null });
+        get().showToast('已停止录制，未捕获到可保存的操作步骤');
+      }
+      return res;
+    },
+
+    dismissRecordedDraft: () => {
+      set({ pendingRecordedDraft: null });
+    },
+
+    exportRecordedGif: async (sessionId) => {
+      const res = await exportSessionGif(sessionId ?? get().activeSessionId);
+      if (res.ok) {
+        get().showToast('已生成操作回放 GIF 并在新标签页打开');
+        return true;
+      }
       get().showToast(
-        next ? '已开启 Record workflow 操作录制模式' : '操作录制已保存至快捷指令'
+        res.error || '暂无可导出的录制帧，请先执行操作或使用 GIF 工具录制帧'
       );
+      return false;
+    },
+
+    setPendingComposerPrefill: (text) => {
+      set({ pendingComposerPrefill: text });
     },
 
     stopAgentRun: (reasonText) => {
@@ -498,10 +622,26 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
 
     sendUserPrompt: async (rawText) => {
       const text = rawText.trim();
-      if (!text || get().agentRunning) return;
+      if (!text || get().agentRunning) return false;
 
       if (get().demoStatus === 'running' || get().demoStatus === 'waiting_permission') {
         get().stopPageDemo();
+      }
+
+      const settings = useSettingsStore.getState();
+      const matchedShortcut = findMatchedShortcutByInput(settings.shortcuts, text);
+      const tabInfo = await get().refreshActiveTab();
+
+      if (matchedShortcut) {
+        const domainCheck = checkShortcutDomainMatch(
+          matchedShortcut.shortcut,
+          tabInfo.domain
+        );
+        if (!domainCheck.ok) {
+          get().showToast(domainCheck.reason || '当前站点与该快捷指令绑定域名不匹配');
+          return false;
+        }
+        settings.incrementShortcutRunCount(matchedShortcut.shortcut.id);
       }
 
       const sessionId = get().activeSessionId;
@@ -525,7 +665,6 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
         )
       }));
 
-      const settings = useSettingsStore.getState();
       const profile =
         settings.profiles.find((p) => p.id === settings.activeProfileId) ??
         settings.profiles[0];
@@ -539,13 +678,13 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
         appendMessage(sessionId, {
           id: guideId,
           role: 'assistant',
-          text: `当前 Profile「${profile.name}」绑定的 Navigator 模型尚未启用或不可用。\n请在配置中心启用对应服务商与模型后再发起对话。`,
+          text: `当前方案「${profile.name}」绑定的模型尚未启用或不可用。\n请在配置中心启用对应服务商与模型后再发起对话。`,
           createdAt: Date.now()
         });
         set((s) => ({
           credentialGuideMessageIds: [...s.credentialGuideMessageIds, guideId]
         }));
-        return;
+        return true;
       }
 
       const cred = checkProviderCredentials(resolved.provider);
@@ -560,17 +699,35 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
         set((s) => ({
           credentialGuideMessageIds: [...s.credentialGuideMessageIds, guideId]
         }));
-        return;
+        return true;
       }
 
-      const tabInfo = await get().refreshActiveTab();
       const targetTabId = tabInfo.tabId ?? undefined;
       const currentSession =
         get().sessions.find((s) => s.id === sessionId) ?? get().sessions[0];
-      const llmMessages = convertChatMessagesToLlmMessages(
+      const baseLlmMessages = convertChatMessagesToLlmMessages(
         currentSession.messages,
         new Set(get().credentialGuideMessageIds)
       );
+      const compiledShortcutPrompt = matchedShortcut
+        ? buildHybridShortcutPrompt(matchedShortcut.shortcut, matchedShortcut.extraArgs)
+        : null;
+      const llmMessages =
+        compiledShortcutPrompt && baseLlmMessages.length > 0
+          ? baseLlmMessages.map((msg, idx) => {
+              if (idx !== baseLlmMessages.length - 1 || msg.role !== 'user') {
+                return msg;
+              }
+              const nonTextParts = msg.parts.filter((part) => part.type !== 'text');
+              return {
+                ...msg,
+                parts: [
+                  ...nonTextParts,
+                  { type: 'text' as const, text: compiledShortcutPrompt }
+                ]
+              };
+            })
+          : baseLlmMessages;
 
       const controller = new AbortController();
       activeAgentAbortController = controller;
@@ -812,6 +969,7 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
           tabId: targetTabId
         });
       }
+      return true;
     },
 
     compactActiveSession: async () => {

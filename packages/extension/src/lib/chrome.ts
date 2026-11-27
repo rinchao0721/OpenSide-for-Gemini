@@ -1,15 +1,22 @@
 import {
   BRIDGE_DEFAULT_WS_PORT,
+  PENDING_TASK_PREFILL_STORAGE_KEY,
   type ActiveTabInfo,
   type BridgePairingRequest,
   type BridgeRuntimeState,
   type EngineRuntimeStatus,
   type ExtensionRuntimeMessage,
   type ExternalMcpToolDescriptor,
+  type GifExportRecord,
   type McpServerEntry,
+  type NotificationTone,
+  type PendingTaskPrefill,
+  type RecordedWorkflowStep,
+  type ScheduledRunStatus,
   type ToolDefinition,
   type ToolExecutionRequest,
-  type ToolExecutionResult
+  type ToolExecutionResult,
+  type WorkflowRecordingState
 } from '@gemini-chrome/shared';
 
 const RESTRICTED_PREFIXES = [
@@ -380,4 +387,245 @@ export async function listExternalMcpTools(servers: McpServerEntry[]): Promise<{
     tools: Array.isArray(response.tools) ? response.tools : [],
     errors: response.errors
   };
+}
+
+export async function startWorkflowRecording(tabId?: number): Promise<{
+  ok: boolean;
+  state?: WorkflowRecordingState;
+  error?: string;
+}> {
+  if (!hasChromeRuntime()) {
+    return {
+      ok: false,
+      error: '当前处于普通网页预览环境，请在 Chrome 扩展中启动工作流录制。'
+    };
+  }
+  const response = await sendRuntimeMessage<{
+    ok?: boolean;
+    state?: WorkflowRecordingState;
+    error?: string;
+  }>({
+    type: 'WORKFLOW_RECORD_START',
+    tabId
+  });
+  if (!response) {
+    return { ok: false, error: '未收到 Service Worker 响应' };
+  }
+  return {
+    ok: Boolean(response.ok),
+    state: response.state,
+    error: response.error
+  };
+}
+
+export async function stopWorkflowRecording(): Promise<{
+  ok: boolean;
+  steps: RecordedWorkflowStep[];
+  compiledPrompt: string;
+  suggestedTitle: string;
+  suggestedCommand: string;
+  domain?: string;
+  error?: string;
+}> {
+  if (!hasChromeRuntime()) {
+    return {
+      ok: false,
+      steps: [],
+      compiledPrompt: '',
+      suggestedTitle: '',
+      suggestedCommand: '',
+      error: '当前处于普通网页预览环境，无法停止工作流录制。'
+    };
+  }
+  const response = await sendRuntimeMessage<{
+    ok?: boolean;
+    steps?: RecordedWorkflowStep[];
+    compiledPrompt?: string;
+    suggestedTitle?: string;
+    suggestedCommand?: string;
+    domain?: string;
+    error?: string;
+  }>({
+    type: 'WORKFLOW_RECORD_STOP'
+  });
+  if (!response) {
+    return {
+      ok: false,
+      steps: [],
+      compiledPrompt: '',
+      suggestedTitle: '',
+      suggestedCommand: '',
+      error: '未收到 Service Worker 响应'
+    };
+  }
+  return {
+    ok: Boolean(response.ok),
+    steps: Array.isArray(response.steps) ? response.steps : [],
+    compiledPrompt: response.compiledPrompt ?? '',
+    suggestedTitle: response.suggestedTitle ?? '',
+    suggestedCommand: response.suggestedCommand ?? '',
+    domain: response.domain,
+    error: response.error
+  };
+}
+
+export async function getWorkflowRecordingStatus(): Promise<{
+  ok: boolean;
+  state?: WorkflowRecordingState;
+}> {
+  if (!hasChromeRuntime()) {
+    return { ok: false };
+  }
+  const response = await sendRuntimeMessage<{
+    ok?: boolean;
+    state?: WorkflowRecordingState;
+  }>({
+    type: 'WORKFLOW_RECORD_GET_STATUS'
+  });
+  if (!response) {
+    return { ok: false };
+  }
+  return {
+    ok: response.ok !== false,
+    state: response.state
+  };
+}
+
+export async function exportSessionGif(sessionId?: string): Promise<{
+  ok: boolean;
+  record?: GifExportRecord;
+  viewerUrl?: string;
+  error?: string;
+}> {
+  if (!hasChromeRuntime()) {
+    return {
+      ok: false,
+      error: '当前处于普通网页预览环境，请在 Chrome 扩展中生成并查看回放 GIF。'
+    };
+  }
+  const response = await sendRuntimeMessage<{
+    ok?: boolean;
+    record?: GifExportRecord;
+    viewerUrl?: string;
+    error?: string;
+  }>({
+    type: 'GIF_EXPORT_OPEN',
+    sessionId
+  });
+  if (!response) {
+    return { ok: false, error: '未收到 Service Worker 响应' };
+  }
+  return {
+    ok: Boolean(response.ok),
+    record: response.record,
+    viewerUrl: response.viewerUrl,
+    error: response.error
+  };
+}
+
+export async function syncScheduledTasks(): Promise<{
+  ok: boolean;
+  scheduledCount?: number;
+  error?: string;
+}> {
+  if (!hasChromeRuntime()) {
+    return { ok: false };
+  }
+  const response = await sendRuntimeMessage<{
+    ok?: boolean;
+    scheduledCount?: number;
+    error?: string;
+  }>({
+    type: 'SCHEDULED_TASKS_SYNC'
+  });
+  if (!response) {
+    return { ok: false, error: '未收到 Service Worker 响应' };
+  }
+  return {
+    ok: Boolean(response.ok),
+    scheduledCount: response.scheduledCount,
+    error: response.error
+  };
+}
+
+export async function runScheduledTaskNow(taskId: string): Promise<{
+  ok: boolean;
+  status?: ScheduledRunStatus;
+  summary?: string;
+  error?: string;
+}> {
+  if (!hasChromeRuntime()) {
+    return {
+      ok: false,
+      error: '当前处于普通网页预览环境，无法在后台试跑定时任务。'
+    };
+  }
+  const response = await sendRuntimeMessage<{
+    ok?: boolean;
+    status?: ScheduledRunStatus;
+    summary?: string;
+    error?: string;
+  }>({
+    type: 'SCHEDULED_TASK_RUN_NOW',
+    taskId
+  });
+  if (!response) {
+    return { ok: false, error: '未收到 Service Worker 响应' };
+  }
+  return {
+    ok: Boolean(response.ok),
+    status: response.status,
+    summary: response.summary,
+    error: response.error
+  };
+}
+
+export async function testNotificationSound(tone?: NotificationTone): Promise<{
+  ok: boolean;
+  error?: string;
+}> {
+  if (!hasChromeRuntime()) {
+    return {
+      ok: false,
+      error: '当前处于普通网页预览环境，无法播放扩展提示音。'
+    };
+  }
+  const response = await sendRuntimeMessage<{
+    ok?: boolean;
+    error?: string;
+  }>({
+    type: 'TEST_NOTIFICATION_SOUND',
+    tone
+  });
+  if (!response) {
+    return { ok: false, error: '未收到 Service Worker 响应' };
+  }
+  return { ok: Boolean(response.ok), error: response.error };
+}
+
+export async function consumePendingTaskPrefill(): Promise<PendingTaskPrefill | null> {
+  if (hasChromeStorage()) {
+    try {
+      const data = await chrome.storage.local.get(PENDING_TASK_PREFILL_STORAGE_KEY);
+      const raw = data?.[PENDING_TASK_PREFILL_STORAGE_KEY] as
+        | PendingTaskPrefill
+        | undefined;
+      if (raw && typeof raw.prompt === 'string') {
+        await chrome.storage.local.remove(PENDING_TASK_PREFILL_STORAGE_KEY).catch(() => {});
+        return raw;
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }
+  try {
+    const raw = localStorage.getItem(PENDING_TASK_PREFILL_STORAGE_KEY);
+    if (!raw) return null;
+    localStorage.removeItem(PENDING_TASK_PREFILL_STORAGE_KEY);
+    const parsed = JSON.parse(raw) as PendingTaskPrefill;
+    return parsed && typeof parsed.prompt === 'string' ? parsed : null;
+  } catch {
+    return null;
+  }
 }
