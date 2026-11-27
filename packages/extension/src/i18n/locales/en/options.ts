@@ -1,4 +1,210 @@
 import type { WidenDict } from '../../types';
 import type { options as zhOptions } from '../zh/options';
 
-export const options: WidenDict<typeof zhOptions> = {};
+export const options: WidenDict<typeof zhOptions> = {
+  title: 'Settings',
+  nav: {
+    ariaLabel: 'Settings sections',
+    models: 'Model Providers',
+    routing: 'Models & Profiles',
+    mcp: 'MCP Bridge',
+    security: 'Security & Shortcuts'
+  },
+  models: {
+    capabilities: {
+      vision: 'Supports image input',
+      thinking: 'Thinking',
+      tools: 'Tools'
+    },
+    protocols: {
+      geminiApi: 'Gemini Native',
+      vertexAi: 'Vertex AI',
+      openaiCompat: 'OpenAI Compatible',
+      anthropicCompat: 'Anthropic Compatible',
+      geminiCli: 'Native Messaging',
+      webSession: 'Web Session',
+      custom: 'Custom'
+    },
+    presetGroups: {
+      china: 'China Providers',
+      global: 'Global & Aggregators',
+      local: 'Local Deployment'
+    },
+    placeholders: {
+      openaiModel: 'e.g. gpt-4o or gemini-3.5-flash',
+      geminiModel: 'e.g. gemini-3.5-flash',
+      anthropicModel: 'e.g. claude-sonnet-4-20250514',
+      searchProviders: 'Search providers...',
+      searchPresets: 'Search presets, protocols, or domains...',
+      apiKeyLocalOptional: 'Optional for local services, or enter token',
+      gcpAccessToken: 'Enter OAuth2 Access Token',
+      vertexProxyUrl: 'e.g. http://127.0.0.1:8080/v1 (leave empty for Vertex AI)',
+      searchModels: 'Search model ID or name...',
+      manualModelId: 'Enter model ID, e.g. gemini-3.5-flash',
+      customDefaultName: 'Custom',
+      allowEmptyKey: 'Optional'
+    },
+    sidebar: {
+      coreProviders: 'Core Providers',
+      addedProviders: 'Added Providers',
+      addProvider: 'Add Provider',
+      enabledCount: '{n} enabled',
+      experimentalBadge: 'Exp'
+    },
+    catalog: {
+      backToConfig: 'Back',
+      title: 'Add Provider',
+      createCustomTitle: 'Create Custom Provider',
+      createCustomDesc:
+        'Supports OpenAI Compatible, Gemini Native, Anthropic Compatible, and keyless local servers',
+      createNow: 'Create',
+      presetModelsCount: '{n} preset models',
+      addPreset: '+ Add'
+    },
+    header: {
+      displayNameAria: 'Provider display name',
+      protocolAria: 'API protocol',
+      deleteProviderAria: 'Delete provider',
+      toggleProviderAria: 'Toggle provider',
+      statusOk: 'Connected · {ms} ms',
+      statusError: 'Connection error',
+      statusPending: 'Not tested',
+      cliReadyWithMs: 'Ready · {ms} ms',
+      cliReady: 'Ready',
+      cliDisconnected: 'Host disconnected'
+    },
+    auth: {
+      sectionTitle: 'Authentication & Endpoint',
+      getAiStudioKey: 'Get key in AI Studio',
+      apiKeyLabel: 'API Key',
+      localKeyOptionalHint: '(Optional for local services)',
+      allowEmptyKey: 'Allow empty key',
+      showKey: 'Show',
+      hideKey: 'Hide',
+      baseUrlLabel: 'API Host / Base URL',
+      testConnection: 'Test connection',
+      testing: 'Testing...',
+      endpointPreview: 'Endpoint: {url}',
+      lastPingLabel: 'Connection status'
+    },
+    vertex: {
+      sectionTitle: 'Vertex AI Configuration',
+      projectIdLabel: 'GCP Project ID',
+      regionLabel: 'Region',
+      regionAria: 'Select GCP region',
+      bearerTokenLabel: 'Bearer Token (required for direct connection)',
+      proxyBaseUrlLabel: 'Custom ADC Proxy Base URL (optional)',
+      authModeLabel: 'Auth Mode',
+      authModeAria: 'Select Vertex auth mode',
+      authModeAdcProxy: 'Local ADC Proxy',
+      authModeBearerToken: 'Bearer Access Token'
+    },
+    cli: {
+      sectionTitle: 'Native Messaging Host',
+      defaultHint: 'Reuse your signed-in local Gemini CLI quota via Native Messaging',
+      retest: 'Retest',
+      probing: 'Probing...',
+      hostStatusLabel: 'Host status',
+      permissionHint: 'Native messaging permission is required once to connect local Gemini CLI.',
+      grantPermission: 'Grant permission',
+      granting: 'Granting...'
+    },
+    webBridgeNotice:
+      'Experimental web bridge reuses your signed-in {domain} session in Chrome for lightweight chats. It has no official SLA and may break on page updates.',
+    list: {
+      sectionTitle: 'Models',
+      countSummary: '{enabled} enabled / {total} total',
+      fetchModels: 'Fetch models',
+      fetching: 'Fetching...',
+      manualAdd: 'Add manually',
+      visionOnly: 'Vision only',
+      selectAllVisible: 'Enable all',
+      deselectAllVisible: 'Disable all',
+      empty: 'No matching models',
+      supportsVision: 'Supports image input',
+      toggleModelAria: 'Toggle model {id}',
+      removeModelAria: 'Remove model {id}'
+    },
+    customDialog: {
+      title: 'Create Custom Provider',
+      description:
+        'Supports three standard protocols for gateways, compatible APIs, and local inference.',
+      protocolLabel: 'API Protocol',
+      protocolAria: 'Select API protocol',
+      nameLabel: 'Provider Name',
+      baseUrlLabel: 'Base URL',
+      apiKeyLabel: 'API Key',
+      allowEmptyKeyLocal: 'Allow empty key for local service',
+      initialModelLabel: 'Initial Model ID (optional)',
+      submit: 'Create Provider'
+    },
+    notify: {
+      addedProvider: 'Added provider: {name}',
+      createdCustom: 'Created custom provider ({protocol})',
+      removedProvider: 'Provider deleted',
+      providerEnabled: '{name} enabled',
+      providerDisabled: '{name} disabled',
+      nativeGranted: 'Permission granted, connecting to local host',
+      nativeDenied: 'Native messaging permission not granted',
+      pingOk: 'Connection succeeded: {ms} ms',
+      pingFailed: 'Connection failed. Check your API key and network.',
+      fetchedAdded: 'Fetched {total} models ({added} new, disabled by default)',
+      fetchedSynced: 'Model list synced ({total} models)',
+      fetchFailed: 'Failed to fetch models',
+      addedModel: 'Added model: {id}',
+      removedModel: 'Removed model: {id}'
+    }
+  },
+  routing: {
+    profiles: {
+      sectionTitle: 'Profiles',
+      newBtn: 'New',
+      cloneBtn: 'Duplicate',
+      deleteBtn: 'Delete',
+      nameLabel: 'Profile Name',
+      descriptionLabel: 'Description'
+    },
+    defaultModel: {
+      sectionTitle: 'Default Model',
+      thinkingLabel: 'Deep thinking',
+      thinkingAria: 'Enable deep thinking',
+      currentModelLabel: 'Current Model',
+      currentModelAria: 'Current Model',
+      noModelsPlaceholder: 'Enable a model in Model Providers first'
+    },
+    advanced: {
+      sectionTitle: 'Advanced: Role-based Routing',
+      followCurrentHint: 'Off · Using current model for all steps',
+      toggleAria: 'Enable role-based routing',
+      plannerLabel: 'Planning Model',
+      plannerAria: 'Planning Model',
+      smallFastLabel: 'Fast Locator Model',
+      smallFastAria: 'Fast Locator Model'
+    },
+    automation: {
+      sectionTitle: 'Auto-Approval & Execution',
+      modeAsk: 'Ask before acting',
+      modeAuto: 'Auto-run',
+      readPage: 'Read page structure',
+      readPageAria: 'Auto-approve reading page structure',
+      clickAndInput: 'Click & type',
+      clickAndInputAria: 'Auto-approve click and type',
+      formSubmit: 'Submit forms',
+      formSubmitAria: 'Auto-approve form submission',
+      executeJs: 'Run scripts',
+      executeJsAria: 'Auto-approve script execution',
+      temperatureLabel: 'Temperature ({value})',
+      maxStepsLabel: 'Max Steps',
+      maxRetriesLabel: 'Max Step Retries'
+    },
+    modelOption: {
+      visionTag: '[Vision]',
+      textOnlyTag: '[Text]'
+    },
+    notify: {
+      created: 'Created new profile',
+      cloned: 'Duplicated current profile',
+      deleted: 'Profile deleted'
+    }
+  }
+};
