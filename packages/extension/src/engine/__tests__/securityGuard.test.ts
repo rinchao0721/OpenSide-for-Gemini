@@ -286,6 +286,45 @@ describe('securityGuard', () => {
         ).decision
       ).toBe('allow');
     });
+
+    it('browser_batch 聚合全部步骤风险与目标摘要，且高危子步骤不受白名单/自动模式豁免', () => {
+      const batchWithJs = evaluateToolPermission(
+        'browser_batch',
+        {
+          steps: [
+            { toolName: 'navigate', input: { url: 'https://example.com' } },
+            { toolName: 'computer', input: { action: 'left_click', ref: 'ref_1' } },
+            { toolName: 'javascript_tool', input: { code: 'document.cookie' } }
+          ]
+        },
+        'https://github.com',
+        autoProfile,
+        security
+      );
+      expect(batchWithJs.decision).toBe('ask');
+      expect(batchWithJs.permissionRequest?.riskLevel).toBe('high');
+      expect(batchWithJs.permissionRequest?.actionLabel).toBe('browser_batch');
+      expect(batchWithJs.permissionRequest?.targetLabel).toBe(
+        'navigate → computer → javascript_tool'
+      );
+
+      // 含 block 步骤时整批直接 block
+      const batchWithBlock = evaluateToolPermission(
+        'browser_batch',
+        {
+          steps: [
+            { toolName: 'read_page', input: {} },
+            { toolName: 'navigate', input: { url: 'https://checkout.paypal.com/' } },
+            { toolName: 'computer', input: { action: 'screenshot' } }
+          ]
+        },
+        'https://github.com',
+        autoProfile,
+        security
+      );
+      expect(batchWithBlock.decision).toBe('block');
+      expect(batchWithBlock.blockReason).toBe('blocked');
+    });
   });
 
   it('redirectTabToBlocked 会跳转至扩展 blocked.html 并附带 domain 与 rule 参数', async () => {

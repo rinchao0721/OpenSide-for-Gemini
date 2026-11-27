@@ -346,6 +346,21 @@ describe('toolRegistry', () => {
     });
     expect(jsRes.ok).toBe(false);
     expect(jsRes.errorCode).toBe('DOMAIN_BLOCKED');
+
+    const batchRes = await registry.executeTool({
+      toolName: 'browser_batch',
+      input: {
+        steps: [
+          { toolName: 'turn_answer_start', input: { summary: 'ok' } },
+          { toolName: 'navigate', input: { url: 'https://checkout.paypal.com/' } }
+        ]
+      },
+      tabId: 1,
+      sessionId: 'sess-hard-block',
+      skipPermissionCheck: true
+    });
+    expect(batchRes.ok).toBe(false);
+    expect(batchRes.errorCode).toBe('DOMAIN_BLOCKED');
   });
 
   it('Console/Network 过滤传入非法正则时不崩溃并降级为子串匹配', () => {

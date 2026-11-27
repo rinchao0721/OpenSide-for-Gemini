@@ -427,10 +427,13 @@ export function evaluateToolPermission(
     }
   }
 
-  // 批处理逐项聚合最高风险决策
+  // 批处理逐项聚合最高风险决策：任一步骤 block 整批 block；任一步骤 ask 聚合为整批授权
   if (toolName === 'browser_batch') {
     const steps = Array.isArray(input.steps) ? input.steps : [];
-    let pendingAsk: ToolPermissionEvaluation | null = null;
+    const stepTools: string[] = [];
+    let hasAsk = false;
+    let maxRiskLevel: 'normal' | 'high' = 'normal';
+
     for (const rawStep of steps) {
       if (!rawStep || typeof rawStep !== 'object') continue;
       const step = rawStep as Record<string, unknown>;
@@ -444,6 +447,8 @@ export function evaluateToolPermission(
         step.input && typeof step.input === 'object'
           ? (step.input as Record<string, unknown>)
           : step;
+      stepTools.push(stepTool);
+
       const evaluated = evaluateToolPermission(
         stepTool,
         stepInput,
@@ -451,12 +456,32 @@ export function evaluateToolPermission(
         profile,
         security
       );
-      if (evaluated.decision === 'block') return evaluated;
-      if (evaluated.decision === 'ask' && !pendingAsk) {
-        pendingAsk = evaluated;
+      if (evaluated.decision === 'block') {
+        return evaluated;
+      }
+      if (evaluated.decision === 'ask') {
+        hasAsk = true;
+        if (evaluated.permissionRequest?.riskLevel === 'high') {
+          maxRiskLevel = 'high';
+        }
       }
     }
-    if (pendingAsk) return pendingAsk;
+
+    if (hasAsk) {
+      return {
+        decision: 'ask',
+        permissionRequest: {
+          id: `perm-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
+          domain: extractDomain(domain) || domain || 'unknown',
+          actionLabel: 'browser_batch',
+          targetLabel: (stepTools.join(' → ') || 'browser_batch').slice(0, 120),
+          riskLevel: maxRiskLevel,
+          status: 'pending'
+        }
+      };
+    }
+
+    return { decision: 'allow' };
   }
 
   // 纯元工具直接放行
