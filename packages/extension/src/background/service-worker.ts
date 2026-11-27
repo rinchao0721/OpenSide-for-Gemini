@@ -228,6 +228,9 @@ chrome.commands?.onCommand.addListener((command) => {
 
   if (command === 'stop-agent') {
     toolRegistry.abortAll();
+    if (workflowRecorderManager.getState().recording) {
+      void workflowRecorderManager.stopRecording();
+    }
     void forwardToTargetTab(undefined, { type: 'VISUAL_INDICATOR_STOP' });
     chrome.runtime.sendMessage({ type: 'USER_STOP_AGENT' }).catch(() => {});
   }
@@ -284,6 +287,9 @@ chrome.runtime.onMessage.addListener(
 
     if (message.type === 'USER_STOP_AGENT') {
       toolRegistry.abortAll();
+      if (workflowRecorderManager.getState().recording) {
+        void workflowRecorderManager.stopRecording();
+      }
       const tabId = sender.tab?.id ?? message.tabId;
       if (sender.tab?.id) {
         chrome.runtime

@@ -162,14 +162,14 @@ function encodeLzwImageData(
       }
 
       emitCode(prefix);
+      // 标准 GIF 解码器比编码器晚一步写入字典，须在发出当前 prefix 后再同步升级位宽
+      if (nextCode === 1 << codeSize && codeSize < 12) {
+        codeSize++;
+      }
 
       if (nextCode < MAX_DICT_SIZE) {
         dictTable[dictKey] = nextCode;
         nextCode++;
-        // 当字典码占用达到当前位宽上限时同步升级编码位宽
-        if (nextCode === 1 << codeSize && codeSize < 12) {
-          codeSize++;
-        }
       } else {
         // 12-bit 字典已满，发送 Clear Code 重置表结构
         emitCode(CLEAR_CODE);
@@ -179,6 +179,9 @@ function encodeLzwImageData(
       prefix = k;
     }
     emitCode(prefix);
+    if (nextCode === 1 << codeSize && codeSize < 12) {
+      codeSize++;
+    }
   }
 
   emitCode(EOI_CODE);
@@ -215,21 +218,21 @@ export function encodeGif89a(options: EncodeGifOptions): Uint8Array {
 
   const bytes: number[] = [];
 
-  // 1. GIF89a 文件头
+  // GIF89a 文件头
   bytes.push(0x47, 0x49, 0x46, 0x38, 0x39, 0x61);
 
-  // 2. Logical Screen Descriptor (7 bytes)
+  // Logical Screen Descriptor (7 bytes)
   pushUint16LE(bytes, width);
   pushUint16LE(bytes, height);
   // GCT 启用(1) + 8bit 色彩深度(7) + 未排序(0) + GCT 大小 2^(7+1)=256 色(7) => 0xF7
   bytes.push(0xf7, 0x00, 0x00);
 
-  // 3. Global Color Table (768 bytes)
+  // Global Color Table (768 bytes)
   for (let i = 0; i < DETERMINISTIC_PALETTE.tableBytes.length; i++) {
     bytes.push(DETERMINISTIC_PALETTE.tableBytes[i]);
   }
 
-  // 4. NETSCAPE2.0 循环扩展块
+  // NETSCAPE2.0 循环扩展块
   bytes.push(
     0x21,
     0xff,
@@ -253,7 +256,7 @@ export function encodeGif89a(options: EncodeGifOptions): Uint8Array {
 
   const dictTable = new Int32Array(LZW_DICT_SLOTS);
 
-  // 5. 逐帧写入 Graphic Control Extension + Image Descriptor + LZW 数据
+  // 逐帧写入 Graphic Control Extension + Image Descriptor + LZW 数据
   for (let idx = 0; idx < options.frames.length; idx++) {
     const frame = options.frames[idx];
     if (!frame?.rgba || frame.rgba.length < expectedRgbaLen) {
@@ -286,7 +289,7 @@ export function encodeGif89a(options: EncodeGifOptions): Uint8Array {
     }
   }
 
-  // 6. GIF 文件结束符
+  // GIF 文件结束符
   bytes.push(0x3b);
 
   return new Uint8Array(bytes);

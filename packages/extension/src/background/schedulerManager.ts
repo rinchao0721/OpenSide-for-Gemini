@@ -11,6 +11,7 @@ import {
   type ScheduledRunStatus,
   type ScheduledTaskItem
 } from '@gemini-chrome/shared';
+import { cdpManager } from '../engine/cdpManager';
 import { offscreenManager } from '../engine/offscreenManager';
 import { SETTINGS_STORAGE_KEY } from '../engine/securityGuard';
 import { toolRegistry } from '../engine/toolRegistry';
@@ -432,10 +433,6 @@ export class SchedulerManager {
         ? (result.finalText || '后台执行完成').slice(0, 260)
         : result.error || result.finalText || '后台执行未完成';
 
-      if (!result.ok && typeof createdTabId === 'number') {
-        await chrome.tabs?.remove?.(createdTabId).catch(() => {});
-      }
-
       const status: ScheduledRunStatus = result.ok ? 'ok' : 'error';
       await persistTaskRunOutcome(task.id, {
         lastRunStatus: status,
@@ -463,9 +460,6 @@ export class SchedulerManager {
         ...(result.ok ? {} : { error: summary })
       };
     } catch (err) {
-      if (typeof createdTabId === 'number') {
-        await chrome.tabs?.remove?.(createdTabId).catch(() => {});
-      }
       const finishTs = Date.now();
       const reason = err instanceof Error ? err.message : String(err);
       await persistTaskRunOutcome(task.id, {
@@ -478,6 +472,11 @@ export class SchedulerManager {
         await this.playNotificationSound('alert');
       }
       return { ok: false, status: 'error', summary: reason, error: reason };
+    } finally {
+      if (typeof createdTabId === 'number') {
+        cdpManager.cleanupTab(createdTabId);
+        await chrome.tabs?.remove?.(createdTabId).catch(() => {});
+      }
     }
   }
 
