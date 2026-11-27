@@ -1,0 +1,387 @@
+import {
+  BRIDGE_DEFAULT_WS_PORT,
+  DEFAULT_MCP_BRIDGE_STATUS,
+  DEFAULT_MCP_SERVERS,
+  DEFAULT_PROFILES,
+  DEFAULT_PROVIDERS,
+  DEFAULT_SCHEDULED_TASKS,
+  DEFAULT_SECURITY_CONFIG,
+  DEFAULT_SHORTCUTS,
+  type BridgeRuntimeState,
+  type McpBridgeStatus,
+  type ModelRef,
+  type ProviderConfig,
+  type ScheduledTaskItem,
+  type ScheduleType,
+  type ShortcutItem
+} from '@gemini-chrome/shared';
+import { hasChromeStorage } from '../../lib/chrome';
+import {
+  formatScheduledTaskCronLabel,
+  normalizeSlashCommand
+} from '../../lib/shortcutWorkflow';
+import {
+  STORAGE_KEY,
+  type PersistedSettings,
+  type SettingsStoreState,
+  type ThemeMode
+} from './settingsTypes';
+
+export function getDefaultSnapshot(): PersistedSettings {
+  const experimentalWebEnabled =
+    typeof __ENABLE_EXPERIMENTAL_WEB_BRIDGE__ !== 'undefined' &&
+    __ENABLE_EXPERIMENTAL_WEB_BRIDGE__ === true;
+
+  const baseProviders = structuredClone(DEFAULT_PROVIDERS);
+  const providers = experimentalWebEnabled
+    ? baseProviders.map((prov) =>
+        prov.protocol === 'gemini-web-experimental'
+          ? { ...prov, enabled: false }
+          : prov
+      )
+    : baseProviders.filter((prov) => prov.protocol !== 'gemini-web-experimental');
+
+  return {
+    themeMode: 'light',
+    uiLanguage: 'system',
+    developerMode: false,
+    providers,
+    profiles: structuredClone(DEFAULT_PROFILES),
+    activeProfileId: DEFAULT_PROFILES[0]?.id ?? 'profile-daily-aistudio',
+    mcpBridgeStatus: structuredClone(DEFAULT_MCP_BRIDGE_STATUS),
+    mcpServers: structuredClone(DEFAULT_MCP_SERVERS),
+    security: structuredClone(DEFAULT_SECURITY_CONFIG),
+    shortcuts: structuredClone(DEFAULT_SHORTCUTS),
+    scheduledTasks: structuredClone(DEFAULT_SCHEDULED_TASKS)
+  };
+}
+
+export function applyThemeToDocument(mode: ThemeMode): void {
+  if (typeof document !== 'undefined') {
+    document.documentElement.dataset.geminiMode = mode;
+  }
+}
+
+export function resolveRoleFallback(
+  ref: ModelRef,
+  providers: ProviderConfig[]
+): ModelRef {
+  const targetProvider = providers.find((p) => p.id === ref.providerId);
+  if (!targetProvider || targetProvider.models.length === 0) {
+    const fallbackProvider =
+      providers.find((p) => p.enabled && p.models.some((m) => m.enabled)) ??
+      providers.find((p) => p.enabled && p.models.length > 0) ??
+      providers.find((p) => p.models.length > 0);
+    if (!fallbackProvider) return ref;
+    const replacement =
+      fallbackProvider.models.find((m) => m.enabled) ?? fallbackProvider.models[0];
+    return {
+      providerId: fallbackProvider.id,
+      modelId: replacement.id
+    };
+  }
+  if (targetProvider.models.some((m) => m.id === ref.modelId)) {
+    return ref;
+  }
+  const replacement =
+    targetProvider.models.find((m) => m.enabled) ?? targetProvider.models[0];
+  return {
+    providerId: targetProvider.id,
+    modelId: replacement.id
+  };
+}
+
+export function sanitizeScheduledTaskItem(
+  raw: Partial<ScheduledTaskItem>,
+  idx: number
+): ScheduledTaskItem {
+  const rawLabel = typeof raw.cronLabel === 'string' ? raw.cronLabel : '';
+  const cleanedLabel = rawLabel.replace(/\s*·?\s*chrome\.alarms/gi, '').trim();
+
+  const scheduleType: ScheduleType =
+    raw.scheduleType === 'interval' ||
+    raw.scheduleType === 'daily' ||
+    raw.scheduleType === 'weekly'
+      ? raw.scheduleType
+      : cleanedLabel.includes('分钟') || cleanedLabel.includes('小时')
+        ? 'interval'
+        : 'daily';
+
+  const intervalMinutes =
+    typeof raw.intervalMinutes === 'number' && Number.isFinite(raw.intervalMinutes)
+      ? Math.max(1, Math.round(raw.intervalMinutes))
+      : 60;
+
+  const timeOfDay =
+    typeof raw.timeOfDay === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(raw.timeOfDay)
+      ? raw.timeOfDay
+      : '09:00';
+
+  const filteredWeekdays = Array.isArray(raw.weekdays)
+    ? Array.from(
+        new Set(
+          raw.weekdays.filter(
+            (d) => typeof d === 'number' && Number.isInteger(d) && d >= 0 && d <= 6
+          )
+        )
+      ).sort((a, b) => a - b)
+    : [];
+
+  const weekdays =
+    scheduleType === 'weekly'
+      ? filteredWeekdays.length > 0
+        ? filteredWeekdays
+        : [1, 2, 3, 4, 5]
+      : filteredWeekdays.length > 0
+        ? filteredWeekdays
+        : undefined;
+
+  const executionMode = raw.executionMode === 'notify_only' ? 'notify_only' : 'silent';
+  const playSound = typeof raw.playSound === 'boolean' ? raw.playSound : false;
+
+  const computedLabel = formatScheduledTaskCronLabel({
+    scheduleType,
+    intervalMinutes,
+    timeOfDay,
+    weekdays
+  });
+  const cronLabel =
+    !cleanedLabel || /chrome\.alarms/i.test(rawLabel) ? computedLabel : cleanedLabel;
+
+  return {
+    id: typeof raw.id === 'string' && raw.id ? raw.id : `task-${idx + 1}`,
+    title: typeof raw.title === 'string' ? raw.title : '未命名定时任务',
+    cronLabel,
+    prompt: typeof raw.prompt === 'string' ? raw.prompt : '',
+    enabled: Boolean(raw.enabled),
+    lastRunAt: typeof raw.lastRunAt === 'string' ? raw.lastRunAt : '尚未执行',
+    scheduleType,
+    intervalMinutes,
+    timeOfDay,
+    weekdays,
+    executionMode,
+    playSound,
+    lastRunStatus: raw.lastRunStatus,
+    lastRunSummary: raw.lastRunSummary,
+    lastRunTimestamp: raw.lastRunTimestamp
+  };
+}
+
+/**
+ * 清洗并平滑迁移本地持久化配置，保留既有密钥、模型与白名单设置。
+ */
+export function sanitizeSnapshot(
+  raw: Partial<PersistedSettings> | null | undefined
+): PersistedSettings {
+  const defaults = getDefaultSnapshot();
+  if (!raw || typeof raw !== 'object') {
+    return defaults;
+  }
+
+  const experimentalWebEnabled =
+    typeof __ENABLE_EXPERIMENTAL_WEB_BRIDGE__ !== 'undefined' &&
+    __ENABLE_EXPERIMENTAL_WEB_BRIDGE__ === true;
+
+  const rawProviders =
+    Array.isArray(raw.providers) && raw.providers.length > 0
+      ? raw.providers
+      : defaults.providers;
+
+  const migratedProviders = rawProviders.map((prov) => {
+    if (prov.id === 'openai-compat-relay' && prov.name === 'OpenAI 兼容中转') {
+      return { ...prov, name: '自定义' };
+    }
+    if (prov.id === 'local-gemini-cli' || prov.protocol === 'gemini-cli') {
+      return {
+        ...prov,
+        cliHostReady: false,
+        cliAccountHint:
+          typeof prov.cliAccountHint === 'string' &&
+          prov.cliAccountHint.includes('阶段 4')
+            ? '通过 Native Messaging 复用本机 Gemini CLI 宿主'
+            : prov.cliAccountHint
+      };
+    }
+    return prov;
+  });
+
+  const providers = experimentalWebEnabled
+    ? migratedProviders
+    : migratedProviders.filter(
+        (prov) => prov.protocol !== 'gemini-web-experimental'
+      );
+
+  const rawProfiles =
+    Array.isArray(raw.profiles) && raw.profiles.length > 0
+      ? raw.profiles
+      : defaults.profiles;
+
+  const profiles = rawProfiles.map((prof) => {
+    const migratedName =
+      prof.id === 'profile-relay-auto' && prof.name === '中转 · 自动托管'
+        ? '自定义 · 自动托管'
+        : prof.name;
+
+    const rawRoles = prof.roles ?? defaults.profiles[0].roles;
+    return {
+      ...prof,
+      name: migratedName,
+      roles: {
+        ...rawRoles,
+        useSeparateRoleModels: rawRoles.useSeparateRoleModels ?? false,
+        navigator: resolveRoleFallback(rawRoles.navigator, providers),
+        planner: resolveRoleFallback(rawRoles.planner, providers),
+        smallFast: resolveRoleFallback(rawRoles.smallFast, providers)
+      }
+    };
+  });
+
+  const activeProfileId = profiles.some((p) => p.id === raw.activeProfileId)
+    ? (raw.activeProfileId as string)
+    : profiles[0].id;
+
+  const rawBridge = raw.mcpBridgeStatus;
+  const wsPort =
+    typeof rawBridge?.wsPort === 'number' &&
+    Number.isInteger(rawBridge.wsPort) &&
+    rawBridge.wsPort >= 1024 &&
+    rawBridge.wsPort <= 65535
+      ? rawBridge.wsPort
+      : defaults.mcpBridgeStatus.wsPort;
+
+  const mcpBridgeStatus: McpBridgeStatus = {
+    localServerEnabled:
+      typeof rawBridge?.localServerEnabled === 'boolean'
+        ? rawBridge.localServerEnabled
+        : defaults.mcpBridgeStatus.localServerEnabled,
+    // 运行时连接态不持久化，防止历史假连接状态残留
+    nativeMessagingReady: false,
+    wsPort,
+    connectedClients: []
+  };
+
+  const shortcuts: ShortcutItem[] = Array.isArray(raw.shortcuts)
+    ? raw.shortcuts.map((item, idx) => ({
+        ...item,
+        id: item.id || `sc-${idx + 1}`,
+        command: normalizeSlashCommand(item.command) || item.command || '/cmd',
+        runCount: typeof item.runCount === 'number' ? item.runCount : 0
+      }))
+    : defaults.shortcuts;
+
+  const scheduledTasks: ScheduledTaskItem[] = Array.isArray(raw.scheduledTasks)
+    ? raw.scheduledTasks.map((task, idx) => sanitizeScheduledTaskItem(task, idx))
+    : defaults.scheduledTasks;
+
+  return {
+    themeMode: raw.themeMode === 'dark' ? 'dark' : 'light',
+    uiLanguage:
+      raw.uiLanguage === 'zh' || raw.uiLanguage === 'en' ? raw.uiLanguage : 'system',
+    developerMode: typeof raw.developerMode === 'boolean' ? raw.developerMode : false,
+    providers,
+    profiles,
+    activeProfileId,
+    mcpBridgeStatus,
+    mcpServers: Array.isArray(raw.mcpServers) ? raw.mcpServers : defaults.mcpServers,
+    security: raw.security ?? defaults.security,
+    shortcuts,
+    scheduledTasks
+  };
+}
+
+export async function persistSnapshot(snapshot: PersistedSettings): Promise<void> {
+  if (hasChromeStorage()) {
+    try {
+      await chrome.storage.local.set({ [STORAGE_KEY]: snapshot });
+      return;
+    } catch {
+      // 降级到本地存储
+    }
+  }
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot));
+  } catch {
+    // 忽略存储配额错误
+  }
+}
+
+export async function loadSnapshot(): Promise<PersistedSettings> {
+  if (hasChromeStorage()) {
+    try {
+      const data = await chrome.storage.local.get(STORAGE_KEY);
+      if (data && data[STORAGE_KEY]) {
+        return sanitizeSnapshot(data[STORAGE_KEY] as Partial<PersistedSettings>);
+      }
+    } catch {
+      // 降级读取
+    }
+  }
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      return sanitizeSnapshot(JSON.parse(raw) as Partial<PersistedSettings>);
+    }
+  } catch {
+    // 忽略解析异常
+  }
+  return getDefaultSnapshot();
+}
+
+export function buildBridgeStatePatch(
+  prev: Pick<SettingsStoreState, 'providers' | 'mcpBridgeStatus'>,
+  runtime: BridgeRuntimeState
+): Pick<SettingsStoreState, 'bridgeRuntime' | 'mcpBridgeStatus' | 'providers'> {
+  const cliReady = Boolean(runtime.nativeMessagingReady && runtime.cliInstalled);
+  const cliHint = cliReady
+    ? runtime.cliVersion
+      ? `已检测到本机 Gemini CLI (${runtime.cliVersion})`
+      : '已检测到本机 Gemini CLI，可直接调用'
+    : runtime.nativeMessagingReady
+      ? '本地宿主已在线，未检测到本机 gemini 命令'
+      : '未连接本地宿主，请先安装并连接 Native Messaging Host';
+
+  return {
+    bridgeRuntime: runtime,
+    mcpBridgeStatus: {
+      localServerEnabled: prev.mcpBridgeStatus.localServerEnabled,
+      nativeMessagingReady: runtime.nativeMessagingReady,
+      wsPort:
+        runtime.wsPort || prev.mcpBridgeStatus.wsPort || BRIDGE_DEFAULT_WS_PORT,
+      connectedClients: runtime.connectedClients.map((c) => c.clientName)
+    },
+    providers: prev.providers.map((prov) =>
+      prov.id === 'local-gemini-cli'
+        ? {
+            ...prov,
+            cliHostReady: cliReady,
+            cliAccountHint: cliHint
+          }
+        : prov
+    )
+  };
+}
+
+export function extractPersisted(state: SettingsStoreState): PersistedSettings {
+  return {
+    themeMode: state.themeMode,
+    uiLanguage: state.uiLanguage,
+    developerMode: Boolean(state.developerMode),
+    providers: state.providers.map((prov) =>
+      prov.id === 'local-gemini-cli' || prov.protocol === 'gemini-cli'
+        ? { ...prov, cliHostReady: false }
+        : prov
+    ),
+    profiles: state.profiles,
+    activeProfileId: state.activeProfileId,
+    mcpBridgeStatus: {
+      localServerEnabled: state.mcpBridgeStatus.localServerEnabled,
+      nativeMessagingReady: false,
+      wsPort: state.mcpBridgeStatus.wsPort,
+      connectedClients: []
+    },
+    mcpServers: state.mcpServers,
+    security: state.security,
+    shortcuts: state.shortcuts,
+    scheduledTasks: state.scheduledTasks
+  };
+}
