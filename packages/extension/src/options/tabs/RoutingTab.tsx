@@ -1,4 +1,5 @@
-import { Copy, Plus, Trash2 } from 'lucide-react';
+import { useState } from 'react';
+import { ChevronDown, Copy, Plus, Trash2 } from 'lucide-react';
 import { M3Select } from '../../components/M3Select';
 import { M3Switch } from '../../components/M3Switch';
 import {
@@ -21,6 +22,9 @@ export function RoutingTab({ onNotify }: { onNotify: (msg: string) => void }) {
   const setActiveProfilePermissionMode = useSettingsStore(
     (s) => s.setActiveProfilePermissionMode
   );
+  const setUseSeparateRoleModels = useSettingsStore(
+    (s) => s.setUseSeparateRoleModels
+  );
   const updateActiveProfileRole = useSettingsStore((s) => s.updateActiveProfileRole);
   const setPlannerThinking = useSettingsStore((s) => s.setPlannerThinking);
   const updateActiveProfileAutoApprove = useSettingsStore(
@@ -29,26 +33,24 @@ export function RoutingTab({ onNotify }: { onNotify: (msg: string) => void }) {
 
   const activeProfile =
     profiles.find((p) => p.id === activeProfileId) ?? profiles[0];
+  const useSeparate = Boolean(activeProfile.roles.useSeparateRoleModels);
+  const [advancedOpen, setAdvancedOpen] = useState(useSeparate);
+
   const modelOptions = getEnabledModelOptions(providers).map((m) => ({
     value: m.key,
-    label: m.label
+    label: `${m.modelId} · ${m.providerName} · ${m.supportsVision ? '[支持读图]' : '[仅文本]'}`
   }));
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
-      {/* Profile 方案管理 */}
+      {/* 1. 方案管理 */}
       <div
         className="flex flex-col gap-2.5 rounded-[14px] p-3.5"
         style={{ backgroundColor: 'var(--m3-surface)' }}
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <div className="text-[12.5px] font-semibold text-[var(--m3-text)]">
-              Profile 方案管理（与侧边栏 S2 抽屉实时同步）
-            </div>
-            <div className="text-[11px] text-[var(--m3-text-2)]">
-              为不同工作流绑定独立的主模型、定位模型与站点审批策略。
-            </div>
+          <div className="text-[12.5px] font-semibold text-[var(--m3-text)]">
+            方案管理
           </div>
 
           <div className="flex items-center gap-1.5">
@@ -56,7 +58,7 @@ export function RoutingTab({ onNotify }: { onNotify: (msg: string) => void }) {
               type="button"
               onClick={() => {
                 createProfile();
-                onNotify('已创建新 Profile 方案');
+                onNotify('已创建新方案');
               }}
               className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-full border-0 px-3 text-[11px] font-medium"
               style={{
@@ -71,7 +73,7 @@ export function RoutingTab({ onNotify }: { onNotify: (msg: string) => void }) {
               type="button"
               onClick={() => {
                 cloneActiveProfile();
-                onNotify('已复制当前 Profile');
+                onNotify('已复制当前方案');
               }}
               className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-full border-0 px-3 text-[11px] font-medium"
               style={{
@@ -87,7 +89,7 @@ export function RoutingTab({ onNotify }: { onNotify: (msg: string) => void }) {
               disabled={profiles.length <= 1}
               onClick={() => {
                 deleteProfile(activeProfile.id);
-                onNotify('已删除该 Profile');
+                onNotify('已删除该方案');
               }}
               className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-full border-0 px-3 text-[11px] font-medium disabled:cursor-not-allowed disabled:opacity-45"
               style={{
@@ -159,21 +161,31 @@ export function RoutingTab({ onNotify }: { onNotify: (msg: string) => void }) {
         </div>
       </div>
 
-      {/* 多角色独立路由 */}
+      {/* 2. 默认模型（单主模型优先） */}
       <div
         className="flex flex-col gap-2.5 rounded-[14px] p-3.5"
         style={{ backgroundColor: 'var(--m3-surface)' }}
       >
-        <div className="text-[12.5px] font-semibold text-[var(--m3-text)]">
-          多角色独立路由
+        <div className="flex items-center justify-between gap-2">
+          <div className="text-[12.5px] font-semibold text-[var(--m3-text)]">
+            默认模型
+          </div>
+          <div className="flex items-center gap-2 text-[11px] text-[var(--m3-text-2)]">
+            <span>深度思考</span>
+            <M3Switch
+              ariaLabel="开启深度思考"
+              checked={activeProfile.roles.plannerThinking}
+              onCheckedChange={setPlannerThinking}
+            />
+          </div>
         </div>
 
         <div>
           <label className="mb-1 block text-[10.5px] font-semibold text-[var(--m3-text-2)]">
-            主对话与执行器（Navigator）
+            当前模型
           </label>
           <M3Select
-            ariaLabel="Navigator 模型"
+            ariaLabel="当前模型"
             value={modelRefToKey(activeProfile.roles.navigator)}
             onValueChange={(val) =>
               updateActiveProfileRole('navigator', keyToModelRef(val))
@@ -182,67 +194,91 @@ export function RoutingTab({ onNotify }: { onNotify: (msg: string) => void }) {
             placeholder="请先在模型服务中启用模型"
           />
         </div>
+      </div>
 
-        <div
-          className="flex flex-col gap-2 rounded-xl p-2.5"
-          style={{ backgroundColor: 'var(--m3-surface-low)' }}
-        >
-          <div className="flex items-center justify-between">
-            <label className="text-[10.5px] font-semibold text-[var(--m3-text-2)]">
-              任务规划器（Planner / update_plan）
-            </label>
-            <div className="flex items-center gap-2 text-[11px] text-[var(--m3-text-2)]">
-              <span>Thinking 推理</span>
-              <M3Switch
-                ariaLabel="开启 Planner Thinking 推理"
-                checked={activeProfile.roles.plannerThinking}
-                onCheckedChange={setPlannerThinking}
+      {/* 3. 高级：分角色路由（默认折叠） */}
+      <div
+        className="flex flex-col gap-2.5 rounded-[14px] p-3.5"
+        style={{ backgroundColor: 'var(--m3-surface)' }}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => setAdvancedOpen((v) => !v)}
+            className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 border-0 bg-transparent p-0 text-left"
+          >
+            <ChevronDown
+              size={14}
+              className="shrink-0 text-[var(--m3-text-2)] transition-transform duration-200"
+              style={{
+                transform: advancedOpen ? 'rotate(180deg)' : 'rotate(0deg)'
+              }}
+            />
+            <span className="text-[12.5px] font-semibold text-[var(--m3-text)]">
+              高级：分角色路由
+            </span>
+            {!useSeparate ? (
+              <span className="truncate text-[11px] text-[var(--m3-text-3)]">
+                未开启 · 全流程跟随当前模型
+              </span>
+            ) : null}
+          </button>
+
+          <M3Switch
+            ariaLabel="开启分角色路由"
+            checked={useSeparate}
+            onCheckedChange={(enabled) => {
+              setUseSeparateRoleModels(enabled);
+              if (enabled) setAdvancedOpen(true);
+            }}
+          />
+        </div>
+
+        {advancedOpen ? (
+          <div className="flex flex-col gap-2.5 pt-1">
+            <div>
+              <label className="mb-1 block text-[10.5px] font-semibold text-[var(--m3-text-2)]">
+                任务规划模型
+              </label>
+              <M3Select
+                ariaLabel="任务规划模型"
+                disabled={!useSeparate}
+                value={modelRefToKey(activeProfile.roles.planner)}
+                onValueChange={(val) =>
+                  updateActiveProfileRole('planner', keyToModelRef(val))
+                }
+                options={modelOptions}
+                placeholder="请先在模型服务中启用模型"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-[10.5px] font-semibold text-[var(--m3-text-2)]">
+                快速定位模型
+              </label>
+              <M3Select
+                ariaLabel="快速定位模型"
+                disabled={!useSeparate}
+                value={modelRefToKey(activeProfile.roles.smallFast)}
+                onValueChange={(val) =>
+                  updateActiveProfileRole('smallFast', keyToModelRef(val))
+                }
+                options={modelOptions}
+                placeholder="请先在模型服务中启用模型"
               />
             </div>
           </div>
-          <M3Select
-            ariaLabel="Planner 模型"
-            value={modelRefToKey(activeProfile.roles.planner)}
-            onValueChange={(val) =>
-              updateActiveProfileRole('planner', keyToModelRef(val))
-            }
-            options={modelOptions}
-            placeholder="请先在模型服务中启用模型"
-          />
-        </div>
-
-        <div>
-          <label className="mb-1 block text-[10.5px] font-semibold text-[var(--m3-text-2)]">
-            快速元素定位（small_fast / find 工具）
-          </label>
-          <M3Select
-            ariaLabel="small_fast 模型"
-            value={modelRefToKey(activeProfile.roles.smallFast)}
-            onValueChange={(val) =>
-              updateActiveProfileRole('smallFast', keyToModelRef(val))
-            }
-            options={modelOptions}
-            placeholder="请先在模型服务中启用模型"
-          />
-          <div className="mt-1 text-[10.5px] text-[var(--m3-text-2)]">
-            建议使用 Flash / Flash-Lite 解析 DOM 无障碍树，显著降低交互延迟与成本。
-          </div>
-        </div>
+        ) : null}
       </div>
 
-      {/* 自动化审批与执行参数 */}
+      {/* 4. 自动化审批与执行参数 */}
       <div
         className="flex flex-col gap-2.5 rounded-[14px] p-3.5"
         style={{ backgroundColor: 'var(--m3-surface)' }}
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <div className="text-[12.5px] font-semibold text-[var(--m3-text)]">
-              自动化审批与执行参数
-            </div>
-            <div className="text-[11px] text-[var(--m3-text-2)]">
-              控制敏感交互执行前是否暂停等待人工确认。
-            </div>
+          <div className="text-[12.5px] font-semibold text-[var(--m3-text)]">
+            自动化审批与执行参数
           </div>
 
           <div
@@ -291,9 +327,9 @@ export function RoutingTab({ onNotify }: { onNotify: (msg: string) => void }) {
             className="flex items-center justify-between rounded-[10px] px-3 py-2 text-[11.5px]"
             style={{ backgroundColor: 'var(--m3-bg)' }}
           >
-            <span>读取无障碍树</span>
+            <span>读取页面结构</span>
             <M3Switch
-              ariaLabel="读取无障碍树自动放行"
+              ariaLabel="读取页面结构自动放行"
               checked={activeProfile.autoApprove.readPage}
               onCheckedChange={(v) =>
                 updateActiveProfileAutoApprove('readPage', v)
@@ -330,9 +366,9 @@ export function RoutingTab({ onNotify }: { onNotify: (msg: string) => void }) {
             className="flex items-center justify-between rounded-[10px] px-3 py-2 text-[11.5px]"
             style={{ backgroundColor: 'var(--m3-bg)' }}
           >
-            <span>JS 脚本执行</span>
+            <span>脚本执行</span>
             <M3Switch
-              ariaLabel="JS 执行自动放行"
+              ariaLabel="脚本执行自动放行"
               checked={activeProfile.autoApprove.executeJs}
               onCheckedChange={(v) =>
                 updateActiveProfileAutoApprove('executeJs', v)

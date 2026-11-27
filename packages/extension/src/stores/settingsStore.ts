@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import {
+  createProviderFromPreset,
   DEFAULT_MCP_BRIDGE_STATUS,
   DEFAULT_MCP_SERVERS,
   DEFAULT_PROFILES,
@@ -12,9 +13,11 @@ import {
   type McpBridgeStatus,
   type McpServerEntry,
   type ModelCapability,
+  type ModelDescriptor,
   type ModelRef,
   type PermissionMode,
   type ProviderConfig,
+  type ProviderPreset,
   type ScheduledTaskItem,
   type SecurityConfig,
   type ShortcutItem
@@ -24,10 +27,21 @@ import {
   fetchProviderModels as fetchProviderModelsRemote,
   pingProvider as pingProviderRemote
 } from '../llm';
+import { inferModelCapabilities } from '../llm/providers/shared';
 
 export type ThemeMode = 'light' | 'dark';
+export type CustomProviderProtocol =
+  | 'openai-compat'
+  | 'gemini-api'
+  | 'anthropic-compat';
 
 const STORAGE_KEY = 'gemini_chrome_settings_v1';
+
+const DEFAULT_BASE_URL_BY_PROTOCOL: Record<CustomProviderProtocol, string> = {
+  'openai-compat': 'https://api.openai.com/v1',
+  'gemini-api': 'https://generativelanguage.googleapis.com/v1beta',
+  'anthropic-compat': 'https://api.anthropic.com/v1'
+};
 
 export interface PersistedSettings {
   themeMode: ThemeMode;
@@ -47,6 +61,8 @@ export interface EnabledModelOption {
   providerName: string;
   modelId: string;
   label: string;
+  capabilities: ModelCapability[];
+  supportsVision: boolean;
 }
 
 export function modelRefToKey(ref: ModelRef): string {
@@ -67,12 +83,17 @@ export function getEnabledModelOptions(providers: ProviderConfig[]): EnabledMode
     if (!prov.enabled) continue;
     for (const model of prov.models) {
       if (!model.enabled) continue;
+      const capabilities = Array.isArray(model.capabilities)
+        ? model.capabilities
+        : [];
       list.push({
         key: `${prov.id}::${model.id}`,
         providerId: prov.id,
         providerName: prov.name,
         modelId: model.id,
-        label: `${prov.name} · ${model.id}`
+        label: `${prov.name} · ${model.id}`,
+        capabilities,
+        supportsVision: capabilities.includes('vision')
       });
     }
   }
@@ -99,23 +120,87 @@ function applyThemeToDocument(mode: ThemeMode): void {
   }
 }
 
-function sanitizeSnapshot(raw: Partial<PersistedSettings> | null | undefined): PersistedSettings {
+function resolveRoleFallback(ref: ModelRef, providers: ProviderConfig[]): ModelRef {
+  const targetProvider = providers.find((p) => p.id === ref.providerId);
+  if (!targetProvider || targetProvider.models.length === 0) {
+    return ref;
+  }
+  if (targetProvider.models.some((m) => m.id === ref.modelId)) {
+    return ref;
+  }
+  const replacement =
+    targetProvider.models.find((m) => m.enabled) ?? targetProvider.models[0];
+  return {
+    providerId: targetProvider.id,
+    modelId: replacement.id
+  };
+}
+
+/**
+ * 清洗并平滑迁移本地持久化配置，保留既有密钥、模型与白名单设置。
+ */
+export function sanitizeSnapshot(
+  raw: Partial<PersistedSettings> | null | undefined
+): PersistedSettings {
   const defaults = getDefaultSnapshot();
   if (!raw || typeof raw !== 'object') {
     return defaults;
   }
-  const profiles =
-    Array.isArray(raw.profiles) && raw.profiles.length > 0 ? raw.profiles : defaults.profiles;
+
+  const rawProviders =
+    Array.isArray(raw.providers) && raw.providers.length > 0
+      ? raw.providers
+      : defaults.providers;
+
+  const providers = rawProviders.map((prov) => {
+    if (prov.id === 'openai-compat-relay' && prov.name === 'OpenAI 兼容中转') {
+      return { ...prov, name: '自定义' };
+    }
+    if (
+      prov.id === 'local-gemini-cli' &&
+      typeof prov.cliAccountHint === 'string' &&
+      prov.cliAccountHint.includes('阶段 4')
+    ) {
+      return {
+        ...prov,
+        cliAccountHint: '通过 Native Messaging 复用本机 Gemini CLI 宿主'
+      };
+    }
+    return prov;
+  });
+
+  const rawProfiles =
+    Array.isArray(raw.profiles) && raw.profiles.length > 0
+      ? raw.profiles
+      : defaults.profiles;
+
+  const profiles = rawProfiles.map((prof) => {
+    const migratedName =
+      prof.id === 'profile-relay-auto' && prof.name === '中转 · 自动托管'
+        ? '自定义 · 自动托管'
+        : prof.name;
+
+    const rawRoles = prof.roles ?? defaults.profiles[0].roles;
+    return {
+      ...prof,
+      name: migratedName,
+      roles: {
+        ...rawRoles,
+        useSeparateRoleModels: rawRoles.useSeparateRoleModels ?? false,
+        navigator: resolveRoleFallback(rawRoles.navigator, providers),
+        planner: resolveRoleFallback(rawRoles.planner, providers),
+        smallFast: resolveRoleFallback(rawRoles.smallFast, providers)
+      }
+    };
+  });
+
   const activeProfileId = profiles.some((p) => p.id === raw.activeProfileId)
     ? (raw.activeProfileId as string)
     : profiles[0].id;
 
   return {
     themeMode: raw.themeMode === 'dark' ? 'dark' : 'light',
-    providers:
-      Array.isArray(raw.providers) && raw.providers.length > 0
-        ? raw.providers
-        : defaults.providers,
+    providers,
     profiles,
     activeProfileId,
     mcpBridgeStatus: raw.mcpBridgeStatus ?? defaults.mcpBridgeStatus,
@@ -126,6 +211,75 @@ function sanitizeSnapshot(raw: Partial<PersistedSettings> | null | undefined): P
       ? raw.scheduledTasks
       : defaults.scheduledTasks
   };
+}
+
+function buildUniqueId(prefix: string, existingIds: string[]): string {
+  const existing = new Set(existingIds);
+  if (!existing.has(prefix)) return prefix;
+  let idx = 2;
+  while (existing.has(`${prefix}-${idx}`)) {
+    idx += 1;
+  }
+  return `${prefix}-${idx}`;
+}
+
+function buildUniqueName(baseName: string, existingNames: string[]): string {
+  const existing = new Set(existingNames);
+  if (!existing.has(baseName)) return baseName;
+  let idx = 2;
+  while (existing.has(`${baseName} #${idx}`)) {
+    idx += 1;
+  }
+  return `${baseName} #${idx}`;
+}
+
+function buildInitialModelsForCustom(
+  protocol: CustomProviderProtocol,
+  initialModelId?: string
+): ModelDescriptor[] {
+  const cleanId = initialModelId?.trim();
+  if (cleanId) {
+    const caps = inferModelCapabilities(cleanId);
+    return [
+      {
+        id: cleanId,
+        label: cleanId,
+        enabled: true,
+        capabilities: caps.length > 0 ? caps : ['tools']
+      }
+    ];
+  }
+
+  if (protocol === 'gemini-api') {
+    return [
+      {
+        id: 'gemini-3.5-flash',
+        label: 'gemini-3.5-flash',
+        enabled: true,
+        capabilities: ['vision', 'thinking', 'tools']
+      }
+    ];
+  }
+
+  if (protocol === 'anthropic-compat') {
+    return [
+      {
+        id: 'claude-sonnet-4-20250514',
+        label: 'claude-sonnet-4-20250514',
+        enabled: true,
+        capabilities: ['vision', 'thinking', 'tools']
+      }
+    ];
+  }
+
+  return [
+    {
+      id: 'gpt-4o',
+      label: 'gpt-4o',
+      enabled: true,
+      capabilities: ['vision', 'tools']
+    }
+  ];
 }
 
 async function persistSnapshot(snapshot: PersistedSettings): Promise<void> {
@@ -166,6 +320,15 @@ async function loadSnapshot(): Promise<PersistedSettings> {
   return getDefaultSnapshot();
 }
 
+export interface AddCustomProviderInput {
+  name?: string;
+  protocol?: CustomProviderProtocol;
+  baseUrl?: string;
+  apiKey?: string;
+  allowEmptyApiKey?: boolean;
+  initialModelId?: string;
+}
+
 export interface SettingsStoreState extends PersistedSettings {
   hydrated: boolean;
   hydrate: () => Promise<void>;
@@ -173,20 +336,23 @@ export interface SettingsStoreState extends PersistedSettings {
   toggleThemeMode: () => void;
 
   // 服务商与模型管理
-  addCustomProvider: (input?: {
-    name?: string;
-    baseUrl?: string;
-    apiKey?: string;
-  }) => string;
+  addPresetProvider: (preset: ProviderPreset) => string;
+  addCustomProvider: (input?: AddCustomProviderInput) => string;
   updateProvider: (providerId: string, patch: Partial<ProviderConfig>) => void;
   removeProvider: (providerId: string) => void;
   toggleProviderEnabled: (providerId: string) => void;
   toggleModelEnabled: (providerId: string, modelId: string) => void;
+  setProviderModelsEnabled: (
+    providerId: string,
+    modelIds: string[],
+    enabled: boolean
+  ) => void;
   addManualModel: (
     providerId: string,
     modelId: string,
     capabilities?: ModelCapability[]
   ) => void;
+  removeModel: (providerId: string, modelId: string) => void;
   fetchProviderModels: (providerId: string) => Promise<{
     ok: boolean;
     added: number;
@@ -200,13 +366,14 @@ export interface SettingsStoreState extends PersistedSettings {
     message?: string;
   }>;
 
-  // Profile 与角色路由管理
+  // 方案与角色路由管理
   setActiveProfile: (profileId: string) => void;
   createProfile: (name?: string) => string;
   cloneActiveProfile: (customName?: string) => string;
   deleteProfile: (profileId: string) => void;
   updateActiveProfile: (patch: Partial<AgentProfile>) => void;
   setActiveProfilePermissionMode: (mode: PermissionMode) => void;
+  setUseSeparateRoleModels: (enabled: boolean) => void;
   updateActiveProfileRole: (
     role: 'navigator' | 'planner' | 'smallFast',
     ref: ModelRef
@@ -310,35 +477,52 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => {
     toggleThemeMode: () =>
       commit((s) => ({ themeMode: s.themeMode === 'light' ? 'dark' : 'light' })),
 
+    addPresetProvider: (preset) => {
+      const existing = get().providers;
+      const created = createProviderFromPreset(
+        preset,
+        existing.map((p) => p.id)
+      );
+      const uniqueName = buildUniqueName(
+        created.name,
+        existing.map((p) => p.name)
+      );
+      const finalProvider: ProviderConfig = {
+        ...created,
+        name: uniqueName
+      };
+      void commit((s) => ({ providers: [...s.providers, finalProvider] }));
+      return finalProvider.id;
+    },
+
     addCustomProvider: (input) => {
-      const id = `custom-openai-${Date.now().toString(36)}`;
-      const customCount =
-        get().providers.filter((p) => !p.isBuiltin).length + 1;
+      const protocol: CustomProviderProtocol = input?.protocol ?? 'openai-compat';
+      const existing = get().providers;
+      const id = buildUniqueId(
+        `custom-${protocol}`,
+        existing.map((p) => p.id)
+      );
+      const baseName = input?.name?.trim() || '自定义';
+      const name = buildUniqueName(
+        baseName,
+        existing.map((p) => p.name)
+      );
+      const baseUrl =
+        input?.baseUrl?.trim() || DEFAULT_BASE_URL_BY_PROTOCOL[protocol];
+
       const newProvider: ProviderConfig = {
         id,
-        name: input?.name?.trim() || `自定义中转 #${customCount}`,
-        protocol: 'openai-compat',
+        name,
+        protocol,
         enabled: true,
         isBuiltin: false,
+        allowEmptyApiKey: input?.allowEmptyApiKey,
         apiKey: input?.apiKey ?? '',
-        baseUrl: input?.baseUrl?.trim() || 'https://api.example-relay.dev/v1',
+        baseUrl,
         lastPingStatus: 'idle',
-        models: [
-          {
-            id: 'gemini-2.5-pro',
-            label: 'gemini-2.5-pro',
-            enabled: true,
-            capabilities: ['vision', 'thinking', 'tools']
-          },
-          {
-            id: 'gemini-2.5-flash',
-            label: 'gemini-2.5-flash',
-            enabled: true,
-            capabilities: ['vision', 'tools']
-          }
-        ]
+        models: buildInitialModelsForCustom(protocol, input?.initialModelId)
       };
-      commit((s) => ({ providers: [...s.providers, newProvider] }));
+      void commit((s) => ({ providers: [...s.providers, newProvider] }));
       return id;
     },
 
@@ -375,10 +559,30 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => {
         )
       })),
 
-    addManualModel: (providerId, modelId, capabilities = ['vision', 'tools']) => {
+    setProviderModelsEnabled: (providerId, modelIds, enabled) => {
+      if (modelIds.length === 0) return;
+      const targetSet = new Set(modelIds);
+      void commit((s) => ({
+        providers: s.providers.map((p) =>
+          p.id !== providerId
+            ? p
+            : {
+                ...p,
+                models: p.models.map((m) =>
+                  targetSet.has(m.id) ? { ...m, enabled } : m
+                )
+              }
+        )
+      }));
+    },
+
+    addManualModel: (providerId, modelId, capabilities) => {
       const cleanId = modelId.trim();
       if (!cleanId) return;
-      commit((s) => ({
+      const inferred = capabilities ?? inferModelCapabilities(cleanId);
+      const finalCaps: ModelCapability[] =
+        inferred.length > 0 ? inferred : ['tools'];
+      void commit((s) => ({
         providers: s.providers.map((p) => {
           if (p.id !== providerId) return p;
           if (p.models.some((m) => m.id === cleanId)) return p;
@@ -390,13 +594,25 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => {
                 id: cleanId,
                 label: cleanId,
                 enabled: true,
-                capabilities
+                capabilities: finalCaps
               }
             ]
           };
         })
       }));
     },
+
+    removeModel: (providerId, modelId) =>
+      commit((s) => ({
+        providers: s.providers.map((p) =>
+          p.id !== providerId
+            ? p
+            : {
+                ...p,
+                models: p.models.filter((m) => m.id !== modelId)
+              }
+        )
+      })),
 
     fetchProviderModels: async (providerId) => {
       const prov = get().providers.find((p) => p.id === providerId);
@@ -420,14 +636,36 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => {
         providers: s.providers.map((p) => {
           if (p.id !== providerId) return p;
           const existingMap = new Map(p.models.map((m) => [m.id, m]));
-          const merged = [...p.models];
+          const remoteIds = new Set<string>();
+          const merged: ModelDescriptor[] = [];
+
           for (const remote of res.models) {
+            remoteIds.add(remote.id);
             const existing = existingMap.get(remote.id);
-            if (!existing) {
-              merged.push({ ...remote, enabled: true });
+            if (existing) {
+              merged.push({
+                ...existing,
+                label: remote.label || existing.label,
+                capabilities: remote.capabilities,
+                contextWindow: remote.contextWindow ?? existing.contextWindow
+              });
+            } else {
+              // 新增拉取模型默认不开启，避免侧边栏下拉列表膨胀
+              merged.push({
+                ...remote,
+                enabled: false
+              });
               added += 1;
             }
           }
+
+          // 保留用户手动添加且未在远端返回中的模型
+          for (const localModel of p.models) {
+            if (!remoteIds.has(localModel.id)) {
+              merged.push(localModel);
+            }
+          }
+
           total = merged.length;
           return { ...p, models: merged };
         })
@@ -480,7 +718,7 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => {
         id: newId,
         name: name?.trim() || `自定义方案 ${count}`
       };
-      commit((s) => ({
+      void commit((s) => ({
         profiles: [...s.profiles, created],
         activeProfileId: newId
       }));
@@ -497,7 +735,7 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => {
         id: newId,
         name: customName?.trim() || `${base.name} (副本)`
       };
-      commit((s) => ({
+      void commit((s) => ({
         profiles: [...s.profiles, cloned],
         activeProfileId: newId
       }));
@@ -506,7 +744,7 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => {
 
     deleteProfile: (profileId) => {
       if (get().profiles.length <= 1) return;
-      commit((s) => {
+      void commit((s) => {
         const remaining = s.profiles.filter((p) => p.id !== profileId);
         const nextActive =
           s.activeProfileId === profileId ? remaining[0].id : s.activeProfileId;
@@ -528,6 +766,21 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => {
       commit((s) => ({
         profiles: s.profiles.map((p) =>
           p.id === s.activeProfileId ? { ...p, permissionMode: mode } : p
+        )
+      })),
+
+    setUseSeparateRoleModels: (enabled) =>
+      commit((s) => ({
+        profiles: s.profiles.map((p) =>
+          p.id === s.activeProfileId
+            ? {
+                ...p,
+                roles: {
+                  ...p.roles,
+                  useSeparateRoleModels: enabled
+                }
+              }
+            : p
         )
       })),
 
@@ -579,7 +832,7 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => {
     pingMcpServer: async (serverId) => {
       await new Promise((r) => setTimeout(r, 240));
       const ms = Math.floor(14 + Math.random() * 48);
-      commit((s) => ({
+      await commit((s) => ({
         mcpServers: s.mcpServers.map((srv) =>
           srv.id === serverId
             ? {
@@ -605,7 +858,7 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => {
     addBlockedDomain: (pattern) => {
       const clean = pattern.trim();
       if (!clean) return;
-      commit((s) => {
+      void commit((s) => {
         if (s.security.blockedDomains.includes(clean)) return {};
         return {
           security: {

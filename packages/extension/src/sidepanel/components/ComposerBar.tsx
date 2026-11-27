@@ -6,12 +6,14 @@ import {
   Camera,
   Check,
   ChevronDown,
+  Image as ImageIcon,
   Mic,
+  Search,
   Send,
   Square,
   X
 } from 'lucide-react';
-import { useImperativeHandle, useState, forwardRef } from 'react';
+import { useImperativeHandle, useMemo, useState, forwardRef } from 'react';
 import { M3Tooltip } from '../../components/M3Tooltip';
 import { openExtensionOptionsPage } from '../../lib/chrome';
 import { useSessionStore } from '../../stores/sessionStore';
@@ -31,7 +33,8 @@ export const ComposerBar = forwardRef<ComposerHandle>(function ComposerBar(
   ref
 ) {
   const [slashOpen, setSlashOpen] = useState(false);
-  const [profileOpen, setProfileOpen] = useState(false);
+  const [modelPopoverOpen, setModelPopoverOpen] = useState(false);
+  const [modelSearch, setModelSearch] = useState('');
 
   const providers = useSettingsStore((s) => s.providers);
   const profiles = useSettingsStore((s) => s.profiles);
@@ -59,8 +62,26 @@ export const ComposerBar = forwardRef<ComposerHandle>(function ComposerBar(
 
   const activeProfile =
     profiles.find((p) => p.id === activeProfileId) ?? profiles[0];
-  const modelOptions = getEnabledModelOptions(providers);
-  const currentNavigatorKey = modelRefToKey(activeProfile.roles.navigator);
+  const modelOptions = useMemo(() => getEnabledModelOptions(providers), [providers]);
+  const filteredModels = useMemo(() => {
+    const q = modelSearch.trim().toLowerCase();
+    if (!q) return modelOptions;
+    return modelOptions.filter(
+      (m) =>
+        m.modelId.toLowerCase().includes(q) ||
+        m.providerName.toLowerCase().includes(q)
+    );
+  }, [modelOptions, modelSearch]);
+
+  const currentModelKey = modelRefToKey(activeProfile.roles.navigator);
+  const currentModelOption = modelOptions.find((m) => m.key === currentModelKey);
+  const currentProviderName =
+    currentModelOption?.providerName ??
+    providers.find((p) => p.id === activeProfile.roles.navigator.providerId)?.name ??
+    '未配置服务商';
+  const currentModelDisplay =
+    activeProfile.roles.navigator.modelId || '选择模型';
+
   const isBusy =
     agentRunning || demoStatus === 'running' || demoStatus === 'waiting_permission';
 
@@ -100,7 +121,7 @@ export const ComposerBar = forwardRef<ComposerHandle>(function ComposerBar(
     onUpdate: ({ editor: ed }) => {
       const val = ed.getText();
       if (val === '/') {
-        setProfileOpen(false);
+        setModelPopoverOpen(false);
         setSlashOpen(true);
       } else if (!val.startsWith('/')) {
         setSlashOpen(false);
@@ -207,7 +228,7 @@ export const ComposerBar = forwardRef<ComposerHandle>(function ComposerBar(
               <Popover.Trigger asChild>
                 <button
                   type="button"
-                  title="Slash 快捷指令"
+                  title="快捷指令"
                   className="inline-flex h-6 shrink-0 cursor-pointer items-center rounded-full border-0 px-2 text-[11px] font-medium transition-colors hover:bg-[var(--m3-surface-highest)]"
                   style={{
                     backgroundColor: 'var(--m3-surface-high)',
@@ -282,7 +303,7 @@ export const ComposerBar = forwardRef<ComposerHandle>(function ComposerBar(
                     type="button"
                     onClick={() => {
                       setSlashOpen(false);
-                      showToast('正在生成操作回放 GIF 摘要（阶段 5 激活完整导出）');
+                      showToast('正在生成操作回放 GIF 摘要');
                     }}
                     className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-[9px] border-0 bg-transparent px-2 py-1.5 text-left text-[11.5px] text-[var(--m3-text)] hover:bg-[var(--m3-surface)]"
                   >
@@ -295,19 +316,25 @@ export const ComposerBar = forwardRef<ComposerHandle>(function ComposerBar(
               </Popover.Portal>
             </Popover.Root>
 
-            {/* S2 Profile + 活跃模型快切胶囊 */}
-            <Popover.Root open={profileOpen} onOpenChange={setProfileOpen}>
+            {/* 单模型直选胶囊 */}
+            <Popover.Root
+              open={modelPopoverOpen}
+              onOpenChange={(nextOpen) => {
+                setModelPopoverOpen(nextOpen);
+                if (!nextOpen) setModelSearch('');
+              }}
+            >
               <Popover.Trigger asChild>
                 <button
                   type="button"
-                  title="切换 Profile 或 Navigator 模型"
-                  className="inline-flex h-6 max-w-[144px] min-w-0 shrink cursor-pointer items-center gap-1 rounded-full border-0 px-2 text-[10.5px] font-medium transition-colors hover:bg-[var(--m3-surface-highest)]"
+                  title={`${activeProfile.name} · ${currentProviderName}`}
+                  className="inline-flex h-6 max-w-[156px] min-w-0 shrink cursor-pointer items-center gap-1 rounded-full border-0 px-2 text-[10.5px] font-medium transition-colors hover:bg-[var(--m3-surface-highest)]"
                   style={{
                     backgroundColor: 'var(--m3-surface-high)',
                     color: 'var(--m3-text-2)'
                   }}
                 >
-                  <span className="truncate">{activeProfile.name}</span>
+                  <span className="truncate">{currentModelDisplay}</span>
                   <ChevronDown size={11} className="shrink-0 opacity-70" />
                 </button>
               </Popover.Trigger>
@@ -316,7 +343,7 @@ export const ComposerBar = forwardRef<ComposerHandle>(function ComposerBar(
                   side="top"
                   align="start"
                   sideOffset={8}
-                  className="z-50 max-h-72 w-[310px] overflow-y-auto rounded-[14px] p-2 outline-none"
+                  className="z-50 flex max-h-80 w-[320px] flex-col rounded-[14px] p-2 outline-none"
                   style={{
                     backgroundColor: 'var(--m3-bg)',
                     color: 'var(--m3-text)',
@@ -324,97 +351,140 @@ export const ComposerBar = forwardRef<ComposerHandle>(function ComposerBar(
                     boxShadow: 'var(--m3-shadow-pop)'
                   }}
                 >
-                  <div className="flex items-center justify-between px-2 py-1">
-                    <span className="text-[10px] font-semibold text-[var(--m3-text-3)]">
-                      Profile 方案一键切换
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        createProfile();
-                        setProfileOpen(false);
-                        showToast('已创建并切换至新 Profile');
+                  {/* 顶部模型搜索栏 */}
+                  <div className="relative mb-1.5 shrink-0">
+                    <Search
+                      size={12}
+                      className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--m3-text-3)]"
+                    />
+                    <input
+                      type="text"
+                      value={modelSearch}
+                      onChange={(e) => setModelSearch(e.target.value)}
+                      placeholder="搜索已启用模型或服务商..."
+                      className="h-7.5 w-full rounded-full border border-transparent pl-7 pr-3 text-[11px] outline-none focus:border-[var(--m3-primary)]"
+                      style={{
+                        backgroundColor: 'var(--m3-surface)',
+                        color: 'var(--m3-text)'
                       }}
-                      className="cursor-pointer border-0 bg-transparent p-0 text-[10.5px] font-semibold text-[var(--m3-primary)]"
-                    >
-                      + 新建 Profile
-                    </button>
+                    />
                   </div>
 
-                  {profiles.map((p) => {
-                    const isActive = p.id === activeProfile.id;
-                    return (
-                      <button
-                        key={p.id}
-                        type="button"
-                        onClick={() => {
-                          setActiveProfile(p.id);
-                          setProfileOpen(false);
-                          showToast(`已切换 Profile：${p.name}`);
-                        }}
-                        className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-[9px] border-0 px-2 py-1.5 text-left text-[11.5px] hover:bg-[var(--m3-surface)]"
-                        style={{
-                          backgroundColor: isActive
-                            ? 'var(--m3-primary-container)'
-                            : 'transparent',
-                          color: isActive
-                            ? 'var(--m3-on-primary-container)'
-                            : 'var(--m3-text)'
-                        }}
-                      >
-                        <span className="truncate font-medium">{p.name}</span>
-                        <span className="shrink-0 text-[10px] opacity-80">
-                          {p.permissionMode === 'auto' ? '自动' : '询问'}
-                        </span>
-                      </button>
-                    );
-                  })}
+                  {/* 已启用模型列表 */}
+                  <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto">
+                    {filteredModels.length > 0 ? (
+                      filteredModels.map((m) => {
+                        const isActive = m.key === currentModelKey;
+                        return (
+                          <button
+                            key={m.key}
+                            type="button"
+                            onClick={() => {
+                              updateActiveProfileRole(
+                                'navigator',
+                                keyToModelRef(m.key)
+                              );
+                              setModelPopoverOpen(false);
+                              showToast(`已切换模型：${m.label}`);
+                            }}
+                            className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-[9px] border-0 px-2 py-1.5 text-left text-[11.5px] hover:bg-[var(--m3-surface)]"
+                            style={{
+                              backgroundColor: isActive
+                                ? 'var(--m3-primary-container)'
+                                : 'transparent',
+                              color: isActive
+                                ? 'var(--m3-on-primary-container)'
+                                : 'var(--m3-text)'
+                            }}
+                          >
+                            <span className="min-w-0 truncate font-mono text-[11px] font-medium">
+                              {m.modelId}
+                            </span>
+                            <span className="flex shrink-0 items-center gap-1.5 text-[10px]">
+                              <span className="max-w-[84px] truncate opacity-75">
+                                {m.providerName}
+                              </span>
+                              {m.supportsVision ? (
+                                <span
+                                  title="支持图片读取"
+                                  className="inline-flex items-center"
+                                  style={{ color: 'var(--m3-primary)' }}
+                                >
+                                  <ImageIcon size={12} />
+                                </span>
+                              ) : (
+                                <span
+                                  className="rounded px-1 py-0.5 text-[9.5px]"
+                                  style={{
+                                    backgroundColor: 'var(--m3-surface-high)',
+                                    color: 'var(--m3-text-3)'
+                                  }}
+                                >
+                                  仅文本
+                                </span>
+                              )}
+                              {isActive ? <Check size={11} /> : null}
+                            </span>
+                          </button>
+                        );
+                      })
+                    ) : (
+                      <div className="px-2 py-2 text-center text-[11px] text-[var(--m3-text-3)]">
+                        {modelOptions.length === 0
+                          ? '暂无已启用模型，请在配置中心开启服务商'
+                          : '未找到匹配的已启用模型'}
+                      </div>
+                    )}
+                  </div>
 
+                  {/* 底部紧凑场景方案单行胶囊切换 */}
                   <div
-                    className="mt-1.5 px-2 pb-1 pt-2 text-[10px] font-semibold text-[var(--m3-text-3)]"
+                    className="mt-1.5 shrink-0 pt-2"
                     style={{ borderTop: '1px solid var(--m3-outline)' }}
                   >
-                    已启用模型直选 (Navigator)
-                  </div>
-
-                  {modelOptions.length > 0 ? (
-                    modelOptions.map((m) => {
-                      const isActive = m.key === currentNavigatorKey;
-                      return (
-                        <button
-                          key={m.key}
-                          type="button"
-                          onClick={() => {
-                            updateActiveProfileRole(
-                              'navigator',
-                              keyToModelRef(m.key)
-                            );
-                            setProfileOpen(false);
-                            showToast(`已切换主模型：${m.label}`);
-                          }}
-                          className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-[9px] border-0 px-2 py-1.5 text-left text-[11.5px] hover:bg-[var(--m3-surface)]"
-                          style={{
-                            backgroundColor: isActive
-                              ? 'var(--m3-primary-container)'
-                              : 'transparent',
-                            color: isActive
-                              ? 'var(--m3-on-primary-container)'
-                              : 'var(--m3-text)'
-                          }}
-                        >
-                          <span className="truncate">{m.modelId}</span>
-                          <span className="flex shrink-0 items-center gap-1 text-[10px] opacity-75">
-                            <span>{m.providerName}</span>
-                            {isActive ? <Check size={11} /> : null}
-                          </span>
-                        </button>
-                      );
-                    })
-                  ) : (
-                    <div className="px-2 py-1.5 text-[11px] text-[var(--m3-text-3)]">
-                      暂无已启用模型，请在配置中心开启服务商
+                    <div className="mb-1 flex items-center justify-between px-1">
+                      <span className="text-[10px] font-semibold text-[var(--m3-text-3)]">
+                        场景方案
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          createProfile();
+                          setModelPopoverOpen(false);
+                          showToast('已创建并切换至新方案');
+                        }}
+                        className="cursor-pointer border-0 bg-transparent p-0 text-[10px] font-semibold text-[var(--m3-primary)]"
+                      >
+                        + 新建
+                      </button>
                     </div>
-                  )}
+                    <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
+                      {profiles.map((p) => {
+                        const isActive = p.id === activeProfile.id;
+                        return (
+                          <button
+                            key={p.id}
+                            type="button"
+                            onClick={() => {
+                              setActiveProfile(p.id);
+                              showToast(`已切换方案：${p.name}`);
+                            }}
+                            className="inline-flex h-6 shrink-0 cursor-pointer items-center rounded-full border-0 px-2.5 text-[10.5px] font-medium whitespace-nowrap"
+                            style={{
+                              backgroundColor: isActive
+                                ? 'var(--m3-primary-container)'
+                                : 'var(--m3-surface)',
+                              color: isActive
+                                ? 'var(--m3-on-primary-container)'
+                                : 'var(--m3-text-2)'
+                            }}
+                          >
+                            {p.name}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
                 </Popover.Content>
               </Popover.Portal>
             </Popover.Root>

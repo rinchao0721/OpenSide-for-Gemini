@@ -29,9 +29,11 @@ export function QuickSettingsDrawer({ open, onClose }: QuickSettingsDrawerProps)
 
   const activeProfile =
     profiles.find((p) => p.id === activeProfileId) ?? profiles[0];
+  const useSeparate = Boolean(activeProfile.roles.useSeparateRoleModels);
+
   const modelOptions = getEnabledModelOptions(providers).map((m) => ({
     value: m.key,
-    label: m.label
+    label: `${m.modelId} · ${m.providerName} · ${m.supportsVision ? '[支持读图]' : '[仅文本]'}`
   }));
 
   return (
@@ -61,7 +63,7 @@ export function QuickSettingsDrawer({ open, onClose }: QuickSettingsDrawerProps)
           style={{ borderBottom: '1px solid var(--m3-outline)' }}
         >
           <span className="text-[12.5px] font-semibold text-[var(--m3-text)]">
-            Profile 快捷配置
+            快捷设置
           </span>
           <button
             type="button"
@@ -80,13 +82,13 @@ export function QuickSettingsDrawer({ open, onClose }: QuickSettingsDrawerProps)
           >
             <div className="flex items-center justify-between">
               <span className="text-[10.5px] font-semibold text-[var(--m3-text-2)]">
-                当前场景 Profile
+                当前方案
               </span>
               <button
                 type="button"
                 onClick={() => {
                   cloneActiveProfile();
-                  showToast('已复制当前 Profile 并切换');
+                  showToast('已复制当前方案并切换');
                 }}
                 className="cursor-pointer border-0 bg-transparent p-0 text-[10.5px] font-semibold text-[var(--m3-primary)]"
               >
@@ -94,12 +96,12 @@ export function QuickSettingsDrawer({ open, onClose }: QuickSettingsDrawerProps)
               </button>
             </div>
             <M3Select
-              ariaLabel="选择场景 Profile"
+              ariaLabel="选择当前方案"
               value={activeProfile.id}
               onValueChange={(id) => {
                 setActiveProfile(id);
                 const next = profiles.find((p) => p.id === id);
-                if (next) showToast(`已切换 Profile：${next.name}`);
+                if (next) showToast(`已切换方案：${next.name}`);
               }}
               options={profiles.map((p) => ({ value: p.id, label: p.name }))}
             />
@@ -110,10 +112,10 @@ export function QuickSettingsDrawer({ open, onClose }: QuickSettingsDrawerProps)
             style={{ backgroundColor: 'var(--m3-surface)' }}
           >
             <span className="text-[10.5px] font-semibold text-[var(--m3-text-2)]">
-              主对话与执行模型（Navigator）
+              当前模型
             </span>
             <M3Select
-              ariaLabel="选择主执行模型"
+              ariaLabel="选择当前模型"
               value={modelRefToKey(activeProfile.roles.navigator)}
               onValueChange={(val) =>
                 updateActiveProfileRole('navigator', keyToModelRef(val))
@@ -122,18 +124,22 @@ export function QuickSettingsDrawer({ open, onClose }: QuickSettingsDrawerProps)
               placeholder="请先在设置中启用模型"
             />
 
-            <span className="mt-1 text-[10.5px] font-semibold text-[var(--m3-text-2)]">
-              快速元素定位（small_fast / find）
-            </span>
-            <M3Select
-              ariaLabel="选择快速元素定位模型"
-              value={modelRefToKey(activeProfile.roles.smallFast)}
-              onValueChange={(val) =>
-                updateActiveProfileRole('smallFast', keyToModelRef(val))
-              }
-              options={modelOptions}
-              placeholder="请先在设置中启用模型"
-            />
+            {useSeparate ? (
+              <>
+                <span className="mt-1 text-[10.5px] font-semibold text-[var(--m3-text-2)]">
+                  快速定位模型
+                </span>
+                <M3Select
+                  ariaLabel="选择快速定位模型"
+                  value={modelRefToKey(activeProfile.roles.smallFast)}
+                  onValueChange={(val) =>
+                    updateActiveProfileRole('smallFast', keyToModelRef(val))
+                  }
+                  options={modelOptions}
+                  placeholder="请先在设置中启用模型"
+                />
+              </>
+            ) : null}
           </div>
 
           <div
@@ -178,9 +184,9 @@ export function QuickSettingsDrawer({ open, onClose }: QuickSettingsDrawerProps)
             </div>
 
             <div className="flex items-center justify-between text-[11px] text-[var(--m3-text)]">
-              <span>允许执行 JS</span>
+              <span>允许执行脚本</span>
               <M3Switch
-                ariaLabel="允许执行 JS"
+                ariaLabel="允许执行脚本"
                 checked={activeProfile.autoApprove.executeJs}
                 onCheckedChange={(v) =>
                   updateActiveProfileAutoApprove('executeJs', v)

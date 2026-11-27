@@ -12,7 +12,7 @@ type OptionTabId = 'models' | 'routing' | 'mcp' | 'security';
 
 const TAB_ITEMS: Array<{ id: OptionTabId; label: string }> = [
   { id: 'models', label: '模型服务' },
-  { id: 'routing', label: 'Profile 与角色路由' },
+  { id: 'routing', label: '模型与方案' },
   { id: 'mcp', label: 'MCP 桥接' },
   { id: 'security', label: '安全与快捷指令' }
 ];
