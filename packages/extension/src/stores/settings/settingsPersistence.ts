@@ -10,6 +10,7 @@ import {
   type BridgeRuntimeState,
   type McpBridgeStatus,
   type ModelRef,
+  type PermissionMode,
   type ProviderConfig,
   type ScheduledTaskItem,
   type ScheduleType,
@@ -231,6 +232,9 @@ export function sanitizeSnapshot(
     return {
       ...prof,
       name: migratedName,
+      permissionMode: (prof.permissionMode === 'auto' || prof.permissionMode === 'full'
+        ? prof.permissionMode
+        : 'ask') as PermissionMode,
       roles: {
         ...rawRoles,
         useSeparateRoleModels: rawRoles.useSeparateRoleModels ?? false,

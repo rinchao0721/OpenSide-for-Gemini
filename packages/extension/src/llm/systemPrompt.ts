@@ -59,9 +59,11 @@ export function buildBrowserAgentSystemPrompt(
 
   if (ctx.profile) {
     const modeLabel =
-      ctx.profile.permissionMode === 'auto'
-        ? '自动托管（auto，高危操作仍受策略与黑名单约束）'
-        : '交互确认（ask，敏感/写操作将请求用户授权）';
+      ctx.profile.permissionMode === 'full'
+        ? '完全访问（full，脚本执行与表单提交等操作无需确认，黑名单与受限页面仍被拦截）'
+        : ctx.profile.permissionMode === 'auto'
+          ? '自动托管（auto，高危操作仍受策略与黑名单约束）'
+          : '交互确认（ask，敏感/写操作将请求用户授权）';
     lines.push(
       '',
       '## 四、当前运行 Profile 与权限策略',

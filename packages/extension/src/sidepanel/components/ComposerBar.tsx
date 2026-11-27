@@ -19,6 +19,7 @@ import {
   useRef,
   useState
 } from 'react';
+import { M3Dialog } from '../../components/M3Dialog';
 import { M3Tooltip } from '../../components/M3Tooltip';
 import { getT, useT } from '../../i18n';
 import { openExtensionOptionsPage } from '../../lib/chrome';
@@ -51,6 +52,7 @@ export const ComposerBar = forwardRef<ComposerHandle>(function ComposerBar(
   const [slashOpen, setSlashOpen] = useState(false);
   const [slashQuery, setSlashQuery] = useState('');
   const [modelPopoverOpen, setModelPopoverOpen] = useState(false);
+  const [fullAccessConfirmOpen, setFullAccessConfirmOpen] = useState(false);
   const [modelSearch, setModelSearch] = useState('');
 
   const dictationRef = useRef<SpeechDictationController | null>(null);
@@ -578,35 +580,43 @@ export const ComposerBar = forwardRef<ComposerHandle>(function ComposerBar(
                   </Popover.Portal>
                 </Popover.Root>
 
-                {/* 权限模式快切胶囊 */}
+                {/* 权限模式三档循环：询问 → 自动 → 完全访问 */}
                 <button
                   type="button"
                   onClick={() => {
-                    const next =
-                      activeProfile.permissionMode === 'ask' ? 'auto' : 'ask';
-                    setActiveProfilePermissionMode(next);
-                    showToast(
-                      next === 'auto'
-                        ? t('sidepanel.composer.toastPermissionAuto')
-                        : t('sidepanel.composer.toastPermissionAsk')
-                    );
+                    const mode = activeProfile.permissionMode;
+                    if (mode === 'ask') {
+                      void setActiveProfilePermissionMode('auto');
+                      showToast(t('sidepanel.composer.toastPermissionAuto'));
+                    } else if (mode === 'auto') {
+                      setFullAccessConfirmOpen(true);
+                    } else {
+                      void setActiveProfilePermissionMode('ask');
+                      showToast(t('sidepanel.composer.toastPermissionAsk'));
+                    }
                   }}
                   className="inline-flex h-8 shrink-0 cursor-pointer items-center rounded-full border-0 px-2.5 text-[11.5px] font-medium whitespace-nowrap transition-colors"
                   style={{
                     backgroundColor:
-                      activeProfile.permissionMode === 'auto'
-                        ? 'var(--m3-ok-bg)'
-                        : 'var(--m3-bg)',
+                      activeProfile.permissionMode === 'full'
+                        ? 'var(--m3-warn-bg)'
+                        : activeProfile.permissionMode === 'auto'
+                          ? 'var(--m3-ok-bg)'
+                          : 'var(--m3-bg)',
                     color:
-                      activeProfile.permissionMode === 'auto'
-                        ? 'var(--m3-ok)'
-                        : 'var(--m3-text-2)'
+                      activeProfile.permissionMode === 'full'
+                        ? 'var(--m3-warn)'
+                        : activeProfile.permissionMode === 'auto'
+                          ? 'var(--m3-ok)'
+                          : 'var(--m3-text-2)'
                   }}
                   title={t('sidepanel.composer.permissionTitle')}
                 >
-                  {activeProfile.permissionMode === 'auto'
-                    ? t('sidepanel.composer.permissionAuto')
-                    : t('sidepanel.composer.permissionAsk')}
+                  {activeProfile.permissionMode === 'full'
+                    ? t('sidepanel.composer.permissionFull')
+                    : activeProfile.permissionMode === 'auto'
+                      ? t('sidepanel.composer.permissionAuto')
+                      : t('sidepanel.composer.permissionAsk')}
                 </button>
               </div>
 
@@ -836,6 +846,36 @@ export const ComposerBar = forwardRef<ComposerHandle>(function ComposerBar(
           </Popover.Content>
         </Popover.Portal>
       </Popover.Root>
+
+      <M3Dialog
+        open={fullAccessConfirmOpen}
+        onOpenChange={setFullAccessConfirmOpen}
+        title={t('sidepanel.composer.fullConfirmTitle')}
+        description={t('sidepanel.composer.fullConfirmBody')}
+      >
+        <div className="mt-1 flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={() => setFullAccessConfirmOpen(false)}
+            className="h-9 cursor-pointer rounded-full border-0 px-4 text-[12.5px] font-medium"
+            style={{ backgroundColor: 'var(--m3-surface-high)', color: 'var(--m3-text)' }}
+          >
+            {t('common.action.cancel')}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setFullAccessConfirmOpen(false);
+              void setActiveProfilePermissionMode('full');
+              showToast(t('sidepanel.composer.toastPermissionFull'));
+            }}
+            className="h-9 cursor-pointer rounded-full border-0 px-5 text-[12.5px] font-medium"
+            style={{ backgroundColor: 'var(--m3-primary)', color: 'var(--m3-on-primary)' }}
+          >
+            {t('sidepanel.composer.fullConfirmOk')}
+          </button>
+        </div>
+      </M3Dialog>
     </div>
   );
 });

@@ -380,6 +380,7 @@ export function evaluateToolPermission(
     if (
       whitelisted ||
       profile.permissionMode === 'auto' ||
+      profile.permissionMode === 'full' ||
       profile.autoApprove.clickAndInput
     ) {
       return { decision: 'allow' };
@@ -490,7 +491,8 @@ export function evaluateToolPermission(
   }
 
   const whitelisted = isDomainWhitelisted(trimmedDomain, security);
-  const isAuto = profile.permissionMode === 'auto';
+  const isFull = profile.permissionMode === 'full';
+  const isAuto = profile.permissionMode === 'auto' || isFull;
 
   // 只读与标签管理工具
   if (READ_AND_META_TOOLS.has(toolName)) {
@@ -505,7 +507,7 @@ export function evaluateToolPermission(
 
   // JS 注入工具独立受 autoApprove.executeJs 控制
   if (toolName === 'javascript_tool') {
-    if (profile.autoApprove.executeJs) {
+    if (isFull || profile.autoApprove.executeJs) {
       return { decision: 'allow' };
     }
     return {
@@ -530,7 +532,7 @@ export function evaluateToolPermission(
 
   // 表单显式提交受 autoApprove.formSubmit 控制
   if (toolName === 'form_input' && input.submit === true) {
-    if (whitelisted || profile.autoApprove.formSubmit) {
+    if (isFull || whitelisted || profile.autoApprove.formSubmit) {
       return { decision: 'allow' };
     }
     return {
@@ -541,7 +543,7 @@ export function evaluateToolPermission(
 
   // 文件上传风险等级更高，仍可由白名单或自动模式+点击放行
   if (toolName === 'file_upload' || toolName === 'upload_image') {
-    if (whitelisted || (isAuto && profile.autoApprove.clickAndInput)) {
+    if (isFull || whitelisted || (isAuto && profile.autoApprove.clickAndInput)) {
       return { decision: 'allow' };
     }
     return {

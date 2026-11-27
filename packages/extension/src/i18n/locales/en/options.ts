@@ -185,6 +185,7 @@ export const options: WidenDict<typeof zhOptions> = {
       sectionTitle: 'Auto-Approval & Execution',
       modeAsk: 'Ask before acting',
       modeAuto: 'Auto-run',
+      modeFull: 'Full access',
       readPage: 'Read page structure',
       readPageAria: 'Auto-approve reading page structure',
       clickAndInput: 'Click & type',

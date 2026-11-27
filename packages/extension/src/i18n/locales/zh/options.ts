@@ -180,6 +180,7 @@ export const options = {
       sectionTitle: '自动化审批与执行参数',
       modeAsk: '执行前询问',
       modeAuto: '自动托管',
+      modeFull: '完全访问',
       readPage: '读取页面结构',
       readPageAria: '读取页面结构自动放行',
       clickAndInput: '点击与输入',

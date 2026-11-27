@@ -458,7 +458,7 @@ async function handleSingleToolCall(
   // 计划更新工具：非自动模式下支持挂起等待用户审批或收集拒绝修改意见
   if (call.name === 'update_plan' && result.ok) {
     const steps = parsePlanSteps(call.args);
-    if (profile.permissionMode !== 'auto' && callbacks?.onPlanApproval) {
+    if (profile.permissionMode === 'ask' && callbacks?.onPlanApproval) {
       callbacks.onPlanUpdate?.(steps, 'pending');
       const approval = await callbacks.onPlanApproval(steps);
       if (approval.decision === 'approved') {
