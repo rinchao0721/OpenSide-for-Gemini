@@ -1,5 +1,5 @@
 import type { NotificationTone } from '@gemini-chrome/shared';
-import { getT } from '../i18n';
+import { getT } from '../i18n/runtimeLocale';
 
 interface ToneStep {
   freq: number;

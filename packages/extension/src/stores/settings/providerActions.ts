@@ -8,7 +8,7 @@ import {
   fetchProviderModels as fetchProviderModelsRemote,
   pingProvider as pingProviderRemote
 } from '../../llm';
-import { getT } from '../../i18n';
+import { getT } from '../../i18n/runtimeLocale';
 import { inferModelCapabilities } from '../../llm/providers/shared';
 import {
   buildInitialModelsForCustom,

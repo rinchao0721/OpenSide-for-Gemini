@@ -12,7 +12,7 @@ import {
   revokeBridgeClient as revokeBridgeClientRuntime,
   updateBridgeConfig
 } from '../../lib/chrome';
-import { getT } from '../../i18n';
+import { getT } from '../../i18n/runtimeLocale';
 import { buildBridgeStatePatch } from './settingsPersistence';
 import type {
   SettingsCommitFn,

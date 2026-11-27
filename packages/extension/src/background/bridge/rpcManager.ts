@@ -2,7 +2,7 @@ import type {
   BridgeToHostMessage,
   HostToBridgeMessage
 } from '@gemini-chrome/shared';
-import { getT } from '../../i18n';
+import { getT } from '../../i18n/runtimeLocale';
 import type { PendingRpcEntry } from './bridgeDefaults';
 
 /**

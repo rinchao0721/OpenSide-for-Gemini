@@ -15,7 +15,7 @@ import {
   type ScheduleType,
   type ShortcutItem
 } from '@gemini-chrome/shared';
-import { getT } from '../../i18n';
+import { getT } from '../../i18n/runtimeLocale';
 import { hasChromeStorage } from '../../lib/chrome';
 import {
   formatScheduledTaskCronLabel,

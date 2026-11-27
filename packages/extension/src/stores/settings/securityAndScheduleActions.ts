@@ -1,5 +1,5 @@
 import type { ScheduledTaskItem } from '@gemini-chrome/shared';
-import { getT } from '../../i18n';
+import { getT } from '../../i18n/runtimeLocale';
 import { syncScheduledTasks } from '../../lib/chrome';
 import {
   formatScheduledTaskCronLabel,

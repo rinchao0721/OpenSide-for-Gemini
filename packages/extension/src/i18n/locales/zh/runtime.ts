@@ -1,3 +1,5 @@
+import { contentIndicator } from './contentIndicator';
+
 export const runtime = {
   background: {
     invalidSender: '非法消息来源',
@@ -60,11 +62,7 @@ export const runtime = {
     mcpPermissionReject: '拒绝'
   },
   content: {
-    indicator: {
-      operating: 'Gemini 正在操作此页面',
-      stop: '停止',
-      recording: '正在录制工作流步骤...'
-    }
+    indicator: contentIndicator
   },
   offscreen: {
     noFrames: '没有可编码的截图帧',

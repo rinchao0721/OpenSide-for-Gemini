@@ -8,7 +8,7 @@ import {
   isRestrictedBrowserUrl,
   loadSecurityAndProfile
 } from '../engine/securityGuard';
-import { getT } from '../i18n';
+import { getT } from '../i18n/runtimeLocale';
 
 const MAX_RECORDED_STEPS = 200;
 

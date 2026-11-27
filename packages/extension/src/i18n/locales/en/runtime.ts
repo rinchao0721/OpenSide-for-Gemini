@@ -1,5 +1,6 @@
 import type { WidenDict } from '../../types';
 import type { runtime as zhRuntime } from '../zh/runtime';
+import { contentIndicator } from './contentIndicator';
 
 export const runtime: WidenDict<typeof zhRuntime> = {
   background: {
@@ -63,11 +64,7 @@ export const runtime: WidenDict<typeof zhRuntime> = {
     mcpPermissionReject: 'Reject'
   },
   content: {
-    indicator: {
-      operating: 'Gemini is operating this page',
-      stop: 'Stop',
-      recording: 'Recording workflow steps...'
-    }
+    indicator: contentIndicator
   },
   offscreen: {
     noFrames: 'No screenshot frames available to encode',

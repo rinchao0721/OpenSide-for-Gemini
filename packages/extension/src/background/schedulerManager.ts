@@ -20,7 +20,7 @@ import {
   checkProviderCredentials,
   resolveProviderAndModel
 } from '../llm/providerHub';
-import { getT, initBackgroundLocale } from '../i18n';
+import { getT, initBackgroundLocale } from '../i18n/runtimeLocale';
 
 export const SCHEDULED_ALARM_PREFIX = 'gemini_task::';
 export const TASK_NOTIFICATION_PREFIX = 'gemini_task_notif::';

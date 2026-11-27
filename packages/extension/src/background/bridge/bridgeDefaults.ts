@@ -10,7 +10,7 @@ import {
   type ToolExecutionResult
 } from '@gemini-chrome/shared';
 import { SETTINGS_STORAGE_KEY } from '../../engine/securityGuard';
-import { getT } from '../../i18n';
+import { getT } from '../../i18n/runtimeLocale';
 
 export const DEFAULT_RPC_TIMEOUT_MS = 15_000;
 export const EXTERNAL_TOOL_CALL_TIMEOUT_MS = 75_000;

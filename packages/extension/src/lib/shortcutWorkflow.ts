@@ -3,7 +3,7 @@ import type {
   ScheduledTaskItem,
   ShortcutItem
 } from '@gemini-chrome/shared';
-import { getT } from '../i18n';
+import { getT } from '../i18n/runtimeLocale';
 
 const WEEKDAY_KEYS = [
   'runtime.shortcut.weekdays.sun',

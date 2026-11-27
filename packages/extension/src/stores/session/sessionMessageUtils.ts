@@ -6,7 +6,7 @@ import type {
   LlmMessage
 } from '@gemini-chrome/shared';
 import { formatTabGroupTitle } from '../../engine/tabGroupManager';
-import { getT } from '../../i18n';
+import { getT } from '../../i18n/runtimeLocale';
 import { useSettingsStore } from '../settingsStore';
 
 export function createInitialSessions(): ChatSession[] {

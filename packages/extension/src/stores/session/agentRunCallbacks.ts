@@ -5,7 +5,7 @@ import type {
   PlanStep,
   ToolCallRecord
 } from '@gemini-chrome/shared';
-import { getT } from '../../i18n';
+import { getT } from '../../i18n/runtimeLocale';
 import { sendRuntimeMessage } from '../../lib/chrome';
 import { splitThinkingSteps } from './sessionMessageUtils';
 import type { SessionSetFn } from './sessionTypes';

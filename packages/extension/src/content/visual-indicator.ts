@@ -4,12 +4,15 @@ import type {
   IndicatorPhase,
   RecordedWorkflowStep
 } from '@gemini-chrome/shared';
-import { resolveLocale, translate, type TranslationKey, type UiLanguagePref } from '../i18n/core';
+import { contentIndicator as enContentIndicator } from '../i18n/locales/en/contentIndicator';
+import { contentIndicator as zhContentIndicator } from '../i18n/locales/zh/contentIndicator';
+import { UI_LANGUAGE_STORAGE_KEY } from '../i18n/storageKeys';
 import { animateCursorBezier, type CursorMotionHandle, type Point2D } from './cursor-motion';
 import { WorkflowDomRecorder } from './workflow-recorder';
 
-const SETTINGS_STORAGE_KEY = 'gemini_chrome_settings_v1';
-let cachedUiLanguagePref: UiLanguagePref = 'system';
+// 内容脚本注入所有网页，只打包浮层用到的小字典，不引入完整 i18n
+type ContentIndicatorKey = keyof typeof zhContentIndicator;
+let cachedUiLanguagePref: 'system' | 'zh' | 'en' = 'system';
 
 function syncContentUiLanguagePref(raw: unknown): void {
   if (raw === 'system' || raw === 'zh' || raw === 'en') {
@@ -19,28 +22,36 @@ function syncContentUiLanguagePref(raw: unknown): void {
 
 if (typeof chrome !== 'undefined' && chrome.storage?.local) {
   void chrome.storage.local
-    .get(SETTINGS_STORAGE_KEY)
+    .get(UI_LANGUAGE_STORAGE_KEY)
     .then((data) => {
-      const settings = data?.[SETTINGS_STORAGE_KEY] as { uiLanguage?: unknown } | undefined;
-      if (settings && 'uiLanguage' in settings) {
-        syncContentUiLanguagePref(settings.uiLanguage);
-      }
+      syncContentUiLanguagePref(data?.[UI_LANGUAGE_STORAGE_KEY]);
     })
     .catch(() => {});
 
   if (chrome.storage.onChanged) {
     chrome.storage.onChanged.addListener((changes, areaName) => {
-      if (areaName !== 'local') return;
-      const next = changes[SETTINGS_STORAGE_KEY]?.newValue as { uiLanguage?: unknown } | undefined;
-      if (next && 'uiLanguage' in next) {
-        syncContentUiLanguagePref(next.uiLanguage);
-      }
+      if (areaName !== 'local' || !changes[UI_LANGUAGE_STORAGE_KEY]) return;
+      syncContentUiLanguagePref(changes[UI_LANGUAGE_STORAGE_KEY].newValue);
     });
   }
 }
 
-function tContent(key: TranslationKey): string {
-  return translate(resolveLocale(cachedUiLanguagePref), key);
+function resolveContentLocale(): 'zh' | 'en' {
+  if (cachedUiLanguagePref !== 'system') return cachedUiLanguagePref;
+  let lang = '';
+  try {
+    lang = chrome.i18n?.getUILanguage?.() ?? '';
+  } catch {
+    lang = '';
+  }
+  if (!lang && typeof navigator !== 'undefined') {
+    lang = navigator.language ?? '';
+  }
+  return lang.toLowerCase().startsWith('zh') ? 'zh' : 'en';
+}
+
+function tContent(key: ContentIndicatorKey): string {
+  return resolveContentLocale() === 'zh' ? zhContentIndicator[key] : enContentIndicator[key];
 }
 
 const HOST_ID = 'gemini-chrome-visual-indicator-root';
@@ -248,8 +259,8 @@ class VisualIndicatorController {
       </div>
       <div class="page-tag" role="status" aria-live="polite">
         <span class="tag-dot"></span>
-        <span class="tag-text">${tContent('runtime.content.indicator.operating')}</span>
-        <button type="button" class="stop-btn">${tContent('runtime.content.indicator.stop')}</button>
+        <span class="tag-text">${tContent('operating')}</span>
+        <button type="button" class="stop-btn">${tContent('stop')}</button>
       </div>
     `;
 
@@ -274,7 +285,7 @@ class VisualIndicatorController {
 
   start(statusText?: string): void {
     this.ensureMounted();
-    this.updateState('working', statusText || tContent('runtime.content.indicator.operating'));
+    this.updateState('working', statusText || tContent('operating'));
     requestAnimationFrame(() => {
       this.overlayRoot?.classList.add('active');
     });
@@ -453,7 +464,7 @@ if (!globalFlags.__GEMINI_CHROME_VISUAL_INDICATOR_READY__) {
         break;
       case 'WORKFLOW_RECORD_START':
         workflowRecorder.start();
-        controller.start(tContent('runtime.content.indicator.recording'));
+        controller.start(tContent('recording'));
         break;
       case 'WORKFLOW_RECORD_STOP':
         workflowRecorder.stop();

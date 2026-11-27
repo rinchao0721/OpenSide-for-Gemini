@@ -19,7 +19,7 @@ import type { SecurityConfig } from '@gemini-chrome/shared';
 import { formatTabGroupTitle, tabGroupManager } from '../engine/tabGroupManager';
 import { toolRegistry } from '../engine/toolRegistry';
 import { registerLocalCliBridgeAdapter } from '../llm/providers/geminiCliProvider';
-import { getT, initBackgroundLocale } from '../i18n';
+import { getT, initBackgroundLocale } from '../i18n/runtimeLocale';
 import { authorizeRuntimeMessage } from './messageSecurity';
 import {
   MCP_PERMISSION_NOTIFICATION_PREFIX,
@@ -126,7 +126,7 @@ function initBackgroundEngine(): void {
 }
 
 // 注册 Service Worker 本地 CLI 直连适配器，支持定时任务后台免 Port 运行 local-gemini-cli
-void initBackgroundLocale();
+void initBackgroundLocale({ mirror: true });
 registerLocalCliBridgeAdapter({
   startCliRun: (req, onEvent) => {
     ensureBridgeConnectOnce();

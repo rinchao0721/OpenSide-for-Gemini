@@ -1,4 +1,4 @@
-import { getT } from '../i18n';
+import { getT } from '../i18n/runtimeLocale';
 
 export interface GifFrameInput {
   rgba: Uint8ClampedArray | Uint8Array;

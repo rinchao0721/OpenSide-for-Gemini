@@ -3,7 +3,7 @@ import type {
   BridgeToHostMessage,
   CliStreamChunkEvent
 } from '@gemini-chrome/shared';
-import { getT } from '../../i18n';
+import { getT } from '../../i18n/runtimeLocale';
 import { getNativePermissionRequiredError } from './bridgeDefaults';
 
 export interface CliRunStartRequest {

@@ -22,7 +22,7 @@ import {
   resolveProviderAndModel,
   runAgentLoop
 } from '../../llm';
-import { getT } from '../../i18n';
+import { getT } from '../../i18n/runtimeLocale';
 import { useSettingsStore } from '../settingsStore';
 import { buildAgentRunCallbacks } from './agentRunCallbacks';
 import { convertChatMessagesToLlmMessages } from './sessionMessageUtils';

@@ -4,7 +4,7 @@ import type {
   NotificationTone,
   OffscreenGifFrameInput
 } from '@gemini-chrome/shared';
-import { getT, initBackgroundLocale } from '../i18n';
+import { getT, initBackgroundLocale } from '../i18n/runtimeLocale';
 import { encodeGif89a, type GifFrameInput } from './gifEncoder';
 import { playToneInOffscreen } from './soundPlayer';
 

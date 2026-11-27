@@ -1,64 +1,27 @@
 import { useCallback, useEffect, useMemo } from 'react';
-import { STORAGE_KEY, type UiLanguagePreference } from '../stores/settings/settingsTypes';
 import { useSettingsStore } from '../stores/settingsStore';
 import { resolveLocale, translate, type TranslationKey } from './core';
-import type { Locale, TranslateParams } from './types';
+import { setRuntimeLanguagePref, type TFunction } from './runtimeLocale';
+import type { Locale } from './types';
 
 export { detectUiLanguage, interpolate, resolveLocale, translate } from './core';
 export type { TranslationKey, UiLanguagePref } from './core';
 export type { Locale, TranslateParams } from './types';
+export { getT, type TFunction } from './runtimeLocale';
 
-export type TFunction = (key: TranslationKey, params?: TranslateParams) => string;
-
-let bgInitPromise: Promise<void> | null = null;
-let bgStorageListenerRegistered = false;
-
-function applyUiLanguagePref(pref: unknown): void {
-  if (pref === 'system' || pref === 'zh' || pref === 'en') {
-    useSettingsStore.setState({ uiLanguage: pref as UiLanguagePreference });
+// 界面页面把设置状态里的语言同步给非 React 模块共用的运行时语言
+setRuntimeLanguagePref(useSettingsStore.getState().uiLanguage);
+useSettingsStore.subscribe((state, prev) => {
+  if (state.uiLanguage !== prev.uiLanguage) {
+    setRuntimeLanguagePref(state.uiLanguage);
   }
-}
-
-// Service Worker 等无 window 环境下同步用户界面语言偏好并监听变更
-export function initBackgroundLocale(): Promise<void> {
-  if (typeof chrome === 'undefined' || !chrome.storage?.local) {
-    return Promise.resolve();
-  }
-  if (!bgStorageListenerRegistered && chrome.storage.onChanged) {
-    bgStorageListenerRegistered = true;
-    chrome.storage.onChanged.addListener((changes, areaName) => {
-      if (areaName !== 'local') return;
-      const next = changes[STORAGE_KEY]?.newValue as { uiLanguage?: unknown } | undefined;
-      if (next && 'uiLanguage' in next) {
-        applyUiLanguagePref(next.uiLanguage);
-      }
-    });
-  }
-  if (!bgInitPromise) {
-    bgInitPromise = chrome.storage.local
-      .get(STORAGE_KEY)
-      .then((data) => {
-        const raw = data?.[STORAGE_KEY] as { uiLanguage?: unknown } | undefined;
-        if (raw && 'uiLanguage' in raw) {
-          applyUiLanguagePref(raw.uiLanguage);
-        }
-      })
-      .catch(() => {});
-  }
-  return bgInitPromise;
-}
+});
 
 export function useT(): { t: TFunction; locale: Locale } {
   const pref = useSettingsStore((s) => s.uiLanguage);
   const locale = useMemo(() => resolveLocale(pref), [pref]);
   const t = useCallback<TFunction>((key, params) => translate(locale, key, params), [locale]);
   return { t, locale };
-}
-
-// 供 React 之外的回调读取当前语言
-export function getT(): TFunction {
-  const locale = resolveLocale(useSettingsStore.getState().uiLanguage);
-  return (key, params) => translate(locale, key, params);
 }
 
 export function useDocumentLocale(titleKey?: TranslationKey): void {

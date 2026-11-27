@@ -1,5 +1,5 @@
 import type { McpServerEntry, McpServersJson, McpTransport } from '@gemini-chrome/shared';
-import { getT } from '../i18n';
+import { getT } from '../i18n/runtimeLocale';
 
 export function formatMcpServersToJson(servers: McpServerEntry[]): string {
   const mcpServers: McpServersJson['mcpServers'] = {};

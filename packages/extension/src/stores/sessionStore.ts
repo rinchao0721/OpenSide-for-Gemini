@@ -5,7 +5,7 @@ import type {
   ChatSession,
   SidepanelLifecyclePortMessage
 } from '@gemini-chrome/shared';
-import { getT } from '../i18n';
+import { getT } from '../i18n/runtimeLocale';
 import { getActiveTabInfo } from '../lib/chrome';
 import { createAgentExecutionActions } from './session/agentExecutionActions';
 import {

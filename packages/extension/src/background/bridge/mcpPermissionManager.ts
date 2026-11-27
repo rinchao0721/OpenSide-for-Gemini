@@ -5,7 +5,7 @@ import type {
   PermissionRequest
 } from '@gemini-chrome/shared';
 import { SETTINGS_STORAGE_KEY } from '../../engine/securityGuard';
-import { getT, initBackgroundLocale } from '../../i18n';
+import { getT, initBackgroundLocale } from '../../i18n/runtimeLocale';
 import {
   MCP_PERMISSION_NOTIFICATION_PREFIX,
   MCP_PERMISSION_WAIT_TIMEOUT_MS

@@ -18,7 +18,7 @@ import {
   type ToolExecutionResult,
   type WorkflowRecordingState
 } from '@gemini-chrome/shared';
-import { getT } from '../i18n';
+import { getT } from '../i18n/runtimeLocale';
 
 const RESTRICTED_PREFIXES = [
   'chrome://',

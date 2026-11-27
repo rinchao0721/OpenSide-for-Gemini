@@ -38,7 +38,7 @@ interface BrowserSpeechRecognition {
 
 type SpeechRecognitionConstructor = new () => BrowserSpeechRecognition;
 
-import { getT } from '../i18n';
+import { getT } from '../i18n/runtimeLocale';
 
 export interface SpeechDictationCallbacks {
   onTranscript?: (text: string, isFinal: boolean) => void;
