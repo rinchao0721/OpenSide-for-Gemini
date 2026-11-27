@@ -67,7 +67,9 @@ export const options = {
       statusPending: '待检测',
       cliReadyWithMs: '已就绪 · {ms} ms',
       cliReady: '已就绪',
-      cliDisconnected: '未连接本地宿主'
+      cliDisconnected: '未连接本地宿主',
+      keyAndFetchHint: '先填写密钥并拉取模型',
+      cliHostAndFetchHint: '先连接本地宿主并拉取模型'
     },
     auth: {
       sectionTitle: '连接鉴权与接口地址',
@@ -144,6 +146,7 @@ export const options = {
       pingOk: '连通性检测通过：{ms} ms',
       pingFailed: '连通性检测失败，请检查密钥与网络配置',
       fetchedAdded: '已拉取远端完整列表，新增 {added} 个默认未启用模型（共 {total} 个）',
+      fetchedAutoEnabled: '已拉取 {total} 个模型，并自动启用服务商与默认模型',
       fetchedSynced: '远端列表已同步，共 {total} 个模型',
       fetchFailed: '拉取模型列表失败',
       addedModel: '已添加模型：{id}',

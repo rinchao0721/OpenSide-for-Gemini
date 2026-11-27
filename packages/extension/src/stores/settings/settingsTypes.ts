@@ -93,6 +93,7 @@ export interface SettingsStoreState extends PersistedSettings {
     ok: boolean;
     added: number;
     total: number;
+    autoEnabled?: boolean;
     error?: string;
   }>;
   pingProvider: (providerId: string) => Promise<{
@@ -196,11 +197,12 @@ export function keyToModelRef(key: string): ModelRef {
 }
 
 export function getEnabledModelOptions(providers: ProviderConfig[]): EnabledModelOption[] {
+  if (!Array.isArray(providers)) return [];
   const list: EnabledModelOption[] = [];
   for (const prov of providers) {
-    if (!prov.enabled) continue;
+    if (!prov?.enabled || !Array.isArray(prov.models)) continue;
     for (const model of prov.models) {
-      if (!model.enabled) continue;
+      if (!model?.enabled || !model.id?.trim()) continue;
       const capabilities = Array.isArray(model.capabilities)
         ? model.capabilities
         : [];

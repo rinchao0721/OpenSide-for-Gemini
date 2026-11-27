@@ -199,16 +199,35 @@ describe('schedulerManager', () => {
   });
 
   function setupSilentRunChromeMock(tasks: ScheduledTaskItem[]) {
+    const testProfile = {
+      ...DEFAULT_PROFILES[0],
+      roles: {
+        ...DEFAULT_PROFILES[0].roles,
+        navigator: { providerId: 'google-ai-studio', modelId: 'gemini-3.5-flash' }
+      }
+    };
     const providers = DEFAULT_PROVIDERS.map((p) =>
-      p.id === DEFAULT_PROFILES[0].roles.navigator.providerId
-        ? { ...p, apiKey: 'test-key', enabled: true }
+      p.id === 'google-ai-studio'
+        ? {
+            ...p,
+            apiKey: 'test-key',
+            enabled: true,
+            models: [
+              {
+                id: 'gemini-3.5-flash',
+                label: 'gemini-3.5-flash',
+                enabled: true,
+                capabilities: ['vision', 'thinking', 'tools']
+              }
+            ]
+          }
         : p
     );
     const storageState: Record<string, unknown> = {
       [SETTINGS_STORAGE_KEY]: {
         providers,
-        profiles: DEFAULT_PROFILES,
-        activeProfileId: DEFAULT_PROFILES[0].id,
+        profiles: [testProfile],
+        activeProfileId: testProfile.id,
         scheduledTasks: tasks
       }
     };

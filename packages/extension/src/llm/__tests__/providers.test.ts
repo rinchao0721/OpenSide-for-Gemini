@@ -447,14 +447,22 @@ describe('providers & providerHub', () => {
       }
     ]);
 
+    const testProfile = {
+      ...DEFAULT_PROFILES[0],
+      roles: {
+        ...DEFAULT_PROFILES[0].roles,
+        navigator: { providerId: 'google-ai-studio', modelId: 'gemini-3.5-flash' }
+      }
+    };
+
     vi.stubGlobal('chrome', {
       storage: {
         local: {
           get: vi.fn(async () => ({
             [SETTINGS_STORAGE_KEY]: {
               security: DEFAULT_SECURITY_CONFIG,
-              profiles: DEFAULT_PROFILES,
-              activeProfileId: DEFAULT_PROFILES[0].id,
+              profiles: [testProfile],
+              activeProfileId: testProfile.id,
               providers: [smallFastProvider]
             }
           }))

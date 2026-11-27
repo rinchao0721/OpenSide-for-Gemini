@@ -7,34 +7,12 @@ export const DEFAULT_PROVIDERS: ProviderConfig[] = [
     id: 'google-ai-studio',
     name: 'Google AI Studio',
     protocol: 'gemini-api',
-    enabled: true,
+    enabled: false,
     isBuiltin: true,
     apiKey: '',
     baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
     lastPingStatus: 'idle',
-    models: [
-      {
-        id: 'gemini-3.5-flash',
-        label: 'gemini-3.5-flash',
-        enabled: true,
-        capabilities: ['vision', 'thinking', 'tools'],
-        contextWindow: 1000000
-      },
-      {
-        id: 'gemini-3.1-pro-preview',
-        label: 'gemini-3.1-pro-preview',
-        enabled: true,
-        capabilities: ['vision', 'thinking', 'tools'],
-        contextWindow: 1000000
-      },
-      {
-        id: 'gemini-3.5-flash-lite',
-        label: 'gemini-3.5-flash-lite',
-        enabled: true,
-        capabilities: ['vision', 'tools'],
-        contextWindow: 1000000
-      }
-    ]
+    models: []
   },
   {
     id: 'google-vertex-ai',
@@ -46,70 +24,29 @@ export const DEFAULT_PROVIDERS: ProviderConfig[] = [
     gcpLocation: 'us-central1',
     vertexAuthMode: 'adc-proxy',
     lastPingStatus: 'idle',
-    models: [
-      {
-        id: 'gemini-3.5-flash',
-        label: 'gemini-3.5-flash (Vertex)',
-        enabled: true,
-        capabilities: ['vision', 'thinking', 'tools'],
-        contextWindow: 1000000
-      },
-      {
-        id: 'gemini-3.1-pro-preview',
-        label: 'gemini-3.1-pro-preview (Vertex)',
-        enabled: true,
-        capabilities: ['vision', 'thinking', 'tools'],
-        contextWindow: 1000000
-      }
-    ]
+    models: []
   },
   {
     id: 'openai-compat-relay',
     name: '自定义',
     protocol: 'openai-compat',
-    enabled: true,
+    enabled: false,
     isBuiltin: true,
     apiKey: '',
     baseUrl: 'https://api.openai.com/v1',
     lastPingStatus: 'idle',
-    models: [
-      {
-        id: 'gpt-4o',
-        label: 'gpt-4o',
-        enabled: true,
-        capabilities: ['vision', 'tools']
-      },
-      {
-        id: 'gemini-3.5-flash',
-        label: 'gemini-3.5-flash',
-        enabled: true,
-        capabilities: ['vision', 'thinking', 'tools']
-      }
-    ]
+    models: []
   },
   {
     id: 'local-gemini-cli',
     name: '本地 Gemini CLI',
     protocol: 'gemini-cli',
-    enabled: true,
+    enabled: false,
     isBuiltin: true,
     cliHostReady: false,
     cliAccountHint: '通过 Native Messaging 复用本机 Gemini CLI 宿主',
     lastPingStatus: 'idle',
-    models: [
-      {
-        id: 'gemini-3.5-flash',
-        label: 'gemini-3.5-flash',
-        enabled: true,
-        capabilities: ['vision', 'thinking', 'tools']
-      },
-      {
-        id: 'gemini-3.1-pro-preview',
-        label: 'gemini-3.1-pro-preview',
-        enabled: true,
-        capabilities: ['vision', 'thinking', 'tools']
-      }
-    ]
+    models: []
   },
   {
     id: 'gemini-web-bridge',
@@ -118,14 +55,7 @@ export const DEFAULT_PROVIDERS: ProviderConfig[] = [
     enabled: false,
     isBuiltin: true,
     lastPingStatus: 'idle',
-    models: [
-      {
-        id: 'gemini-web-session',
-        label: '官方网页版会话（实验）',
-        enabled: true,
-        capabilities: ['vision']
-      }
-    ]
+    models: []
   }
 ];
 
@@ -137,10 +67,10 @@ export const DEFAULT_PROFILES: AgentProfile[] = [
     permissionMode: 'ask',
     roles: {
       useSeparateRoleModels: false,
-      navigator: { providerId: 'google-ai-studio', modelId: 'gemini-3.5-flash' },
-      planner: { providerId: 'google-ai-studio', modelId: 'gemini-3.1-pro-preview' },
+      navigator: { providerId: '', modelId: '' },
+      planner: { providerId: '', modelId: '' },
       plannerThinking: true,
-      smallFast: { providerId: 'google-ai-studio', modelId: 'gemini-3.5-flash-lite' }
+      smallFast: { providerId: '', modelId: '' }
     },
     autoApprove: {
       readPage: true,
@@ -159,10 +89,10 @@ export const DEFAULT_PROFILES: AgentProfile[] = [
     permissionMode: 'ask',
     roles: {
       useSeparateRoleModels: false,
-      navigator: { providerId: 'local-gemini-cli', modelId: 'gemini-3.5-flash' },
-      planner: { providerId: 'local-gemini-cli', modelId: 'gemini-3.5-flash' },
+      navigator: { providerId: '', modelId: '' },
+      planner: { providerId: '', modelId: '' },
       plannerThinking: true,
-      smallFast: { providerId: 'local-gemini-cli', modelId: 'gemini-3.5-flash' }
+      smallFast: { providerId: '', modelId: '' }
     },
     autoApprove: {
       readPage: true,
@@ -181,10 +111,10 @@ export const DEFAULT_PROFILES: AgentProfile[] = [
     permissionMode: 'auto',
     roles: {
       useSeparateRoleModels: false,
-      navigator: { providerId: 'openai-compat-relay', modelId: 'gemini-3.5-flash' },
-      planner: { providerId: 'openai-compat-relay', modelId: 'gemini-3.5-flash' },
+      navigator: { providerId: '', modelId: '' },
+      planner: { providerId: '', modelId: '' },
       plannerThinking: false,
-      smallFast: { providerId: 'openai-compat-relay', modelId: 'gemini-3.5-flash' }
+      smallFast: { providerId: '', modelId: '' }
     },
     autoApprove: {
       readPage: true,
