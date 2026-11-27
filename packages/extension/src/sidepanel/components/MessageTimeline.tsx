@@ -21,6 +21,7 @@ import type {
 } from '@gemini-chrome/shared';
 import { GeminiLogo } from '../../components/GeminiLogo';
 import { useT, type TFunction } from '../../i18n';
+import { MarkdownContent } from './MarkdownContent';
 
 interface MessageTimelineProps {
   messages: ChatMessage[];
@@ -530,9 +531,7 @@ export function MessageTimeline({
           );
         }
 
-        const lines = msg.text
-          ? msg.text.split('\n').filter((line) => line.trim().length > 0)
-          : [];
+        const hasAssistantText = Boolean(msg.text && msg.text.trim().length > 0);
         const showOpenOptions = credentialGuideMessageIds.includes(msg.id);
 
         return (
@@ -629,22 +628,7 @@ export function MessageTimeline({
               />
             ) : null}
 
-            {lines.length > 0 ? (
-              <div className="flex flex-col gap-1.5 text-[12.5px] leading-relaxed text-[var(--m3-text)]">
-                {lines.map((line, idx) =>
-                  line.startsWith('- ') ? (
-                    <div key={idx} className="flex gap-1.5 pl-1">
-                      <span className="text-[var(--m3-primary)]">•</span>
-                      <span>{line.slice(2)}</span>
-                    </div>
-                  ) : (
-                    <p key={idx} className="m-0 break-words">
-                      {line}
-                    </p>
-                  )
-                )}
-              </div>
-            ) : null}
+            {hasAssistantText ? <MarkdownContent content={msg.text} /> : null}
 
             {showOpenOptions && onOpenOptions ? (
               <div>

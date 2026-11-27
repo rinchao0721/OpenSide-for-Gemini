@@ -92,7 +92,9 @@ export const sidepanel = {
     permissionDoneDomain: '已写入本站白名单并放行',
     permissionDoneDeny: '已拒绝该操作',
     externalClientActor: '外部客户端「{name}」',
-    openOptions: '打开配置中心'
+    openOptions: '打开配置中心',
+    copyCode: '复制代码',
+    copiedCode: '已复制'
   },
   composer: {
     placeholder: '问点什么，或输入 / 调出命令',
