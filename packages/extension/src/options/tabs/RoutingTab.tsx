@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ChevronDown, Copy, Plus, Trash2 } from 'lucide-react';
 import { M3Select } from '../../components/M3Select';
 import { M3Switch } from '../../components/M3Switch';
@@ -36,6 +36,10 @@ export function RoutingTab({ onNotify }: { onNotify: (msg: string) => void }) {
   const useSeparate = Boolean(activeProfile.roles.useSeparateRoleModels);
   const [advancedOpen, setAdvancedOpen] = useState(useSeparate);
 
+  useEffect(() => {
+    setAdvancedOpen(useSeparate);
+  }, [activeProfile.id, useSeparate]);
+
   const modelOptions = getEnabledModelOptions(providers).map((m) => ({
     value: m.key,
     label: `${m.modelId} · ${m.providerName} · ${m.supportsVision ? '[支持读图]' : '[仅文本]'}`
@@ -43,7 +47,7 @@ export function RoutingTab({ onNotify }: { onNotify: (msg: string) => void }) {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
-      {/* 1. 方案管理 */}
+      {/* 方案管理 */}
       <div
         className="flex flex-col gap-2.5 rounded-[14px] p-3.5"
         style={{ backgroundColor: 'var(--m3-surface)' }}
@@ -161,7 +165,7 @@ export function RoutingTab({ onNotify }: { onNotify: (msg: string) => void }) {
         </div>
       </div>
 
-      {/* 2. 默认模型（单主模型优先） */}
+      {/* 默认模型 */}
       <div
         className="flex flex-col gap-2.5 rounded-[14px] p-3.5"
         style={{ backgroundColor: 'var(--m3-surface)' }}
@@ -196,7 +200,7 @@ export function RoutingTab({ onNotify }: { onNotify: (msg: string) => void }) {
         </div>
       </div>
 
-      {/* 3. 高级：分角色路由（默认折叠） */}
+      {/* 高级：分角色路由 */}
       <div
         className="flex flex-col gap-2.5 rounded-[14px] p-3.5"
         style={{ backgroundColor: 'var(--m3-surface)' }}
@@ -271,7 +275,7 @@ export function RoutingTab({ onNotify }: { onNotify: (msg: string) => void }) {
         ) : null}
       </div>
 
-      {/* 4. 自动化审批与执行参数 */}
+      {/* 自动化审批与执行参数 */}
       <div
         className="flex flex-col gap-2.5 rounded-[14px] p-3.5"
         style={{ backgroundColor: 'var(--m3-surface)' }}

@@ -60,6 +60,12 @@ const CUSTOM_PROTOCOL_DEFAULTS: Record<
   }
 };
 
+const PROTOCOL_DEFAULT_BASE_SET = new Set(
+  Object.values(CUSTOM_PROTOCOL_DEFAULTS).map((item) =>
+    item.baseUrl.replace(/\/+$/, '')
+  )
+);
+
 const PRESET_GROUPS: Array<{
   key: ProviderPreset['group'];
   title: string;
@@ -225,6 +231,9 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
 
   const handleCustomProtocolChange = (nextProto: CustomProviderProtocol) => {
     setCustomProtocol(nextProto);
+    if (nextProto === 'gemini-api') {
+      setCustomAllowEmptyKey(false);
+    }
     if (!customBaseUrlTouched) {
       setCustomBaseUrl(CUSTOM_PROTOCOL_DEFAULTS[nextProto].baseUrl);
     }
@@ -577,11 +586,25 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
                   <M3Select
                     ariaLabel="接口协议"
                     value={selectedProvider.protocol}
-                    onValueChange={(val) =>
-                      updateProvider(selectedProvider.id, {
-                        protocol: val as CustomProviderProtocol
-                      })
-                    }
+                    onValueChange={(val) => {
+                      const nextProtocol = val as CustomProviderProtocol;
+                      const currentBase = (selectedProvider.baseUrl ?? '')
+                        .trim()
+                        .replace(/\/+$/, '');
+                      const shouldSyncDefaultBase =
+                        !currentBase || PROTOCOL_DEFAULT_BASE_SET.has(currentBase);
+                      const patch: Partial<ProviderConfig> = {
+                        protocol: nextProtocol
+                      };
+                      if (shouldSyncDefaultBase) {
+                        patch.baseUrl =
+                          CUSTOM_PROTOCOL_DEFAULTS[nextProtocol].baseUrl;
+                      }
+                      if (nextProtocol === 'gemini-api') {
+                        patch.allowEmptyApiKey = false;
+                      }
+                      updateProvider(selectedProvider.id, patch);
+                    }}
                     options={[
                       { value: 'openai-compat', label: 'OpenAI 兼容' },
                       { value: 'gemini-api', label: 'Gemini 原生' },
@@ -1246,8 +1269,15 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
                       style={{ backgroundColor: 'var(--m3-bg)' }}
                     >
                       <div className="min-w-0 flex-1">
-                        <div className="truncate font-mono text-[11.5px] font-semibold text-[var(--m3-text)]">
-                          {model.label || model.id}
+                        <div className="flex min-w-0 items-baseline gap-2">
+                          <span className="truncate font-mono text-[11.5px] font-semibold text-[var(--m3-text)]">
+                            {model.id}
+                          </span>
+                          {model.label && model.label !== model.id ? (
+                            <span className="truncate text-[10.5px] text-[var(--m3-text-3)]">
+                              {model.label}
+                            </span>
+                          ) : null}
                         </div>
                         <div className="mt-1 flex flex-wrap items-center gap-1">
                           {hasVision ? (
@@ -1384,21 +1414,23 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
               <label className="text-[10.5px] font-semibold text-[var(--m3-text-2)]">
                 API Key
               </label>
-              <label className="inline-flex cursor-pointer items-center gap-1.5 text-[10.5px] text-[var(--m3-text-2)]">
-                <span>本地服务允许免填 Key</span>
-                <M3Switch
-                  ariaLabel="本地服务允许免填 Key"
-                  checked={customAllowEmptyKey}
-                  onCheckedChange={setCustomAllowEmptyKey}
-                />
-              </label>
+              {customProtocol !== 'gemini-api' ? (
+                <label className="inline-flex cursor-pointer items-center gap-1.5 text-[10.5px] text-[var(--m3-text-2)]">
+                  <span>本地服务允许免填 Key</span>
+                  <M3Switch
+                    ariaLabel="本地服务允许免填 Key"
+                    checked={customAllowEmptyKey}
+                    onCheckedChange={setCustomAllowEmptyKey}
+                  />
+                </label>
+              ) : null}
             </div>
             <input
               type="password"
               value={customApiKey}
               onChange={(e) => setCustomApiKey(e.target.value)}
               placeholder={
-                customAllowEmptyKey
+                customProtocol !== 'gemini-api' && customAllowEmptyKey
                   ? '可留空'
                   : CUSTOM_PROTOCOL_DEFAULTS[customProtocol].keyPlaceholder
               }
