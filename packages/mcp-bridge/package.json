@@ -1,0 +1,19 @@
+{
+  "name": "@gemini-chrome/mcp-bridge",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "tsc --noEmit",
+    "clean": "node -e \"process.exit(0)\""
+  },
+  "dependencies": {
+    "@gemini-chrome/shared": "workspace:*"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.2"
+  }
+}

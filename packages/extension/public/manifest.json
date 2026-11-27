@@ -1,0 +1,63 @@
+{
+  "manifest_version": 3,
+  "name": "Gemini for Chrome",
+  "version": "0.1.0",
+  "description": "面向 Chrome 的 Gemini 智能体与双向 MCP 浏览器助手",
+  "minimum_chrome_version": "116",
+  "icons": {
+    "16": "icons/icon-16.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
+  "action": {
+    "default_title": "打开 Gemini 侧边栏"
+  },
+  "side_panel": {
+    "default_path": "sidepanel.html"
+  },
+  "options_page": "options.html",
+  "background": {
+    "service_worker": "service-worker.js",
+    "type": "module"
+  },
+  "permissions": [
+    "sidePanel",
+    "storage",
+    "activeTab",
+    "tabs",
+    "tabGroups",
+    "scripting",
+    "alarms",
+    "notifications",
+    "offscreen"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["content/visual-indicator.js"],
+      "run_at": "document_idle",
+      "all_frames": false
+    }
+  ],
+  "commands": {
+    "toggle-side-panel": {
+      "suggested_key": {
+        "default": "Ctrl+E",
+        "mac": "Command+E"
+      },
+      "description": "打开或切换 Gemini 侧边栏"
+    },
+    "stop-agent": {
+      "description": "停止当前正在运行的任务"
+    }
+  },
+  "web_accessible_resources": [
+    {
+      "resources": ["pairing.html", "blocked.html"],
+      "matches": ["<all_urls>"]
+    }
+  ]
+}
