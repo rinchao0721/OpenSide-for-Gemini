@@ -219,7 +219,7 @@ async function trySmallFastSemanticFind(
       modelId: target.modelId,
       temperature: 0,
       maxOutputTokens: 512,
-      thinkingEnabled: false,
+      thinkingLevel: 'off',
       signal: timeoutController.signal,
       systemPrompt:
         '你是网页交互元素语义定位器。只能从给定无障碍树中选择真实存在的 [ref=ref_x]，禁止编造不存在的 refId。仅返回 JSON 数组，不要输出多余说明。',

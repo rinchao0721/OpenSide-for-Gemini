@@ -10,6 +10,7 @@ import type {
   LlmUsage,
   PlanStep,
   ProviderConfig,
+  ThinkingLevel,
   ToolCallRecord,
   ToolDefinition,
   ToolExecutionRequest,
@@ -101,7 +102,7 @@ function resolveStepRoute(
   profile: AgentProfile,
   navigatorTarget: ResolvedModelTarget,
   plannerTarget: ResolvedModelTarget | null
-): { target: ResolvedModelTarget; thinkingEnabled: boolean } {
+): { target: ResolvedModelTarget; thinkingLevel: ThinkingLevel } {
   if (
     profile.roles.useSeparateRoleModels === true &&
     stepIndex === 1 &&
@@ -112,9 +113,12 @@ function resolveStepRoute(
     );
     const plannerSupportsThinking =
       plannerModel?.capabilities.includes('thinking') ?? false;
+    const configuredLevel: ThinkingLevel =
+      profile.roles.plannerThinkingLevel ??
+      (profile.roles.plannerThinking ? 'medium' : 'off');
     return {
       target: plannerTarget,
-      thinkingEnabled: profile.roles.plannerThinking && plannerSupportsThinking
+      thinkingLevel: plannerSupportsThinking ? configuredLevel : 'off'
     };
   }
 
@@ -123,13 +127,11 @@ function resolveStepRoute(
   );
   const navSupportsThinking =
     navModel?.capabilities.includes('thinking') ?? false;
+  const navLevel: ThinkingLevel = profile.roles.navigatorThinking ?? 'medium';
 
   return {
     target: navigatorTarget,
-    thinkingEnabled:
-      profile.roles.useSeparateRoleModels === true
-        ? navSupportsThinking
-        : profile.roles.plannerThinking && navSupportsThinking
+    thinkingLevel: navSupportsThinking ? navLevel : 'off'
   };
 }
 
@@ -279,7 +281,7 @@ export async function runAgentLoop(
           messages: prunedMessages,
           tools,
           temperature: profile.temperature,
-          thinkingEnabled: route.thinkingEnabled,
+          thinkingLevel: route.thinkingLevel,
           signal
         },
         maxRetries,

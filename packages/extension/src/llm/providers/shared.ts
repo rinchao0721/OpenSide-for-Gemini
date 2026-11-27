@@ -1,4 +1,37 @@
-import type { ModelCapability } from '@gemini-chrome/shared';
+import type {
+  LlmCompletionRequest,
+  ModelCapability,
+  ProviderConfig,
+  ThinkingLevel
+} from '@gemini-chrome/shared';
+
+export const THINKING_BUDGET_BY_LEVEL: Record<ThinkingLevel, number> = {
+  off: 0,
+  low: 1024,
+  medium: 8192,
+  high: 24576
+};
+
+export function modelSupportsThinking(
+  provider: ProviderConfig,
+  modelId: string
+): boolean {
+  const model = provider.models.find((m) => m.id === modelId);
+  return model?.capabilities.includes('thinking') ?? false;
+}
+
+export function resolveEffectiveThinkingLevel(
+  req: Pick<LlmCompletionRequest, 'provider' | 'modelId' | 'thinkingLevel'>
+): ThinkingLevel {
+  if (!modelSupportsThinking(req.provider, req.modelId)) {
+    return 'off';
+  }
+  const level = req.thinkingLevel;
+  if (level === 'low' || level === 'medium' || level === 'high' || level === 'off') {
+    return level;
+  }
+  return 'off';
+}
 
 export class LlmProviderError extends Error {
   readonly statusCode?: number;

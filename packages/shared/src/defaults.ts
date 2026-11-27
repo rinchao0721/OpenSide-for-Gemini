@@ -68,8 +68,10 @@ export const DEFAULT_PROFILES: AgentProfile[] = [
     roles: {
       useSeparateRoleModels: false,
       navigator: { providerId: '', modelId: '' },
+      navigatorThinking: 'medium',
       planner: { providerId: '', modelId: '' },
       plannerThinking: true,
+      plannerThinkingLevel: 'medium',
       smallFast: { providerId: '', modelId: '' }
     },
     autoApprove: {
@@ -90,8 +92,10 @@ export const DEFAULT_PROFILES: AgentProfile[] = [
     roles: {
       useSeparateRoleModels: false,
       navigator: { providerId: '', modelId: '' },
+      navigatorThinking: 'medium',
       planner: { providerId: '', modelId: '' },
       plannerThinking: true,
+      plannerThinkingLevel: 'medium',
       smallFast: { providerId: '', modelId: '' }
     },
     autoApprove: {
@@ -112,8 +116,10 @@ export const DEFAULT_PROFILES: AgentProfile[] = [
     roles: {
       useSeparateRoleModels: false,
       navigator: { providerId: '', modelId: '' },
+      navigatorThinking: 'medium',
       planner: { providerId: '', modelId: '' },
       plannerThinking: false,
+      plannerThinkingLevel: 'off',
       smallFast: { providerId: '', modelId: '' }
     },
     autoApprove: {

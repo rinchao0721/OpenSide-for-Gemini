@@ -21,7 +21,8 @@ import {
   isLocalhostUrl,
   isRetryableHttpStatus,
   LlmProviderError,
-  normalizeBaseUrl
+  normalizeBaseUrl,
+  resolveEffectiveThinkingLevel
 } from './shared';
 
 const DEFAULT_OPENAI_BASE = 'https://api.openai.com/v1';
@@ -267,6 +268,10 @@ export async function streamOpenAiCompatCompletion(
   }
   if (typeof req.maxOutputTokens === 'number') {
     body.max_tokens = req.maxOutputTokens;
+  }
+  const effectiveThinkingLevel = resolveEffectiveThinkingLevel(req);
+  if (effectiveThinkingLevel !== 'off') {
+    body.reasoning_effort = effectiveThinkingLevel;
   }
   if (req.tools && req.tools.length > 0) {
     body.tools = toOpenAiTools(req.tools);

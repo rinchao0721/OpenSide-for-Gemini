@@ -142,7 +142,7 @@ describe('providers & providerHub', () => {
         provider: GEMINI_PROVIDER,
         modelId: 'gemini-2.5-pro',
         systemPrompt: '系统提示',
-        thinkingEnabled: true,
+        thinkingLevel: 'medium',
         messages: [
           { role: 'user', parts: [{ type: 'text', text: '截图并读取页面' }] },
           {
@@ -180,9 +180,12 @@ describe('providers & providerHub', () => {
       'test-gemini-key'
     );
     expect(
-      (capturedBody?.generationConfig as { thinkingConfig?: { includeThoughts?: boolean } })
-        ?.thinkingConfig?.includeThoughts
-    ).toBe(true);
+      (
+        capturedBody?.generationConfig as {
+          thinkingConfig?: { includeThoughts?: boolean; thinkingBudget?: number };
+        }
+      )?.thinkingConfig
+    ).toEqual({ includeThoughts: true, thinkingBudget: 8192 });
 
     // 验证 tool_result 截图紧跟 functionResponse 回传
     const contents = capturedBody?.contents as Array<{
@@ -731,5 +734,141 @@ describe('providers & providerHub', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it('gemini-api 与 vertex-ai 按 thinkingLevel 组装 thinkingConfig，不支持思考的模型不传该字段', async () => {
+    const captureBodyFor = async (
+      provider: ProviderConfig,
+      modelId: string,
+      thinkingLevel?: 'off' | 'low' | 'medium' | 'high'
+    ) => {
+      let capturedBody: Record<string, unknown> = {};
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+          capturedBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
+          return createSseResponse([
+            `data: ${JSON.stringify({
+              candidates: [{ content: { parts: [{ text: 'ok' }] }, finishReason: 'STOP' }]
+            })}\n\n`,
+            'data: [DONE]\n\n'
+          ]);
+        })
+      );
+      await streamCompletion(
+        {
+          provider,
+          modelId,
+          thinkingLevel,
+          messages: [{ role: 'user', parts: [{ type: 'text', text: 'hi' }] }]
+        },
+        () => {}
+      );
+      return capturedBody;
+    };
+
+    for (const prov of [GEMINI_PROVIDER, VERTEX_PROVIDER]) {
+      const offBody = await captureBodyFor(prov, 'gemini-2.5-pro', 'off');
+      expect((offBody.generationConfig as { thinkingConfig?: unknown })?.thinkingConfig).toEqual({
+        thinkingBudget: 0
+      });
+
+      const lowBody = await captureBodyFor(prov, 'gemini-2.5-pro', 'low');
+      expect((lowBody.generationConfig as { thinkingConfig?: unknown })?.thinkingConfig).toEqual({
+        includeThoughts: true,
+        thinkingBudget: 1024
+      });
+
+      const medBody = await captureBodyFor(prov, 'gemini-2.5-pro', 'medium');
+      expect((medBody.generationConfig as { thinkingConfig?: unknown })?.thinkingConfig).toEqual({
+        includeThoughts: true,
+        thinkingBudget: 8192
+      });
+
+      const highBody = await captureBodyFor(prov, 'gemini-2.5-pro', 'high');
+      expect((highBody.generationConfig as { thinkingConfig?: unknown })?.thinkingConfig).toEqual({
+        includeThoughts: true,
+        thinkingBudget: 24576
+      });
+
+      const noThinkProvider: ProviderConfig = {
+        ...prov,
+        models: [
+          {
+            id: 'gemini-2.5-flash-lite',
+            label: 'gemini-2.5-flash-lite',
+            enabled: true,
+            capabilities: ['vision', 'tools']
+          }
+        ]
+      };
+      const unsupportedBody = await captureBodyFor(
+        noThinkProvider,
+        'gemini-2.5-flash-lite',
+        'high'
+      );
+      expect(
+        (unsupportedBody.generationConfig as { thinkingConfig?: unknown } | undefined)
+          ?.thinkingConfig
+      ).toBeUndefined();
+    }
+  });
+
+  it('openai-compat 按 thinkingLevel 映射 reasoning_effort，off 与不支持思考的模型不传该字段', async () => {
+    const captureOpenAiBody = async (
+      provider: ProviderConfig,
+      modelId: string,
+      thinkingLevel?: 'off' | 'low' | 'medium' | 'high'
+    ) => {
+      let capturedBody: Record<string, unknown> = {};
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+          capturedBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
+          return createSseResponse([
+            `data: ${JSON.stringify({
+              choices: [{ delta: { content: 'ok' }, finish_reason: 'stop' }]
+            })}\n\n`,
+            'data: [DONE]\n\n'
+          ]);
+        })
+      );
+      await streamCompletion(
+        {
+          provider,
+          modelId,
+          thinkingLevel,
+          messages: [{ role: 'user', parts: [{ type: 'text', text: 'hi' }] }]
+        },
+        () => {}
+      );
+      return capturedBody;
+    };
+
+    const offBody = await captureOpenAiBody(OPENAI_PROVIDER, 'gemini-2.5-pro', 'off');
+    expect(offBody).not.toHaveProperty('reasoning_effort');
+
+    const lowBody = await captureOpenAiBody(OPENAI_PROVIDER, 'gemini-2.5-pro', 'low');
+    expect(lowBody.reasoning_effort).toBe('low');
+
+    const medBody = await captureOpenAiBody(OPENAI_PROVIDER, 'gemini-2.5-pro', 'medium');
+    expect(medBody.reasoning_effort).toBe('medium');
+
+    const highBody = await captureOpenAiBody(OPENAI_PROVIDER, 'gemini-2.5-pro', 'high');
+    expect(highBody.reasoning_effort).toBe('high');
+
+    const noThinkOpenAi: ProviderConfig = {
+      ...OPENAI_PROVIDER,
+      models: [
+        {
+          id: 'gpt-4o',
+          label: 'gpt-4o',
+          enabled: true,
+          capabilities: ['vision', 'tools']
+        }
+      ]
+    };
+    const unsupportedBody = await captureOpenAiBody(noThinkOpenAi, 'gpt-4o', 'high');
+    expect(unsupportedBody).not.toHaveProperty('reasoning_effort');
   });
 });

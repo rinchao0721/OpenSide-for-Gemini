@@ -164,8 +164,14 @@ export const options = {
     },
     defaultModel: {
       sectionTitle: '默认模型',
-      thinkingLabel: '深度思考',
-      thinkingAria: '开启深度思考',
+      thinkingLabel: '思考强度',
+      thinkingAria: '选择默认模型思考强度',
+      thinkingLevels: {
+        off: '关闭',
+        low: '低',
+        medium: '中',
+        high: '高'
+      },
       currentModelLabel: '当前模型',
       currentModelAria: '当前模型',
       noModelsPlaceholder: '请先在模型服务中启用模型'
@@ -176,6 +182,8 @@ export const options = {
       toggleAria: '开启分角色路由',
       plannerLabel: '任务规划模型',
       plannerAria: '任务规划模型',
+      plannerThinkingLabel: '规划模型思考强度',
+      plannerThinkingAria: '选择规划模型思考强度',
       smallFastLabel: '快速定位模型',
       smallFastAria: '快速定位模型'
     },

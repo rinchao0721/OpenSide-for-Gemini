@@ -65,12 +65,17 @@ export interface ModelRef {
   modelId: string;
 }
 
+// 模型思考强度档位
+export type ThinkingLevel = 'off' | 'low' | 'medium' | 'high';
+
 // 角色路由映射（默认单主模型驱动，开启 useSeparateRoleModels 后启用独立分角色路由）
 export interface AgentRoleConfig {
   useSeparateRoleModels?: boolean;
   navigator: ModelRef;
+  navigatorThinking?: ThinkingLevel;
   planner: ModelRef;
   plannerThinking: boolean;
+  plannerThinkingLevel?: ThinkingLevel;
   smallFast: ModelRef;
 }
 

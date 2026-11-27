@@ -14,7 +14,8 @@ import {
   type ProviderConfig,
   type ScheduledTaskItem,
   type ScheduleType,
-  type ShortcutItem
+  type ShortcutItem,
+  type ThinkingLevel
 } from '@gemini-chrome/shared';
 import { getT } from '../../i18n/runtimeLocale';
 import { hasChromeStorage } from '../../lib/chrome';
@@ -191,6 +192,21 @@ export function sanitizeScheduledTaskItem(
   };
 }
 
+const VALID_THINKING_LEVELS: readonly ThinkingLevel[] = ['off', 'low', 'medium', 'high'];
+
+export function sanitizeThinkingLevel(
+  val: unknown,
+  fallback: ThinkingLevel = 'medium'
+): ThinkingLevel {
+  if (
+    typeof val === 'string' &&
+    (VALID_THINKING_LEVELS as readonly string[]).includes(val)
+  ) {
+    return val as ThinkingLevel;
+  }
+  return fallback;
+}
+
 /**
  * 清洗并平滑迁移本地持久化配置，保留既有密钥、模型与白名单设置。
  */
@@ -248,6 +264,19 @@ export function sanitizeSnapshot(
         : prof.name;
 
     const rawRoles = prof.roles ?? defaults.profiles[0].roles;
+    const navigatorThinking = sanitizeThinkingLevel(
+      rawRoles.navigatorThinking,
+      'medium'
+    );
+    // 兼容旧版 plannerThinking 布尔字段：true -> medium，false -> off；非法值回落默认值
+    const plannerThinkingLevel =
+      rawRoles.plannerThinkingLevel !== undefined
+        ? sanitizeThinkingLevel(rawRoles.plannerThinkingLevel, 'medium')
+        : typeof rawRoles.plannerThinking === 'boolean'
+          ? rawRoles.plannerThinking
+            ? 'medium'
+            : 'off'
+          : 'medium';
     return {
       ...prof,
       name: migratedName,
@@ -258,7 +287,10 @@ export function sanitizeSnapshot(
         ...rawRoles,
         useSeparateRoleModels: rawRoles.useSeparateRoleModels ?? false,
         navigator: resolveRoleFallback(rawRoles.navigator, providers),
+        navigatorThinking,
         planner: resolveRoleFallback(rawRoles.planner, providers),
+        plannerThinking: plannerThinkingLevel !== 'off',
+        plannerThinkingLevel,
         smallFast: resolveRoleFallback(rawRoles.smallFast, providers)
       }
     };

@@ -169,8 +169,14 @@ export const options: WidenDict<typeof zhOptions> = {
     },
     defaultModel: {
       sectionTitle: 'Default Model',
-      thinkingLabel: 'Deep thinking',
-      thinkingAria: 'Enable deep thinking',
+      thinkingLabel: 'Thinking level',
+      thinkingAria: 'Select default model thinking level',
+      thinkingLevels: {
+        off: 'Off',
+        low: 'Low',
+        medium: 'Medium',
+        high: 'High'
+      },
       currentModelLabel: 'Current Model',
       currentModelAria: 'Current Model',
       noModelsPlaceholder: 'Enable a model in Model Providers first'
@@ -181,6 +187,8 @@ export const options: WidenDict<typeof zhOptions> = {
       toggleAria: 'Enable role-based routing',
       plannerLabel: 'Planning Model',
       plannerAria: 'Planning Model',
+      plannerThinkingLabel: 'Planning model thinking level',
+      plannerThinkingAria: 'Select planning model thinking level',
       smallFastLabel: 'Fast Locator Model',
       smallFastAria: 'Fast Locator Model'
     },
