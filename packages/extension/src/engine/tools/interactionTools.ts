@@ -161,7 +161,9 @@ export const interactionTools: RegisteredTool[] = [
       }
 
       if (action === 'screenshot') {
-        const shot = await cdpManager.captureScreenshot(tabId);
+        const shot = await cdpManager.captureScreenshot(tabId, {
+          redactSensitiveFields: ctx.security.redactSensitiveFields
+        });
         return {
           tabId,
           text: `已捕获标签页 ${tabId} 屏幕截图`,
@@ -182,7 +184,8 @@ export const interactionTools: RegisteredTool[] = [
         const width = Math.max(1, Math.abs(x2 - x1));
         const height = Math.max(1, Math.abs(y2 - y1));
         const shot = await cdpManager.captureScreenshot(tabId, {
-          clip: { x, y, width, height, scale: 2 }
+          clip: { x, y, width, height, scale: 2 },
+          redactSensitiveFields: ctx.security.redactSensitiveFields
         });
         return {
           tabId,

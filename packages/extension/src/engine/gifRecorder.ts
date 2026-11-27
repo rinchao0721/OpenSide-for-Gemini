@@ -5,6 +5,7 @@ import {
 } from '@gemini-chrome/shared';
 import { cdpManager } from './cdpManager';
 import { offscreenManager } from './offscreenManager';
+import { loadSecurityAndProfile } from './securityGuard';
 
 export type RecordedGifFrame = OffscreenGifFrameInput;
 
@@ -116,14 +117,18 @@ class GifRecorderManager {
   async maybeRecordFrame(
     sessionId: string,
     tabId: number,
-    label?: string
+    label?: string,
+    redactSensitiveFields?: boolean
   ): Promise<void> {
     const state = this.sessions.get(sessionId);
     if (!state?.recording) return;
     try {
+      const shouldRedact =
+        redactSensitiveFields ?? (await loadSecurityAndProfile()).security.redactSensitiveFields;
       const shot = await cdpManager.captureScreenshot(tabId, {
         format: 'jpeg',
-        quality: 75
+        quality: 75,
+        redactSensitiveFields: shouldRedact
       });
       state.frames.push({
         timestamp: Date.now(),

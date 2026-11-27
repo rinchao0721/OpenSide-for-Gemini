@@ -4,9 +4,15 @@ import type {
   ToolErrorCode
 } from '@gemini-chrome/shared';
 import { parseKeyCombination } from './keyMapping';
+import {
+  SENSITIVE_AUTOCOMPLETE_RE,
+  SENSITIVE_KEYWORD_RE
+} from './sensitiveField';
 
 export const CDP_PROTOCOL_VERSION = '1.3';
 const MAX_RING_BUFFER_SIZE = 300;
+const SENSITIVE_MASK_ATTR = 'data-gemini-sensitive-mask';
+const SENSITIVE_MASK_COLOR = '#747775';
 
 export class EngineError extends Error {
   readonly code: ToolErrorCode;
@@ -26,6 +32,7 @@ export interface Point2D {
 export interface ScreenshotOptions {
   format?: 'png' | 'jpeg';
   quality?: number;
+  redactSensitiveFields?: boolean;
   clip?: {
     x: number;
     y: number;
@@ -80,6 +87,66 @@ function formatRemoteObject(obj: Record<string, unknown>): string {
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+// 注入与移除遮罩在页面隔离 world 执行，不可闭包引用模块外变量
+function injectSensitiveMasksInPage(
+  maskAttr: string,
+  maskColor: string,
+  keywordSource: string,
+  autocompleteSource: string
+): void {
+  const host = document.documentElement ?? document.body;
+  if (!host) return;
+
+  document.querySelectorAll(`[${maskAttr}]`).forEach((node) => node.remove());
+
+  const kwRe = new RegExp(keywordSource, 'i');
+  const acRe = new RegExp(autocompleteSource, 'i');
+  const candidates = document.querySelectorAll(
+    'input, textarea, select, [contenteditable="true"]'
+  );
+
+  for (const el of candidates) {
+    const inputType = (el.getAttribute('type') ?? '').toLowerCase();
+    if (inputType === 'hidden') continue;
+
+    const autocomplete = (el.getAttribute('autocomplete') ?? '').toLowerCase();
+    const hints = [
+      el.getAttribute('name') ?? '',
+      el.getAttribute('id') ?? '',
+      el.getAttribute('aria-label') ?? '',
+      el.getAttribute('placeholder') ?? '',
+      el.getAttribute('data-testid') ?? ''
+    ].join(' ');
+
+    const isSensitive =
+      inputType === 'password' ||
+      (Boolean(autocomplete) && acRe.test(autocomplete)) ||
+      kwRe.test(hints);
+    if (!isSensitive) continue;
+
+    const style = window.getComputedStyle(el);
+    if (style.display === 'none' || style.visibility === 'hidden') continue;
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) continue;
+
+    const mask = document.createElement('div');
+    mask.setAttribute(maskAttr, '1');
+    mask.style.position = 'fixed';
+    mask.style.top = `${rect.top}px`;
+    mask.style.left = `${rect.left}px`;
+    mask.style.width = `${rect.width}px`;
+    mask.style.height = `${rect.height}px`;
+    mask.style.backgroundColor = maskColor;
+    mask.style.zIndex = '2147483647';
+    mask.style.pointerEvents = 'none';
+    host.appendChild(mask);
+  }
+}
+
+function removeSensitiveMasksInPage(maskAttr: string): void {
+  document.querySelectorAll(`[${maskAttr}]`).forEach((node) => node.remove());
 }
 
 export class CdpManager {
@@ -408,6 +475,23 @@ export class CdpManager {
     await chrome.tabs
       ?.sendMessage?.(tabId, { type: 'VISUAL_CAPTURE_HIDE', tabId })
       .catch(() => {});
+
+    const shouldRedact = Boolean(options.redactSensitiveFields);
+    if (shouldRedact && typeof chrome !== 'undefined' && chrome.scripting?.executeScript) {
+      await chrome.scripting
+        .executeScript({
+          target: { tabId, allFrames: true },
+          func: injectSensitiveMasksInPage,
+          args: [
+            SENSITIVE_MASK_ATTR,
+            SENSITIVE_MASK_COLOR,
+            SENSITIVE_KEYWORD_RE.source,
+            SENSITIVE_AUTOCOMPLETE_RE.source
+          ]
+        })
+        .catch(() => {});
+    }
+
     await sleep(32);
 
     try {
@@ -457,6 +541,15 @@ export class CdpManager {
         url: afterUrl || beforeUrl
       };
     } finally {
+      if (shouldRedact && typeof chrome !== 'undefined' && chrome.scripting?.executeScript) {
+        await chrome.scripting
+          .executeScript({
+            target: { tabId, allFrames: true },
+            func: removeSensitiveMasksInPage,
+            args: [SENSITIVE_MASK_ATTR]
+          })
+          .catch(() => {});
+      }
       await chrome.tabs
         ?.sendMessage?.(tabId, { type: 'VISUAL_CAPTURE_RESTORE', tabId })
         .catch(() => {});
