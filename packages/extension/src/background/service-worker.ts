@@ -12,15 +12,21 @@ import { offscreenManager } from '../engine/offscreenManager';
 import {
   extractDomain,
   isRestrictedBrowserUrl,
-  loadSecurityAndProfile
+  loadSecurityAndProfile,
+  SETTINGS_STORAGE_KEY
 } from '../engine/securityGuard';
 import type { SecurityConfig } from '@gemini-chrome/shared';
-import { tabGroupManager } from '../engine/tabGroupManager';
+import { formatTabGroupTitle, tabGroupManager } from '../engine/tabGroupManager';
 import { toolRegistry } from '../engine/toolRegistry';
 import { registerLocalCliBridgeAdapter } from '../llm/providers/geminiCliProvider';
 import { authorizeRuntimeMessage } from './messageSecurity';
 import { nativeBridgeClient } from './nativeBridgeClient';
 import { schedulerManager } from './schedulerManager';
+import {
+  attachSidepanelLifecyclePort,
+  createDefaultLifecycleDeps,
+  trackSessionTabForLifecycle
+} from './sidepanelLifecycle';
 import { workflowRecorderManager } from './workflowRecorderManager';
 
 function isInjectableUrl(url?: string, security?: SecurityConfig): boolean {
@@ -45,13 +51,18 @@ async function buildActiveTabInfo(): Promise<ActiveTabInfo> {
     queryActiveTab(),
     loadSecurityAndProfile()
   ]);
+  const groupState = await tabGroupManager.resolveTabGroupState(tab);
   const url = tab?.url ?? '';
   return {
     tabId: tab?.id ?? null,
     url,
     domain: extractDomain(url),
     title: tab?.title ?? '',
-    injectable: isInjectableUrl(url, security)
+    injectable: isInjectableUrl(url, security),
+    windowId: tab?.windowId,
+    groupId: groupState.groupId,
+    isExtensionGroup: groupState.isExtensionGroup,
+    boundSessionId: groupState.boundSessionId
   };
 }
 
@@ -170,10 +181,43 @@ chrome.tabs?.onUpdated?.addListener((tabId, changeInfo, tab) => {
 });
 
 chrome.tabGroups?.onRemoved?.addListener((group) => {
-  tabGroupManager.handleGroupRemoved(group.id);
+  const removedSessionId = tabGroupManager.handleGroupRemoved(group.id);
+  if (removedSessionId) {
+    toolRegistry.abortSession(removedSessionId);
+  }
+  chrome.runtime
+    .sendMessage({
+      type: 'TAB_GROUP_REMOVED_EVENT',
+      groupId: group.id,
+      sessionId: removedSessionId
+    })
+    .catch(() => {});
 });
 
+chrome.storage?.onChanged?.addListener((changes, areaName) => {
+  if (areaName !== 'local' || !changes[SETTINGS_STORAGE_KEY]?.newValue) return;
+  const snapshot = changes[SETTINGS_STORAGE_KEY].newValue as {
+    providers?: Parameters<typeof formatTabGroupTitle>[0];
+    profiles?: Array<Parameters<typeof formatTabGroupTitle>[1] & { id?: string }>;
+    activeProfileId?: string;
+  };
+  if (snapshot.providers && Array.isArray(snapshot.profiles)) {
+    const activeProfile =
+      snapshot.profiles.find((p) => p.id === snapshot.activeProfileId) ??
+      snapshot.profiles[0];
+    const nextTitle = formatTabGroupTitle(snapshot.providers, activeProfile);
+    void tabGroupManager.updateAllGroupTitles(nextTitle);
+  }
+});
+
+const sidepanelLifecycleDeps = createDefaultLifecycleDeps((tabId) =>
+  forwardToTargetTab(tabId, { type: 'VISUAL_INDICATOR_STOP', tabId })
+);
+
 chrome.runtime.onConnect?.addListener((port) => {
+  if (attachSidepanelLifecyclePort(port, sidepanelLifecycleDeps)) {
+    return;
+  }
   if (port.name !== BRIDGE_CLI_PORT_NAME) {
     return;
   }
@@ -241,6 +285,7 @@ chrome.commands?.onCommand.addListener((command) => {
       const tab = await queryActiveTab();
       if (tab?.windowId !== undefined) {
         chrome.sidePanel?.open({ windowId: tab.windowId }).catch(() => {});
+        chrome.runtime.sendMessage({ type: 'SIDEPANEL_TRIGGERED' }).catch(() => {});
       }
     })();
     return;
@@ -391,7 +436,12 @@ chrome.runtime.onMessage.addListener(
       }
       void toolRegistry
         .executeTool(message.request)
-        .then((result) => sendResponse(result))
+        .then((result) => {
+          if (message.request?.sessionId && typeof result.tabId === 'number') {
+            trackSessionTabForLifecycle(message.request.sessionId, result.tabId);
+          }
+          sendResponse(result);
+        })
         .catch((err) =>
           sendResponse({
             ok: false,
@@ -623,6 +673,44 @@ chrome.runtime.onMessage.addListener(
           sendResponse({
             type: 'EXTERNAL_MCP_CALL_RESULT',
             requestId: '',
+            ok: false,
+            error: err instanceof Error ? err.message : String(err)
+          })
+        );
+      return true;
+    }
+
+    if (message.type === 'TAB_GROUP_ENSURE_FOR_ACTIVE_TAB') {
+      void (async () => {
+        const targetTabId =
+          typeof message.tabId === 'number'
+            ? message.tabId
+            : (await queryActiveTab())?.id;
+        if (typeof targetTabId !== 'number') {
+          sendResponse({ ok: false, error: '未找到可用的活动标签页' });
+          return;
+        }
+        const result = await tabGroupManager.ensureGroupForActiveTab(
+          message.sessionId,
+          targetTabId,
+          message.title
+        );
+        sendResponse({ ok: true, ...result, tabId: targetTabId });
+      })().catch((err) =>
+        sendResponse({
+          ok: false,
+          error: err instanceof Error ? err.message : String(err)
+        })
+      );
+      return true;
+    }
+
+    if (message.type === 'TAB_GROUP_UPDATE_TITLES') {
+      void tabGroupManager
+        .updateAllGroupTitles(message.title)
+        .then(() => sendResponse({ ok: true }))
+        .catch((err) =>
+          sendResponse({
             ok: false,
             error: err instanceof Error ? err.message : String(err)
           })

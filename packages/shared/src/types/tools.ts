@@ -76,6 +76,7 @@ export interface ChatMessage {
   role: 'user' | 'assistant';
   text: string;
   createdAt: number;
+  running?: boolean;
   thinking?: {
     durationLabel: string;
     steps: string[];
@@ -98,4 +99,7 @@ export interface ChatSession {
   title: string;
   updatedAt: number;
   messages: ChatMessage[];
+  groupId?: number | null;
+  windowId?: number | null;
+  archived?: boolean;
 }
