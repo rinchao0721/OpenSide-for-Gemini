@@ -509,4 +509,98 @@ describe('providers & providerHub', () => {
     expect(fallbackRes.ok).toBe(true);
     expect((fallbackRes.data as { mode: string }).mode).toBe('local_fallback');
   });
+
+  it('Gemini 多轮函数调用提取并透传 thoughtSignature，且非 SSE 坏 JSON 抛出 LlmProviderError', async () => {
+    const bodies: Array<Record<string, unknown>> = [];
+    const fetchMock = vi
+      .fn()
+      .mockImplementationOnce(async (_url: RequestInfo | URL, init?: RequestInit) => {
+        bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+        return createSseResponse([
+          `data: ${JSON.stringify({
+            candidates: [
+              {
+                content: {
+                  parts: [
+                    {
+                      functionCall: { name: 'read_page', args: { filter: 'interactive' } },
+                      thoughtSignature: 'sig_abc_123'
+                    }
+                  ]
+                },
+                finishReason: 'STOP'
+              }
+            ]
+          })}\n\n`
+        ]);
+      })
+      .mockImplementationOnce(async (_url: RequestInfo | URL, init?: RequestInit) => {
+        bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+        return createSseResponse([
+          `data: ${JSON.stringify({
+            candidates: [{ content: { parts: [{ text: '已完成' }] }, finishReason: 'STOP' }]
+          })}\n\n`
+        ]);
+      })
+      .mockResolvedValueOnce(
+        new Response('not-valid-json', {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' }
+        })
+      );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const firstRes = await streamCompletion(
+      {
+        provider: GEMINI_PROVIDER,
+        modelId: 'gemini-2.5-pro',
+        messages: [{ role: 'user', parts: [{ type: 'text', text: '读取页面' }] }]
+      },
+      () => {}
+    );
+    expect(firstRes.toolCalls[0].thoughtSignature).toBe('sig_abc_123');
+
+    // 下一轮把上一轮 toolCall 原样放入 assistant 历史，验证请求体中保留 thoughtSignature
+    const secondRes = await streamCompletion(
+      {
+        provider: GEMINI_PROVIDER,
+        modelId: 'gemini-2.5-pro',
+        messages: [
+          { role: 'user', parts: [{ type: 'text', text: '读取页面' }] },
+          { role: 'assistant', parts: [{ type: 'tool_call', call: firstRes.toolCalls[0] }] },
+          {
+            role: 'tool',
+            parts: [
+              {
+                type: 'tool_result',
+                toolCallId: firstRes.toolCalls[0].id,
+                toolName: 'read_page',
+                ok: true,
+                text: 'page tree'
+              }
+            ]
+          }
+        ]
+      },
+      () => {}
+    );
+    expect(secondRes.text).toBe('已完成');
+    const secondContents = bodies[1].contents as Array<{
+      role: string;
+      parts: Array<Record<string, unknown>>;
+    }>;
+    const assistantPart = secondContents[1].parts[0];
+    expect(assistantPart.thoughtSignature).toBe('sig_abc_123');
+
+    await expect(
+      streamCompletion(
+        {
+          provider: GEMINI_PROVIDER,
+          modelId: 'gemini-2.5-pro',
+          messages: [{ role: 'user', parts: [{ type: 'text', text: '触发坏 JSON' }] }]
+        },
+        () => {}
+      )
+    ).rejects.toThrow('响应 JSON 解析失败');
+  });
 });

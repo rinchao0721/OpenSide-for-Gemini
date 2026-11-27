@@ -29,6 +29,7 @@ const DEFAULT_GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1bet
 interface GeminiPartPayload {
   text?: string;
   thought?: boolean;
+  thoughtSignature?: string;
   inlineData?: {
     mimeType: string;
     data: string;
@@ -195,7 +196,10 @@ function mapPartsForAssistant(parts: LlmContentPart[]): GeminiPartPayload[] {
         functionCall: {
           name: part.call.name,
           args: part.call.args
-        }
+        },
+        ...(part.call.thoughtSignature
+          ? { thoughtSignature: part.call.thoughtSignature }
+          : {})
       });
     }
   }
@@ -313,7 +317,10 @@ function processGeminiChunk(
           args:
             part.functionCall.args && typeof part.functionCall.args === 'object'
               ? part.functionCall.args
-              : {}
+              : {},
+          ...(typeof part.thoughtSignature === 'string' && part.thoughtSignature
+            ? { thoughtSignature: part.thoughtSignature }
+            : {})
         };
         state.toolCalls.push(call);
         onEvent({ type: 'tool_call', call });
@@ -391,7 +398,15 @@ export async function streamGeminiCompletion(
   if (contentType.includes('application/json') && !contentType.includes('text/event-stream')) {
     const rawJson = await response.text().catch(() => '');
     if (rawJson.trim()) {
-      const parsed = JSON.parse(rawJson) as GeminiStreamChunk | GeminiStreamChunk[];
+      let parsed: GeminiStreamChunk | GeminiStreamChunk[];
+      try {
+        parsed = JSON.parse(rawJson) as GeminiStreamChunk | GeminiStreamChunk[];
+      } catch (err) {
+        throw new LlmProviderError(
+          `${label} 响应 JSON 解析失败：${err instanceof Error ? err.message : String(err)}`,
+          { statusCode: response.status, retryable: false }
+        );
+      }
       const items = Array.isArray(parsed) ? parsed : [parsed];
       for (const item of items) {
         processGeminiChunk(item, state, onEvent);

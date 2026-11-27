@@ -15,6 +15,7 @@ export interface LlmToolCall {
   id: string;
   name: BrowserToolName;
   args: Record<string, unknown>;
+  thoughtSignature?: string;
 }
 
 export type LlmContentPart =

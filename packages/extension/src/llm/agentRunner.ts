@@ -103,9 +103,14 @@ function resolveStepRoute(
   plannerTarget: ResolvedModelTarget | null
 ): { target: ResolvedModelTarget; thinkingEnabled: boolean } {
   if (stepIndex === 1 && profile.roles.plannerThinking && plannerTarget) {
+    const plannerModel = plannerTarget.provider.models.find(
+      (m) => m.id === plannerTarget.modelId
+    );
+    const plannerSupportsThinking =
+      plannerModel?.capabilities.includes('thinking') ?? false;
     return {
       target: plannerTarget,
-      thinkingEnabled: true
+      thinkingEnabled: plannerSupportsThinking
     };
   }
 
