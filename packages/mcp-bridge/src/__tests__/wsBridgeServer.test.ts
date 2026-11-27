@@ -263,7 +263,7 @@ describe('WsBridgeServer 安全握手、配对流与 RPC 转发', () => {
     expect(WS_MAX_PAYLOAD_BYTES).toBe(16 * 1024 * 1024);
   });
 
-  it('配对限流：最多 3 个待审批请求，超出直接拒绝，同 clientName 复用不重复触发', async () => {
+  it('配对限流：最多 3 个待审批请求，超出直接拒绝，同名客户端等待期间拒绝抢占', async () => {
     const pairingEvents: BridgePairingRequest[] = [];
     const server = new WsBridgeServer({
       port: 0,
@@ -293,16 +293,20 @@ describe('WsBridgeServer 安全握手、配对流与 RPC 转发', () => {
     const m1 = await p1;
     expect(m1.type).toBe('pairing_pending');
 
-    // 同名客户端复用，不增加 pending 数量也不再触发 onPairingRequest
+    // 同名客户端在原请求等待期间被拒绝，原请求保持不变
     const ws1Dup = await openClient();
     const p1Dup = nextJsonMessage(ws1Dup);
+    const close1Dup = new Promise<number>((resolve) => {
+      ws1Dup.once('close', (code) => resolve(code));
+    });
     ws1Dup.send(JSON.stringify({ type: 'hello', clientName: 'Client-A' }));
-    const m1Dup = await p1Dup;
-    expect(m1Dup.type).toBe('pairing_pending');
-    if (m1.type === 'pairing_pending' && m1Dup.type === 'pairing_pending') {
-      expect(m1Dup.requestId).toBe(m1.requestId);
-    }
+    expect((await p1Dup).type).toBe('pairing_rejected');
+    expect(await close1Dup).toBe(4003);
     expect(pairingEvents).toHaveLength(1);
+    expect(server.getPendingPairings()).toHaveLength(1);
+    if (m1.type === 'pairing_pending') {
+      expect(server.getPendingPairings()[0]?.requestId).toBe(m1.requestId);
+    }
 
     const ws2 = await openClient();
     const p2 = nextJsonMessage(ws2);

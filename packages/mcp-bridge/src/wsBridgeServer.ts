@@ -4,6 +4,13 @@ import type { IncomingMessage } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { WebSocket, WebSocketServer } from 'ws';
+import {
+  BRIDGE_DEFAULT_WS_PORT,
+  type BridgeConnectedClient,
+  type BridgePairingRequest,
+  type ToolDefinition,
+  type ToolExecutionResult
+} from '@gemini-chrome/shared';
 
 export const WS_MAX_PAYLOAD_BYTES = 16 * 1024 * 1024;
 export const MAX_PENDING_PAIRINGS = 3;
@@ -33,13 +40,6 @@ export function resolveBridgeTokensPath(options: BridgeTokenPathEnv = {}): strin
 function hashToken(token: string): string {
   return crypto.createHash('sha256').update(token, 'utf8').digest('hex');
 }
-import {
-  BRIDGE_DEFAULT_WS_PORT,
-  type BridgeConnectedClient,
-  type BridgePairingRequest,
-  type ToolDefinition,
-  type ToolExecutionResult
-} from '@gemini-chrome/shared';
 
 // WS 客户端 <-> 本地宿主通信协议
 export type WsClientToHostMessage =
@@ -611,20 +611,15 @@ export class WsBridgeServer {
       return;
     }
 
-    // 同一 clientName 已有待审批请求时直接复用，不重复触发打开配对页
+    // 同名请求仍在等待时拒绝新连接，不得转移原请求，否则令牌会发给抢占者
     for (const existing of this.pendingPairings.values()) {
-      if (existing.pairing.clientName === clientName) {
-        const previousConn = this.connections.get(existing.socket);
-        if (previousConn && previousConn !== conn) {
-          previousConn.pendingRequestId = undefined;
-        }
-        existing.socket = socket;
-        conn.pendingRequestId = existing.pairing.requestId;
+      if (existing.pairing.clientName === clientName && existing.socket !== socket) {
         this.safeSend(socket, {
-          type: 'pairing_pending',
-          requestId: existing.pairing.requestId,
-          pairCode: existing.pairing.pairCode
+          type: 'pairing_rejected',
+          requestId: '',
+          reason: '同名客户端已有待审批的配对请求，请先完成或关闭该请求'
         });
+        socket.close(4003, 'Duplicate pending pairing');
         return;
       }
     }
