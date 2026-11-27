@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ShortcutItem } from '@gemini-chrome/shared';
+import { getT } from '../../i18n';
 import {
   buildHybridShortcutPrompt,
   checkShortcutDomainMatch,
@@ -120,31 +121,41 @@ describe('shortcutWorkflow 纯函数测试', () => {
     expect(hybrid).toContain('输出前 10 项');
   });
 
-  it('formatScheduledTaskCronLabel 应输出自然中文调度标签且不泄露内部代号', () => {
+  it('formatScheduledTaskCronLabel 应输出自然调度标签且不泄露内部代号', () => {
+    const t = getT();
     expect(
       formatScheduledTaskCronLabel({
         scheduleType: 'interval',
         intervalMinutes: 30
       })
-    ).toBe('每 30 分钟');
+    ).toBe(t('runtime.shortcut.everyMinutes', { minutes: 30 }));
     expect(
       formatScheduledTaskCronLabel({
         scheduleType: 'interval',
         intervalMinutes: 120
       })
-    ).toBe('每 2 小时');
+    ).toBe(t('runtime.shortcut.everyHours', { hours: 2 }));
     expect(
       formatScheduledTaskCronLabel({
         scheduleType: 'daily',
         timeOfDay: '08:30'
       })
-    ).toBe('每天 08:30');
+    ).toBe(t('runtime.shortcut.dailyAt', { time: '08:30' }));
     expect(
       formatScheduledTaskCronLabel({
         scheduleType: 'weekly',
         timeOfDay: '10:00',
         weekdays: [1, 3, 5]
       })
-    ).toBe('每周一、三、五 10:00');
+    ).toBe(
+      t('runtime.shortcut.weeklyAt', {
+        days: [
+          t('runtime.shortcut.weekdays.mon'),
+          t('runtime.shortcut.weekdays.wed'),
+          t('runtime.shortcut.weekdays.fri')
+        ].join(t('runtime.shortcut.weekdayJoiner')),
+        time: '10:00'
+      })
+    );
   });
 });

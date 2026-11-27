@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PROVIDER_PRESETS, type ProviderConfig } from '@gemini-chrome/shared';
+import { getT } from '../../i18n';
 import * as chromeLib from '../../lib/chrome';
 import * as llmModule from '../../llm';
 import {
@@ -443,7 +444,7 @@ describe('settingsStore 与旧配置迁移', () => {
     expect(task.weekdays).toEqual([1, 3]);
     expect(task.executionMode).toBe('silent');
     expect(task.playSound).toBe(false);
-    expect(task.cronLabel).toBe('每天 09:00');
+    expect(task.cronLabel).toBe(getT()('runtime.shortcut.dailyAt', { time: '09:00' }));
     expect(task.cronLabel).not.toContain('chrome.alarms');
   });
 
@@ -499,7 +500,13 @@ describe('settingsStore 与旧配置迁移', () => {
     let createdTask = useSettingsStore
       .getState()
       .scheduledTasks.find((t) => t.id === taskId);
-    expect(createdTask?.cronLabel).toBe('每周一 08:45');
+    const t = getT();
+    expect(createdTask?.cronLabel).toBe(
+      t('runtime.shortcut.weeklyAt', {
+        days: t('runtime.shortcut.weekdays.mon'),
+        time: '08:45'
+      })
+    );
     expect(createdTask?.executionMode).toBe('notify_only');
 
     useSettingsStore.getState().updateScheduledTask(taskId, {
@@ -516,7 +523,9 @@ describe('settingsStore 与旧配置迁移', () => {
     createdTask = useSettingsStore
       .getState()
       .scheduledTasks.find((t) => t.id === taskId);
-    expect(createdTask?.cronLabel).toBe('每 15 分钟');
+    expect(createdTask?.cronLabel).toBe(
+      getT()('runtime.shortcut.everyMinutes', { minutes: 15 })
+    );
     expect(createdTask?.lastRunStatus).toBe('ok');
     expect(createdTask?.lastRunSummary).toBe('已生成 3 条摘要');
 

@@ -141,5 +141,73 @@ export const runtime: WidenDict<typeof zhRuntime> = {
     cliDetectedReady: 'Local Gemini CLI detected and ready',
     cliHostOnlineNoCmd: 'Local host is online, but the gemini command was not found',
     cliHostOffline: 'Local host not connected; install and connect the Native Messaging Host first'
+  },
+  chrome: {
+    previewPageTitle: 'Current Page (Preview Mode)',
+    noSwResponse: 'No response from Service Worker',
+    previewNeedExtensionForTools: 'Running in webpage preview mode; load the extension in Chrome to run engine tools.',
+    previewNoDebugger: 'Running in webpage preview mode; Chrome Debugger is unavailable.',
+    previewNeedExtensionPermission: 'Running in webpage preview mode; grant permissions in the Chrome extension.',
+    requestNativePermissionFailed: 'Failed to request native messaging permission',
+    previewNoHostConnect: 'Running in webpage preview mode; cannot connect to local host.',
+    previewNoHostConfig: 'Running in webpage preview mode; cannot update local host config.',
+    previewNoPairingRead: 'Running in webpage preview mode; cannot read pairing request.',
+    previewNoPairingSubmit: 'Running in webpage preview mode; cannot submit pairing decision.',
+    previewNoRevokeClient: 'Running in webpage preview mode; cannot disconnect client.',
+    previewNoExternalMcpPing: 'Running in webpage preview mode; cannot ping external MCP server.',
+    previewNoWorkflowStart: 'Running in webpage preview mode; start workflow recording in the Chrome extension.',
+    previewNoWorkflowStop: 'Running in webpage preview mode; cannot stop workflow recording.',
+    previewNoGifExport: 'Running in webpage preview mode; generate and view replay GIFs in the Chrome extension.',
+    previewNoScheduleRun: 'Running in webpage preview mode; cannot run scheduled tasks in background.',
+    previewNoSoundTest: 'Running in webpage preview mode; cannot play extension notification sound.'
+  },
+  mcpJson: {
+    invalidSyntax: 'Invalid JSON syntax; check quotes, commas, or brackets',
+    missingRootObject: 'Root object must contain an mcpServers field',
+    invalidServersField: 'mcpServers field must be a key-value object',
+    emptyServerKey: 'Found an empty MCP Server key name',
+    serverConfigNotObject: 'Server "{key}" configuration must be an object',
+    stdioMissingCommand: 'stdio server "{key}" is missing a valid command field',
+    remoteMissingUrl: 'Remote server "{key}" is missing a valid url field',
+    invalidEnvObject: 'env for server "{key}" must be a string key-value object'
+  },
+  speech: {
+    notAllowed: 'Microphone permission not granted; allow microphone access in the address bar or extension settings.',
+    serviceNotAllowed: 'Speech recognition is disabled in this browser environment.',
+    audioCapture: 'No microphone detected; check your audio input device connection.',
+    noSpeech: 'No speech detected; move closer to the microphone and try again.',
+    network: 'Speech recognition network error; check your connection and try again.',
+    unknownError: 'Speech dictation error occurred; please try again later.',
+    unsupported: 'Web Speech API dictation is not supported here; please type your prompt.',
+    startFailedWithDetail: 'Unable to start speech dictation: {detail}',
+    startFailedPermission: 'Unable to start speech dictation; check microphone permissions.'
+  },
+  shortcut: {
+    domainUnavailable: 'Shortcut {command} is restricted to {boundDomain}, and the current page domain is unavailable.',
+    domainMismatch: 'Shortcut {command} is bound to {boundDomain}, but the current page is {current}.',
+    everyHours: 'Every {hours}h',
+    everyMinutes: 'Every {minutes}m',
+    dailyAt: 'Daily {time}',
+    weekdaysAt: 'Weekdays {time}',
+    weeklyAt: 'Weekly ({days}) {time}',
+    weekdayJoiner: ', ',
+    weekdays: {
+      sun: 'Sun',
+      mon: 'Mon',
+      tue: 'Tue',
+      wed: 'Wed',
+      thu: 'Thu',
+      fri: 'Fri',
+      sat: 'Sat'
+    }
+  },
+  provider: {
+    experimentalWebDisabled: 'Web bridge is an experimental channel not enabled in this build; switch to another provider.',
+    disabled: 'Provider "{name}" is currently disabled',
+    missingApiKey: 'Provider "{name}" is missing an API Key',
+    missingGcpTarget: 'Provider "{name}" is missing GCP Project ID or Location',
+    missingVertexAuth: 'Provider "{name}" is missing Bearer Token and ADC proxy Base URL',
+    missingBaseUrl: 'Provider "{name}" is missing Base URL',
+    unsupportedProtocol: 'Unsupported provider protocol: {protocol}'
   }
 };

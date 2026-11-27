@@ -38,6 +38,8 @@ interface BrowserSpeechRecognition {
 
 type SpeechRecognitionConstructor = new () => BrowserSpeechRecognition;
 
+import { getT } from '../i18n';
+
 export interface SpeechDictationCallbacks {
   onTranscript?: (text: string, isFinal: boolean) => void;
   onStateChange?: (listening: boolean) => void;
@@ -72,21 +74,22 @@ export function isSpeechRecognitionSupported(): boolean {
 }
 
 export function mapSpeechErrorToChinese(code?: string): string {
+  const t = getT();
   switch (code) {
     case 'not-allowed':
-      return '未授予麦克风权限，请在浏览器地址栏或扩展设置中允许使用麦克风。';
+      return t('runtime.speech.notAllowed');
     case 'service-not-allowed':
-      return '当前浏览器环境禁用了语音识别服务，无法启动听写。';
+      return t('runtime.speech.serviceNotAllowed');
     case 'audio-capture':
-      return '未检测到可用麦克风设备，请检查音频输入设备连接。';
+      return t('runtime.speech.audioCapture');
     case 'no-speech':
-      return '未识别到有效语音内容，请靠近麦克风后重试。';
+      return t('runtime.speech.noSpeech');
     case 'network':
-      return '语音识别服务网络连接失败，请检查网络环境后重试。';
+      return t('runtime.speech.network');
     case 'aborted':
       return '';
     default:
-      return '语音听写发生异常，请稍后重试。';
+      return t('runtime.speech.unknownError');
   }
 }
 
@@ -119,9 +122,7 @@ export function createSpeechDictationController(
       const Ctor = getSpeechRecognitionConstructor();
       if (!Ctor) {
         callbacks.onStateChange?.(false);
-        callbacks.onError?.(
-          '当前环境不支持 Web Speech API 语音听写，请直接键入指令。'
-        );
+        callbacks.onError?.(getT()('runtime.speech.unsupported'));
         return;
       }
 
@@ -195,7 +196,9 @@ export function createSpeechDictationController(
         callbacks.onStateChange?.(false);
         const detail = err instanceof Error ? err.message : '';
         callbacks.onError?.(
-          detail ? `无法启动语音听写：${detail}` : '无法启动语音听写，请检查麦克风权限。'
+          detail
+            ? getT()('runtime.speech.startFailedWithDetail', { detail })
+            : getT()('runtime.speech.startFailedPermission')
         );
       }
     },

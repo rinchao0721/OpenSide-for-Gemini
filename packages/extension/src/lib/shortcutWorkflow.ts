@@ -3,8 +3,17 @@ import type {
   ScheduledTaskItem,
   ShortcutItem
 } from '@gemini-chrome/shared';
+import { getT } from '../i18n';
 
-const WEEKDAY_SHORT_NAMES = ['日', '一', '二', '三', '四', '五', '六'];
+const WEEKDAY_KEYS = [
+  'runtime.shortcut.weekdays.sun',
+  'runtime.shortcut.weekdays.mon',
+  'runtime.shortcut.weekdays.tue',
+  'runtime.shortcut.weekdays.wed',
+  'runtime.shortcut.weekdays.thu',
+  'runtime.shortcut.weekdays.fri',
+  'runtime.shortcut.weekdays.sat'
+] as const;
 
 /**
  * 规范化斜杠命令名称：去除空白并确保以 `/` 开头。
@@ -89,7 +98,10 @@ export function checkShortcutDomainMatch(
   if (!current) {
     return {
       ok: false,
-      reason: `快捷指令 ${shortcut.command} 仅限在 ${shortcut.boundDomain} 站点运行，当前页面域名不可用。`
+      reason: getT()('runtime.shortcut.domainUnavailable', {
+        command: shortcut.command,
+        boundDomain: shortcut.boundDomain ?? ''
+      })
     };
   }
 
@@ -99,7 +111,11 @@ export function checkShortcutDomainMatch(
 
   return {
     ok: false,
-    reason: `快捷指令 ${shortcut.command} 已绑定站点 ${shortcut.boundDomain}，当前页面为 ${current}，已阻止误触发。`
+    reason: getT()('runtime.shortcut.domainMismatch', {
+      command: shortcut.command,
+      boundDomain: shortcut.boundDomain ?? '',
+      current
+    })
   };
 }
 
@@ -178,15 +194,16 @@ export function formatScheduledTaskCronLabel(
     'scheduleType' | 'intervalMinutes' | 'timeOfDay' | 'weekdays'
   >
 ): string {
+  const t = getT();
   if (task.scheduleType === 'interval') {
     const mins =
       typeof task.intervalMinutes === 'number' && Number.isFinite(task.intervalMinutes)
         ? Math.max(1, Math.round(task.intervalMinutes))
         : 60;
     if (mins >= 60 && mins % 60 === 0) {
-      return `每 ${mins / 60} 小时`;
+      return t('runtime.shortcut.everyHours', { hours: mins / 60 });
     }
-    return `每 ${mins} 分钟`;
+    return t('runtime.shortcut.everyMinutes', { minutes: mins });
   }
 
   const time =
@@ -206,7 +223,7 @@ export function formatScheduledTaskCronLabel(
       : [];
     const days = rawDays.length > 0 ? rawDays : [1, 2, 3, 4, 5];
     if (days.length === 7) {
-      return `每天 ${time}`;
+      return t('runtime.shortcut.dailyAt', { time });
     }
     if (
       days.length === 5 &&
@@ -216,11 +233,13 @@ export function formatScheduledTaskCronLabel(
       days[3] === 4 &&
       days[4] === 5
     ) {
-      return `工作日 ${time}`;
+      return t('runtime.shortcut.weekdaysAt', { time });
     }
-    const labels = days.map((d) => WEEKDAY_SHORT_NAMES[d]).join('、');
-    return `每周${labels} ${time}`;
+    const labels = days
+      .map((d) => t(WEEKDAY_KEYS[d]))
+      .join(t('runtime.shortcut.weekdayJoiner'));
+    return t('runtime.shortcut.weeklyAt', { days: labels, time });
   }
 
-  return `每天 ${time}`;
+  return t('runtime.shortcut.dailyAt', { time });
 }

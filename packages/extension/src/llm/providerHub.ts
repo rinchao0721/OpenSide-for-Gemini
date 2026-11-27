@@ -7,6 +7,7 @@ import type {
   ProviderFetchModelsResult,
   ProviderPingResult
 } from '@gemini-chrome/shared';
+import { getT } from '../i18n';
 import {
   fetchAnthropicModels,
   pingAnthropicProvider,
@@ -56,19 +57,17 @@ export interface ResolvedModelTarget {
   modelId: string;
 }
 
-const EXPERIMENTAL_WEB_DISABLED_MESSAGE =
-  '网页桥接为实验性通道，当前构建版本暂未启用，请切换至其他可用服务商。';
-
 /**
  * 校验服务商是否已启用且具备可用凭证或代理配置。
  */
 export function checkProviderCredentials(
   provider: ProviderConfig
 ): CredentialCheckResult {
+  const t = getT();
   if (!provider.enabled) {
     return {
       ok: false,
-      reason: `服务商「${provider.name}」当前未启用`,
+      reason: t('runtime.provider.disabled', { name: provider.name }),
       code: 'disabled',
       providerName: provider.name
     };
@@ -83,7 +82,7 @@ export function checkProviderCredentials(
     }
     return {
       ok: false,
-      reason: EXPERIMENTAL_WEB_DISABLED_MESSAGE,
+      reason: t('runtime.provider.experimentalWebDisabled'),
       code: 'experimentalDisabled',
       providerName: provider.name
     };
@@ -97,7 +96,7 @@ export function checkProviderCredentials(
     if (!provider.apiKey?.trim()) {
       return {
         ok: false,
-        reason: `服务商「${provider.name}」缺少 API Key`,
+        reason: t('runtime.provider.missingApiKey', { name: provider.name }),
         code: 'missingApiKey',
         providerName: provider.name
       };
@@ -109,7 +108,7 @@ export function checkProviderCredentials(
     if (!provider.gcpProjectId?.trim() || !provider.gcpLocation?.trim()) {
       return {
         ok: false,
-        reason: `服务商「${provider.name}」缺少 GCP Project ID 或区域（Location）`,
+        reason: t('runtime.provider.missingGcpTarget', { name: provider.name }),
         code: 'missingGcpTarget',
         providerName: provider.name
       };
@@ -120,7 +119,7 @@ export function checkProviderCredentials(
     if (!hasToken && !hasAdcProxy) {
       return {
         ok: false,
-        reason: `服务商「${provider.name}」缺少 Bearer Token，且未配置 ADC 本地代理 Base URL`,
+        reason: t('runtime.provider.missingVertexAuth', { name: provider.name }),
         code: 'missingVertexAuth',
         providerName: provider.name
       };
@@ -132,7 +131,7 @@ export function checkProviderCredentials(
     if (!provider.baseUrl?.trim()) {
       return {
         ok: false,
-        reason: `服务商「${provider.name}」缺少 Base URL`,
+        reason: t('runtime.provider.missingBaseUrl', { name: provider.name }),
         code: 'missingBaseUrl',
         providerName: provider.name
       };
@@ -142,7 +141,7 @@ export function checkProviderCredentials(
     if (!allowEmpty && !provider.apiKey?.trim()) {
       return {
         ok: false,
-        reason: `服务商「${provider.name}」缺少 API Key`,
+        reason: t('runtime.provider.missingApiKey', { name: provider.name }),
         code: 'missingApiKey',
         providerName: provider.name
       };
@@ -152,7 +151,9 @@ export function checkProviderCredentials(
 
   return {
     ok: false,
-    reason: `不支持的服务商协议: ${String(provider.protocol)}`,
+    reason: t('runtime.provider.unsupportedProtocol', {
+      protocol: String(provider.protocol)
+    }),
     code: 'unsupportedProtocol',
     providerName: provider.name
   };
@@ -212,13 +213,15 @@ export async function streamCompletion(
       ) {
         return streamGeminiWebBridgeCompletion(req, onEvent);
       }
-      throw new LlmProviderError(EXPERIMENTAL_WEB_DISABLED_MESSAGE, {
+      throw new LlmProviderError(getT()('runtime.provider.experimentalWebDisabled'), {
         statusCode: 501,
         retryable: false
       });
     default:
       throw new LlmProviderError(
-        `暂不支持的服务商协议: ${String(req.provider.protocol)}`,
+        getT()('runtime.provider.unsupportedProtocol', {
+          protocol: String(req.provider.protocol)
+        }),
         { statusCode: 400, retryable: false }
       );
   }
@@ -258,7 +261,7 @@ export async function pingProvider(
           return {
             ok: false,
             latencyMs: 0,
-            error: `服务商「${provider.name}」当前未启用`
+            error: getT()('runtime.provider.disabled', { name: provider.name })
           };
         }
         return pingGeminiWebBridgeProvider(provider);
@@ -267,13 +270,15 @@ export async function pingProvider(
         ok: false,
         latencyMs: 0,
         statusCode: 501,
-        error: EXPERIMENTAL_WEB_DISABLED_MESSAGE
+        error: getT()('runtime.provider.experimentalWebDisabled')
       };
     default:
       return {
         ok: false,
         latencyMs: 0,
-        error: `暂不支持的服务商协议: ${String(provider.protocol)}`
+        error: getT()('runtime.provider.unsupportedProtocol', {
+          protocol: String(provider.protocol)
+        })
       };
   }
 }
@@ -304,7 +309,7 @@ export async function fetchProviderModels(
             ok: false,
             models: [],
             latencyMs: 0,
-            error: `服务商「${provider.name}」当前未启用`
+            error: getT()('runtime.provider.disabled', { name: provider.name })
           };
         }
         return fetchGeminiWebBridgeModels(provider);
@@ -313,14 +318,16 @@ export async function fetchProviderModels(
         ok: false,
         models: [],
         latencyMs: 0,
-        error: EXPERIMENTAL_WEB_DISABLED_MESSAGE
+        error: getT()('runtime.provider.experimentalWebDisabled')
       };
     default:
       return {
         ok: false,
         models: [],
         latencyMs: 0,
-        error: `暂不支持的服务商协议: ${String(provider.protocol)}`
+        error: getT()('runtime.provider.unsupportedProtocol', {
+          protocol: String(provider.protocol)
+        })
       };
   }
 }

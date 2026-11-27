@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { getT } from '../../i18n';
 import {
   createProviderFromPreset,
   DEFAULT_PROFILES,
@@ -387,7 +388,7 @@ describe('providers & providerHub', () => {
       models: []
     });
     expect(webPing.ok).toBe(false);
-    expect(webPing.error).toContain('实验性通道');
+    expect(webPing.error).toBe(getT()('runtime.provider.experimentalWebDisabled'));
 
     expect(
       resolveProviderAndModel([GEMINI_PROVIDER], {
@@ -699,7 +700,9 @@ describe('providers & providerHub', () => {
       expect(checkProviderCredentials(webProvider).ok).toBe(false);
       const disabledPing = await pingProvider(webProvider);
       expect(disabledPing.ok).toBe(false);
-      expect(disabledPing.error).toContain('当前未启用');
+      expect(disabledPing.error).toBe(
+        getT()('runtime.provider.disabled', { name: webProvider.name })
+      );
 
       // 用户显式启用后放行并拉取本地模型列表
       const enabledWebProvider: ProviderConfig = { ...webProvider, enabled: true };

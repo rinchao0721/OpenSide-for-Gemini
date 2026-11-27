@@ -18,6 +18,7 @@ import {
   type ToolExecutionResult,
   type WorkflowRecordingState
 } from '@gemini-chrome/shared';
+import { getT } from '../i18n';
 
 const RESTRICTED_PREFIXES = [
   'chrome://',
@@ -100,7 +101,7 @@ export async function getActiveTabInfo(): Promise<ActiveTabInfo> {
     tabId: null,
     url: 'https://github.com/trending',
     domain: 'github.com',
-    title: '当前浏览页面（预览模式）',
+    title: getT()('runtime.chrome.previewPageTitle'),
     injectable: false
   };
 }
@@ -125,7 +126,7 @@ export async function ensureTabGroupForActiveTab(
     title,
     tabId
   });
-  return response ?? { ok: false, error: '未收到 Service Worker 响应' };
+  return response ?? { ok: false, error: getT()('runtime.chrome.noSwResponse') };
 }
 
 export async function updateTabGroupTitles(title: string): Promise<boolean> {
@@ -220,7 +221,7 @@ export async function executeEngineTool(
     durationMs: 0,
     tabId: request.tabId,
     errorCode: 'UNKNOWN',
-    error: '当前处于普通网页预览环境，请在 Chrome 中加载扩展后再实机执行引擎工具。'
+    error: getT()('runtime.chrome.previewNeedExtensionForTools')
   };
 }
 
@@ -231,14 +232,14 @@ export async function detachAllEngineTabs(): Promise<{
   if (!hasChromeRuntime()) {
     return {
       ok: false,
-      error: '当前处于普通网页预览环境，无法操作 Chrome Debugger。'
+      error: getT()('runtime.chrome.previewNoDebugger')
     };
   }
   const response = await sendRuntimeMessage<{ ok?: boolean; error?: string }>({
     type: 'ENGINE_DETACH_ALL'
   });
   if (!response) {
-    return { ok: false, error: '未收到 Service Worker 响应' };
+    return { ok: false, error: getT()('runtime.chrome.noSwResponse') };
   }
   return { ok: Boolean(response.ok), error: response.error };
 }
@@ -278,7 +279,7 @@ export async function requestNativeMessagingPermission(): Promise<{
     return {
       ok: false,
       granted: false,
-      error: '当前处于普通网页预览环境，请在 Chrome 扩展中授权。'
+      error: getT()('runtime.chrome.previewNeedExtensionPermission')
     };
   }
   try {
@@ -290,7 +291,10 @@ export async function requestNativeMessagingPermission(): Promise<{
     return {
       ok: false,
       granted: false,
-      error: err instanceof Error ? err.message : '申请本机通信权限失败'
+      error:
+        err instanceof Error
+          ? err.message
+          : getT()('runtime.chrome.requestNativePermissionFailed')
     };
   }
 }
@@ -309,7 +313,7 @@ export async function reconnectBridge(): Promise<BridgeRuntimeState> {
   if (!hasChromeRuntime()) {
     return {
       ...getDefaultBridgeRuntimeState(),
-      lastError: '当前处于普通网页预览环境，无法连接本地宿主。'
+      lastError: getT()('runtime.chrome.previewNoHostConnect')
     };
   }
   const response = await sendRuntimeMessage<BridgeRuntimeState>({
@@ -318,7 +322,7 @@ export async function reconnectBridge(): Promise<BridgeRuntimeState> {
   return (
     response ?? {
       ...getDefaultBridgeRuntimeState(),
-      lastError: '未收到 Service Worker 响应'
+      lastError: getT()('runtime.chrome.noSwResponse')
     }
   );
 }
@@ -330,7 +334,7 @@ export async function updateBridgeConfig(
   if (!hasChromeRuntime()) {
     return {
       ok: false,
-      error: '当前处于普通网页预览环境，无法更新本地宿主配置。'
+      error: getT()('runtime.chrome.previewNoHostConfig')
     };
   }
   const response = await sendRuntimeMessage<{ ok?: boolean; error?: string }>({
@@ -339,7 +343,7 @@ export async function updateBridgeConfig(
     localServerEnabled
   });
   if (!response) {
-    return { ok: false, error: '未收到 Service Worker 响应' };
+    return { ok: false, error: getT()('runtime.chrome.noSwResponse') };
   }
   return { ok: Boolean(response.ok), error: response.error };
 }
@@ -353,7 +357,7 @@ export async function getPairingInfo(requestId?: string): Promise<{
     return {
       ok: false,
       pairing: null,
-      error: '当前处于普通网页预览环境，无法读取配对请求。'
+      error: getT()('runtime.chrome.previewNoPairingRead')
     };
   }
   const response = await sendRuntimeMessage<{
@@ -365,7 +369,7 @@ export async function getPairingInfo(requestId?: string): Promise<{
     requestId
   });
   if (!response) {
-    return { ok: false, pairing: null, error: '未收到 Service Worker 响应' };
+    return { ok: false, pairing: null, error: getT()('runtime.chrome.noSwResponse') };
   }
   return {
     ok: Boolean(response.ok),
@@ -382,7 +386,7 @@ export async function submitPairingDecision(
   if (!hasChromeRuntime()) {
     return {
       ok: false,
-      error: '当前处于普通网页预览环境，无法提交配对决定。'
+      error: getT()('runtime.chrome.previewNoPairingSubmit')
     };
   }
   const response = await sendRuntimeMessage<{
@@ -396,7 +400,7 @@ export async function submitPairingDecision(
     pairCode
   });
   if (!response) {
-    return { ok: false, error: '未收到 Service Worker 响应' };
+    return { ok: false, error: getT()('runtime.chrome.noSwResponse') };
   }
   return {
     ok: Boolean(response.ok),
@@ -411,7 +415,7 @@ export async function revokeBridgeClient(
   if (!hasChromeRuntime()) {
     return {
       ok: false,
-      error: '当前处于普通网页预览环境，无法断开客户端连接。'
+      error: getT()('runtime.chrome.previewNoRevokeClient')
     };
   }
   const response = await sendRuntimeMessage<{ ok?: boolean; error?: string }>({
@@ -419,7 +423,7 @@ export async function revokeBridgeClient(
     clientId
   });
   if (!response) {
-    return { ok: false, error: '未收到 Service Worker 响应' };
+    return { ok: false, error: getT()('runtime.chrome.noSwResponse') };
   }
   return { ok: Boolean(response.ok), error: response.error };
 }
@@ -436,7 +440,7 @@ export async function pingExternalMcpServer(server: McpServerEntry): Promise<{
       ok: false,
       latencyMs: 0,
       toolCount: 0,
-      error: '当前处于普通网页预览环境，无法测活外部 MCP 服务。'
+      error: getT()('runtime.chrome.previewNoExternalMcpPing')
     };
   }
   const response = await sendRuntimeMessage<{
@@ -454,7 +458,7 @@ export async function pingExternalMcpServer(server: McpServerEntry): Promise<{
       ok: false,
       latencyMs: 0,
       toolCount: 0,
-      error: '未收到 Service Worker 响应'
+      error: getT()('runtime.chrome.noSwResponse')
     };
   }
   return {
@@ -500,7 +504,7 @@ export async function startWorkflowRecording(tabId?: number): Promise<{
   if (!hasChromeRuntime()) {
     return {
       ok: false,
-      error: '当前处于普通网页预览环境，请在 Chrome 扩展中启动工作流录制。'
+      error: getT()('runtime.chrome.previewNoWorkflowStart')
     };
   }
   const response = await sendRuntimeMessage<{
@@ -512,7 +516,7 @@ export async function startWorkflowRecording(tabId?: number): Promise<{
     tabId
   });
   if (!response) {
-    return { ok: false, error: '未收到 Service Worker 响应' };
+    return { ok: false, error: getT()('runtime.chrome.noSwResponse') };
   }
   return {
     ok: Boolean(response.ok),
@@ -537,7 +541,7 @@ export async function stopWorkflowRecording(): Promise<{
       compiledPrompt: '',
       suggestedTitle: '',
       suggestedCommand: '',
-      error: '当前处于普通网页预览环境，无法停止工作流录制。'
+      error: getT()('runtime.chrome.previewNoWorkflowStop')
     };
   }
   const response = await sendRuntimeMessage<{
@@ -558,7 +562,7 @@ export async function stopWorkflowRecording(): Promise<{
       compiledPrompt: '',
       suggestedTitle: '',
       suggestedCommand: '',
-      error: '未收到 Service Worker 响应'
+      error: getT()('runtime.chrome.noSwResponse')
     };
   }
   return {
@@ -603,7 +607,7 @@ export async function exportSessionGif(sessionId?: string): Promise<{
   if (!hasChromeRuntime()) {
     return {
       ok: false,
-      error: '当前处于普通网页预览环境，请在 Chrome 扩展中生成并查看回放 GIF。'
+      error: getT()('runtime.chrome.previewNoGifExport')
     };
   }
   const response = await sendRuntimeMessage<{
@@ -616,7 +620,7 @@ export async function exportSessionGif(sessionId?: string): Promise<{
     sessionId
   });
   if (!response) {
-    return { ok: false, error: '未收到 Service Worker 响应' };
+    return { ok: false, error: getT()('runtime.chrome.noSwResponse') };
   }
   return {
     ok: Boolean(response.ok),
@@ -642,7 +646,7 @@ export async function syncScheduledTasks(): Promise<{
     type: 'SCHEDULED_TASKS_SYNC'
   });
   if (!response) {
-    return { ok: false, error: '未收到 Service Worker 响应' };
+    return { ok: false, error: getT()('runtime.chrome.noSwResponse') };
   }
   return {
     ok: Boolean(response.ok),
@@ -660,7 +664,7 @@ export async function runScheduledTaskNow(taskId: string): Promise<{
   if (!hasChromeRuntime()) {
     return {
       ok: false,
-      error: '当前处于普通网页预览环境，无法在后台试跑定时任务。'
+      error: getT()('runtime.chrome.previewNoScheduleRun')
     };
   }
   const response = await sendRuntimeMessage<{
@@ -673,7 +677,7 @@ export async function runScheduledTaskNow(taskId: string): Promise<{
     taskId
   });
   if (!response) {
-    return { ok: false, error: '未收到 Service Worker 响应' };
+    return { ok: false, error: getT()('runtime.chrome.noSwResponse') };
   }
   return {
     ok: Boolean(response.ok),
@@ -690,7 +694,7 @@ export async function testNotificationSound(tone?: NotificationTone): Promise<{
   if (!hasChromeRuntime()) {
     return {
       ok: false,
-      error: '当前处于普通网页预览环境，无法播放扩展提示音。'
+      error: getT()('runtime.chrome.previewNoSoundTest')
     };
   }
   const response = await sendRuntimeMessage<{
@@ -701,7 +705,7 @@ export async function testNotificationSound(tone?: NotificationTone): Promise<{
     tone
   });
   if (!response) {
-    return { ok: false, error: '未收到 Service Worker 响应' };
+    return { ok: false, error: getT()('runtime.chrome.noSwResponse') };
   }
   return { ok: Boolean(response.ok), error: response.error };
 }

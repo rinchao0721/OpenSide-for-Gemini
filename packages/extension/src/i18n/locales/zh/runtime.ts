@@ -137,5 +137,73 @@ export const runtime = {
     cliDetectedReady: '已检测到本机 Gemini CLI，可直接调用',
     cliHostOnlineNoCmd: '本地宿主已在线，未检测到本机 gemini 命令',
     cliHostOffline: '未连接本地宿主，请先安装并连接 Native Messaging Host'
+  },
+  chrome: {
+    previewPageTitle: '当前浏览页面（预览模式）',
+    noSwResponse: '未收到 Service Worker 响应',
+    previewNeedExtensionForTools: '当前处于普通网页预览环境，请在 Chrome 中加载扩展后再实机执行引擎工具。',
+    previewNoDebugger: '当前处于普通网页预览环境，无法操作 Chrome Debugger。',
+    previewNeedExtensionPermission: '当前处于普通网页预览环境，请在 Chrome 扩展中授权。',
+    requestNativePermissionFailed: '申请本机通信权限失败',
+    previewNoHostConnect: '当前处于普通网页预览环境，无法连接本地宿主。',
+    previewNoHostConfig: '当前处于普通网页预览环境，无法更新本地宿主配置。',
+    previewNoPairingRead: '当前处于普通网页预览环境，无法读取配对请求。',
+    previewNoPairingSubmit: '当前处于普通网页预览环境，无法提交配对决定。',
+    previewNoRevokeClient: '当前处于普通网页预览环境，无法断开客户端连接。',
+    previewNoExternalMcpPing: '当前处于普通网页预览环境，无法测活外部 MCP 服务。',
+    previewNoWorkflowStart: '当前处于普通网页预览环境，请在 Chrome 扩展中启动工作流录制。',
+    previewNoWorkflowStop: '当前处于普通网页预览环境，无法停止工作流录制。',
+    previewNoGifExport: '当前处于普通网页预览环境，请在 Chrome 扩展中生成并查看回放 GIF。',
+    previewNoScheduleRun: '当前处于普通网页预览环境，无法在后台试跑定时任务。',
+    previewNoSoundTest: '当前处于普通网页预览环境，无法播放扩展提示音。'
+  },
+  mcpJson: {
+    invalidSyntax: 'JSON 语法有误，请检查引号、逗号或括号匹配',
+    missingRootObject: '根节点必须包含 mcpServers 对象',
+    invalidServersField: 'mcpServers 字段必须为键值对象',
+    emptyServerKey: '存在空名称的 MCP Server 键名',
+    serverConfigNotObject: '服务器 "{key}" 配置必须为对象',
+    stdioMissingCommand: 'stdio 服务器 "{key}" 缺少有效的 command 字段',
+    remoteMissingUrl: '远程服务器 "{key}" 缺少有效的 url 字段',
+    invalidEnvObject: '服务器 "{key}" 的 env 必须为字符串键值对象'
+  },
+  speech: {
+    notAllowed: '未授予麦克风权限，请在浏览器地址栏或扩展设置中允许使用麦克风。',
+    serviceNotAllowed: '当前浏览器环境禁用了语音识别服务，无法启动听写。',
+    audioCapture: '未检测到可用麦克风设备，请检查音频输入设备连接。',
+    noSpeech: '未识别到有效语音内容，请靠近麦克风后重试。',
+    network: '语音识别服务网络连接失败，请检查网络环境后重试。',
+    unknownError: '语音听写发生异常，请稍后重试。',
+    unsupported: '当前环境不支持 Web Speech API 语音听写，请直接键入指令。',
+    startFailedWithDetail: '无法启动语音听写：{detail}',
+    startFailedPermission: '无法启动语音听写，请检查麦克风权限。'
+  },
+  shortcut: {
+    domainUnavailable: '快捷指令 {command} 仅限在 {boundDomain} 站点运行，当前页面域名不可用。',
+    domainMismatch: '快捷指令 {command} 已绑定站点 {boundDomain}，当前页面为 {current}，已阻止误触发。',
+    everyHours: '每 {hours} 小时',
+    everyMinutes: '每 {minutes} 分钟',
+    dailyAt: '每天 {time}',
+    weekdaysAt: '工作日 {time}',
+    weeklyAt: '每周{days} {time}',
+    weekdayJoiner: '、',
+    weekdays: {
+      sun: '日',
+      mon: '一',
+      tue: '二',
+      wed: '三',
+      thu: '四',
+      fri: '五',
+      sat: '六'
+    }
+  },
+  provider: {
+    experimentalWebDisabled: '网页桥接为实验性通道，当前构建版本暂未启用，请切换至其他可用服务商。',
+    disabled: '服务商「{name}」当前未启用',
+    missingApiKey: '服务商「{name}」缺少 API Key',
+    missingGcpTarget: '服务商「{name}」缺少 GCP Project ID 或区域（Location）',
+    missingVertexAuth: '服务商「{name}」缺少 Bearer Token，且未配置 ADC 本地代理 Base URL',
+    missingBaseUrl: '服务商「{name}」缺少 Base URL',
+    unsupportedProtocol: '不支持的服务商协议: {protocol}'
   }
 } as const;
