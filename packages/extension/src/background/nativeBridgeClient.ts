@@ -28,6 +28,7 @@ const DEFAULT_RPC_TIMEOUT_MS = 15_000;
 const EXTERNAL_TOOL_CALL_TIMEOUT_MS = 75_000;
 export const MCP_PERMISSION_WAIT_TIMEOUT_MS = 60_000;
 export const MCP_PERMISSION_NOTIFICATION_PREFIX = 'gemini_mcp_perm::';
+export const MAX_PAIRING_ATTEMPTS = 5;
 const EXTERNAL_TOOLS_CACHE_TTL_MS = 5_000;
 const DEFAULT_RECONNECT_BASE_MS = 1_000;
 const DEFAULT_RECONNECT_MAX_MS = 16_000;
@@ -375,6 +376,8 @@ export class NativeBridgeClient {
   private readonly chunkAssembler = new BridgeChunkAssembler();
   private readonly pendingRpcs = new Map<string, PendingRpcEntry<HostToBridgeMessage>>();
   private readonly pendingPairings = new Map<string, BridgePairingRequest>();
+  private readonly pairingFailureCounts = new Map<string, number>();
+  private readonly rejectedByAttempts = new Set<string>();
   private readonly cliRunListeners = new Map<
     string,
     (event: CliStreamChunkEvent) => void
@@ -626,6 +629,12 @@ export class NativeBridgeClient {
     );
   }
 
+  wasPairingRejectedForAttempts(requestId: string): boolean {
+    const normalizedId = requestId.trim();
+    if (!normalizedId) return false;
+    return this.rejectedByAttempts.has(normalizedId);
+  }
+
   resolvePairingDecision(
     requestId: string,
     approved: boolean,
@@ -646,9 +655,32 @@ export class NativeBridgeClient {
         !inputCode ||
         !constantTimeEqual(normalizePairCode(pending.pairCode), inputCode)
       ) {
+        if (pending) {
+          const nextCount = (this.pairingFailureCounts.get(normalizedId) ?? 0) + 1;
+          this.pairingFailureCounts.set(normalizedId, nextCount);
+          if (nextCount >= MAX_PAIRING_ATTEMPTS) {
+            this.rejectedByAttempts.add(normalizedId);
+            this.pairingFailureCounts.delete(normalizedId);
+            this.postToHost({
+              type: 'BRIDGE_PAIRING_DECISION',
+              requestId: normalizedId,
+              approved: false
+            });
+            this.pendingPairings.delete(normalizedId);
+            this.runtimeState = {
+              ...this.runtimeState,
+              pendingPairings: this.runtimeState.pendingPairings.filter(
+                (item) => item.requestId !== normalizedId
+              )
+            };
+            this.emitStateUpdate();
+          }
+        }
         return false;
       }
     }
+    this.pairingFailureCounts.delete(normalizedId);
+    this.rejectedByAttempts.delete(normalizedId);
     const sent = this.postToHost({
       type: 'BRIDGE_PAIRING_DECISION',
       requestId: normalizedId,
@@ -1176,6 +1208,11 @@ export class NativeBridgeClient {
       }
 
       case 'BRIDGE_PAIRING_REQUEST': {
+        const alreadyPending =
+          this.pendingPairings.has(msg.pairing.requestId) ||
+          Array.from(this.pendingPairings.values()).some(
+            (item) => item.clientName === msg.pairing.clientName
+          );
         this.pendingPairings.set(msg.pairing.requestId, msg.pairing);
         if (
           !this.runtimeState.pendingPairings.some(
@@ -1188,7 +1225,9 @@ export class NativeBridgeClient {
           };
           this.emitStateUpdate();
         }
-        void this.deps.openPairingTab(msg.pairing).catch(() => {});
+        if (!alreadyPending) {
+          void this.deps.openPairingTab(msg.pairing).catch(() => {});
+        }
         break;
       }
 
@@ -1545,6 +1584,8 @@ export class NativeBridgeClient {
   private cleanupAfterDisconnect(reason?: string, preservePermission = true): void {
     this.chunkAssembler.clear();
     this.pendingPairings.clear();
+    this.pairingFailureCounts.clear();
+    this.rejectedByAttempts.clear();
     this.externalToolCache.clear();
     this.externalToolCacheAt = 0;
     this.pendingCliStarts.clear();

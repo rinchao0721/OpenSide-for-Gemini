@@ -555,16 +555,24 @@ chrome.runtime.onMessage.addListener(
         message.approved,
         message.pairCode
       );
-      sendResponse(
-        ok
-          ? { ok: true }
-          : {
-              ok: false,
-              error: message.approved
-                ? '配对码校验失败或请求已失效，请核对终端显示的配对码'
-                : '未连接到本地桥接宿主或配对请求已失效'
-            }
-      );
+      if (ok) {
+        sendResponse({ ok: true });
+      } else if (
+        nativeBridgeClient.wasPairingRejectedForAttempts(message.requestId)
+      ) {
+        sendResponse({
+          ok: false,
+          locked: true,
+          error: '配对码错误次数过多，本次配对已拒绝'
+        });
+      } else {
+        sendResponse({
+          ok: false,
+          error: message.approved
+            ? '配对码校验失败或请求已失效，请核对终端显示的配对码'
+            : '未连接到本地桥接宿主或配对请求已失效'
+        });
+      }
       return false;
     }
 

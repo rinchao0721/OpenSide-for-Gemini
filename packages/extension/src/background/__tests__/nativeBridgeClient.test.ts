@@ -849,4 +849,46 @@ describe('nativeBridgeClient', () => {
       }
     });
   });
+
+  it('配对码连续输错 5 次自动发送拒绝决策并清除请求', () => {
+    const mockPort = createMockNativePort();
+    const client = new NativeBridgeClient({
+      connectNative: () => mockPort.port,
+      loadBridgeSettings: async () => ({ wsPort: 39412, localServerEnabled: true }),
+      onBroadcastRuntimeMessage: () => {},
+      openPairingTab: async () => {}
+    });
+
+    client.connect();
+    mockPort.emitFromHost({
+      type: 'BRIDGE_PAIRING_REQUEST',
+      pairing: {
+        requestId: 'pair-lock-1',
+        clientName: 'Bad Client',
+        pairCode: 'GMC-1234',
+        origin: 'ws://127.0.0.1:39412',
+        createdAt: Date.now()
+      }
+    } satisfies HostToBridgeMessage);
+
+    for (let i = 0; i < 4; i++) {
+      expect(client.resolvePairingDecision('pair-lock-1', true, 'GMC-0000')).toBe(
+        false
+      );
+      expect(client.getPairingInfo('pair-lock-1')).not.toBeNull();
+      expect(client.wasPairingRejectedForAttempts('pair-lock-1')).toBe(false);
+    }
+
+    // 第 5 次输错自动发送拒绝并清除
+    expect(client.resolvePairingDecision('pair-lock-1', true, 'GMC-0000')).toBe(
+      false
+    );
+    expect(client.getPairingInfo('pair-lock-1')).toBeNull();
+    expect(client.wasPairingRejectedForAttempts('pair-lock-1')).toBe(true);
+    expect(mockPort.postedMessages).toContainEqual({
+      type: 'BRIDGE_PAIRING_DECISION',
+      requestId: 'pair-lock-1',
+      approved: false
+    });
+  });
 });

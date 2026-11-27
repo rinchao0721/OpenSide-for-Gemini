@@ -96,6 +96,9 @@ export function PairingApp() {
         approved ? trimmedCode : undefined
       );
       if (!res.ok) {
+        if (res.locked) {
+          setDecision('rejected');
+        }
         setErrorMessage(res.error || '提交配对决策失败，请确认宿主连接状态。');
         return;
       }
