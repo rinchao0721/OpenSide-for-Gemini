@@ -14,7 +14,8 @@ export default defineConfig({
         options: resolve(__dirname, 'options.html'),
         pairing: resolve(__dirname, 'pairing.html'),
         blocked: resolve(__dirname, 'blocked.html'),
-        offscreen: resolve(__dirname, 'offscreen.html')
+        offscreen: resolve(__dirname, 'offscreen.html'),
+        gif_viewer: resolve(__dirname, 'gif_viewer.html')
       }
     }
   }

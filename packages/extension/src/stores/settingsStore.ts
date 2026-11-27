@@ -21,7 +21,9 @@ import {
   type PermissionMode,
   type ProviderConfig,
   type ProviderPreset,
+  type ScheduledRunStatus,
   type ScheduledTaskItem,
+  type ScheduleType,
   type SecurityConfig,
   type ShortcutItem
 } from '@gemini-chrome/shared';
@@ -33,8 +35,13 @@ import {
   pingExternalMcpServer,
   reconnectBridge as reconnectBridgeRuntime,
   revokeBridgeClient as revokeBridgeClientRuntime,
+  syncScheduledTasks,
   updateBridgeConfig
 } from '../lib/chrome';
+import {
+  formatScheduledTaskCronLabel,
+  normalizeSlashCommand
+} from '../lib/shortcutWorkflow';
 import {
   fetchProviderModels as fetchProviderModelsRemote,
   pingProvider as pingProviderRemote
@@ -148,6 +155,82 @@ function resolveRoleFallback(ref: ModelRef, providers: ProviderConfig[]): ModelR
   };
 }
 
+function sanitizeScheduledTaskItem(
+  raw: Partial<ScheduledTaskItem>,
+  idx: number
+): ScheduledTaskItem {
+  const rawLabel = typeof raw.cronLabel === 'string' ? raw.cronLabel : '';
+  const cleanedLabel = rawLabel.replace(/\s*·?\s*chrome\.alarms/gi, '').trim();
+
+  const scheduleType: ScheduleType =
+    raw.scheduleType === 'interval' ||
+    raw.scheduleType === 'daily' ||
+    raw.scheduleType === 'weekly'
+      ? raw.scheduleType
+      : cleanedLabel.includes('分钟') || cleanedLabel.includes('小时')
+        ? 'interval'
+        : 'daily';
+
+  const intervalMinutes =
+    typeof raw.intervalMinutes === 'number' && Number.isFinite(raw.intervalMinutes)
+      ? Math.max(1, Math.round(raw.intervalMinutes))
+      : 60;
+
+  const timeOfDay =
+    typeof raw.timeOfDay === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(raw.timeOfDay)
+      ? raw.timeOfDay
+      : '09:00';
+
+  const filteredWeekdays = Array.isArray(raw.weekdays)
+    ? Array.from(
+        new Set(
+          raw.weekdays.filter(
+            (d) => typeof d === 'number' && Number.isInteger(d) && d >= 0 && d <= 6
+          )
+        )
+      ).sort((a, b) => a - b)
+    : [];
+
+  const weekdays =
+    scheduleType === 'weekly'
+      ? filteredWeekdays.length > 0
+        ? filteredWeekdays
+        : [1, 2, 3, 4, 5]
+      : filteredWeekdays.length > 0
+        ? filteredWeekdays
+        : undefined;
+
+  const executionMode = raw.executionMode === 'notify_only' ? 'notify_only' : 'silent';
+  const playSound = typeof raw.playSound === 'boolean' ? raw.playSound : false;
+
+  const computedLabel = formatScheduledTaskCronLabel({
+    scheduleType,
+    intervalMinutes,
+    timeOfDay,
+    weekdays
+  });
+  const cronLabel =
+    !cleanedLabel || /chrome\.alarms/i.test(rawLabel) ? computedLabel : cleanedLabel;
+
+  return {
+    id: typeof raw.id === 'string' && raw.id ? raw.id : `task-${idx + 1}`,
+    title: typeof raw.title === 'string' ? raw.title : '未命名定时任务',
+    cronLabel,
+    prompt: typeof raw.prompt === 'string' ? raw.prompt : '',
+    enabled: Boolean(raw.enabled),
+    lastRunAt: typeof raw.lastRunAt === 'string' ? raw.lastRunAt : '尚未执行',
+    scheduleType,
+    intervalMinutes,
+    timeOfDay,
+    weekdays,
+    executionMode,
+    playSound,
+    lastRunStatus: raw.lastRunStatus,
+    lastRunSummary: raw.lastRunSummary,
+    lastRunTimestamp: raw.lastRunTimestamp
+  };
+}
+
 /**
  * 清洗并平滑迁移本地持久化配置，保留既有密钥、模型与白名单设置。
  */
@@ -231,6 +314,19 @@ export function sanitizeSnapshot(
     connectedClients: []
   };
 
+  const shortcuts: ShortcutItem[] = Array.isArray(raw.shortcuts)
+    ? raw.shortcuts.map((item, idx) => ({
+        ...item,
+        id: item.id || `sc-${idx + 1}`,
+        command: normalizeSlashCommand(item.command) || item.command || '/cmd',
+        runCount: typeof item.runCount === 'number' ? item.runCount : 0
+      }))
+    : defaults.shortcuts;
+
+  const scheduledTasks: ScheduledTaskItem[] = Array.isArray(raw.scheduledTasks)
+    ? raw.scheduledTasks.map((task, idx) => sanitizeScheduledTaskItem(task, idx))
+    : defaults.scheduledTasks;
+
   return {
     themeMode: raw.themeMode === 'dark' ? 'dark' : 'light',
     providers,
@@ -239,10 +335,8 @@ export function sanitizeSnapshot(
     mcpBridgeStatus,
     mcpServers: Array.isArray(raw.mcpServers) ? raw.mcpServers : defaults.mcpServers,
     security: raw.security ?? defaults.security,
-    shortcuts: Array.isArray(raw.shortcuts) ? raw.shortcuts : defaults.shortcuts,
-    scheduledTasks: Array.isArray(raw.scheduledTasks)
-      ? raw.scheduledTasks
-      : defaults.scheduledTasks
+    shortcuts,
+    scheduledTasks
   };
 }
 
@@ -444,8 +538,28 @@ export interface SettingsStoreState extends PersistedSettings {
   setRedactSensitiveFields: (enabled: boolean) => void;
   toggleShortcut: (shortcutId: string) => void;
   addShortcut: (item: Omit<ShortcutItem, 'id' | 'runCount'>) => void;
+  updateShortcut: (
+    shortcutId: string,
+    patch: Partial<Omit<ShortcutItem, 'id'>>
+  ) => void;
+  incrementShortcutRunCount: (shortcutId: string) => void;
   removeShortcut: (shortcutId: string) => void;
   toggleScheduledTask: (taskId: string) => void;
+  addScheduledTask: (
+    item: Omit<
+      ScheduledTaskItem,
+      'id' | 'lastRunAt' | 'lastRunStatus' | 'lastRunSummary' | 'lastRunTimestamp'
+    >
+  ) => string;
+  updateScheduledTask: (
+    taskId: string,
+    patch: Partial<Omit<ScheduledTaskItem, 'id'>>
+  ) => void;
+  removeScheduledTask: (taskId: string) => void;
+  recordScheduledTaskRun: (
+    taskId: string,
+    result: { status: ScheduledRunStatus; summary?: string; timestamp?: number }
+  ) => void;
 }
 
 const initialSnapshot = getDefaultSnapshot();
@@ -1133,10 +1247,38 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => {
           ...s.shortcuts,
           {
             ...item,
+            command: normalizeSlashCommand(item.command) || item.command,
             id: `sc-${Date.now().toString(36)}`,
-            runCount: 0
+            runCount: 0,
+            updatedAt: Date.now()
           }
         ]
+      })),
+
+    updateShortcut: (shortcutId, patch) =>
+      commit((s) => ({
+        shortcuts: s.shortcuts.map((item) => {
+          if (item.id !== shortcutId) return item;
+          const nextCommand =
+            patch.command !== undefined
+              ? normalizeSlashCommand(patch.command) || item.command
+              : item.command;
+          return {
+            ...item,
+            ...patch,
+            command: nextCommand,
+            updatedAt: Date.now()
+          };
+        })
+      })),
+
+    incrementShortcutRunCount: (shortcutId) =>
+      commit((s) => ({
+        shortcuts: s.shortcuts.map((item) =>
+          item.id === shortcutId
+            ? { ...item, runCount: (item.runCount || 0) + 1 }
+            : item
+        )
       })),
 
     removeShortcut: (shortcutId) =>
@@ -1144,11 +1286,85 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => {
         shortcuts: s.shortcuts.filter((item) => item.id !== shortcutId)
       })),
 
-    toggleScheduledTask: (taskId) =>
-      commit((s) => ({
+    toggleScheduledTask: (taskId) => {
+      void commit((s) => ({
         scheduledTasks: s.scheduledTasks.map((task) =>
           task.id === taskId ? { ...task, enabled: !task.enabled } : task
         )
-      }))
+      })).then(() => {
+        void syncScheduledTasks();
+      });
+    },
+
+    addScheduledTask: (item) => {
+      const id = `task-${Date.now().toString(36)}`;
+      const normalized = sanitizeScheduledTaskItem(
+        {
+          ...item,
+          id,
+          lastRunAt: '尚未执行',
+          cronLabel: item.cronLabel?.trim() || formatScheduledTaskCronLabel(item)
+        },
+        get().scheduledTasks.length
+      );
+      void commit((s) => ({
+        scheduledTasks: [...s.scheduledTasks, normalized]
+      })).then(() => {
+        void syncScheduledTasks();
+      });
+      return id;
+    },
+
+    updateScheduledTask: (taskId, patch) => {
+      void commit((s) => ({
+        scheduledTasks: s.scheduledTasks.map((task, idx) => {
+          if (task.id !== taskId) return task;
+          const merged: Partial<ScheduledTaskItem> = { ...task, ...patch };
+          const shouldRecomputeLabel =
+            patch.cronLabel === undefined &&
+            (patch.scheduleType !== undefined ||
+              patch.intervalMinutes !== undefined ||
+              patch.timeOfDay !== undefined ||
+              patch.weekdays !== undefined);
+          if (shouldRecomputeLabel) {
+            merged.cronLabel = formatScheduledTaskCronLabel(merged);
+          }
+          return sanitizeScheduledTaskItem(merged, idx);
+        })
+      })).then(() => {
+        void syncScheduledTasks();
+      });
+    },
+
+    removeScheduledTask: (taskId) => {
+      void commit((s) => ({
+        scheduledTasks: s.scheduledTasks.filter((task) => task.id !== taskId)
+      })).then(() => {
+        void syncScheduledTasks();
+      });
+    },
+
+    recordScheduledTaskRun: (taskId, result) => {
+      const ts = result.timestamp ?? Date.now();
+      let formattedTime = '刚刚';
+      try {
+        formattedTime = new Date(ts).toLocaleString('zh-CN', { hour12: false });
+      } catch {
+        // 保留默认时间文本
+      }
+      void commit((s) => ({
+        scheduledTasks: s.scheduledTasks.map((task) =>
+          task.id === taskId
+            ? {
+                ...task,
+                lastRunStatus: result.status,
+                lastRunSummary: result.summary,
+                lastRunTimestamp: ts,
+                lastRunAt: formattedTime
+              }
+            : task
+        )
+      }));
+    }
   };
 });

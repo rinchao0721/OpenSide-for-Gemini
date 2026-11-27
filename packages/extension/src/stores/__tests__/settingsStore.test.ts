@@ -419,4 +419,110 @@ describe('settingsStore 与旧配置迁移', () => {
     localCli = state.providers.find((p) => p.id === 'local-gemini-cli');
     expect(localCli?.cliHostReady).toBe(false);
   });
+
+  it('sanitizeSnapshot 应兼容迁移旧版 scheduledTasks 并清洗过时机制标签', () => {
+    const migrated = sanitizeSnapshot({
+      scheduledTasks: [
+        {
+          id: 'legacy-task',
+          title: '旧版巡检',
+          cronLabel: '每天 09:00 · chrome.alarms',
+          prompt: '读取页面状态',
+          enabled: true,
+          intervalMinutes: 0,
+          timeOfDay: 'invalid-time',
+          weekdays: [9, 3, 1, 3]
+        }
+      ]
+    });
+
+    const task = migrated.scheduledTasks[0];
+    expect(task.scheduleType).toBe('daily');
+    expect(task.intervalMinutes).toBe(1);
+    expect(task.timeOfDay).toBe('09:00');
+    expect(task.weekdays).toEqual([1, 3]);
+    expect(task.executionMode).toBe('silent');
+    expect(task.playSound).toBe(false);
+    expect(task.cronLabel).toBe('每天 09:00');
+    expect(task.cronLabel).not.toContain('chrome.alarms');
+  });
+
+  it('Shortcuts CRUD 与定时任务 CRUD 应正确增删改并同步状态', () => {
+    const store = useSettingsStore.getState();
+    store.addShortcut({
+      command: 'check-orders',
+      title: '巡检订单页',
+      prompt: '检查待处理订单',
+      boundDomain: 'shop.example.com',
+      enabled: true,
+      recordedSteps: [
+        { type: 'click', timestamp: 1, selector: '#orders', label: '订单Tab' }
+      ]
+    });
+
+    const addedSc = useSettingsStore
+      .getState()
+      .shortcuts.find((s) => s.command === '/check-orders');
+    expect(addedSc).toBeDefined();
+    expect(addedSc?.recordedSteps).toHaveLength(1);
+
+    useSettingsStore.getState().updateShortcut(addedSc!.id, {
+      command: 'orders-v2',
+      title: '巡检订单页 v2'
+    });
+    useSettingsStore.getState().incrementShortcutRunCount(addedSc!.id);
+
+    const updatedSc = useSettingsStore
+      .getState()
+      .shortcuts.find((s) => s.id === addedSc!.id);
+    expect(updatedSc?.command).toBe('/orders-v2');
+    expect(updatedSc?.title).toBe('巡检订单页 v2');
+    expect(updatedSc?.runCount).toBe(1);
+
+    useSettingsStore.getState().removeShortcut(addedSc!.id);
+    expect(
+      useSettingsStore.getState().shortcuts.some((s) => s.id === addedSc!.id)
+    ).toBe(false);
+
+    const taskId = useSettingsStore.getState().addScheduledTask({
+      title: '每周一早报',
+      cronLabel: '',
+      prompt: '整理本周工单',
+      enabled: true,
+      scheduleType: 'weekly',
+      timeOfDay: '08:45',
+      weekdays: [1],
+      executionMode: 'notify_only',
+      playSound: true
+    });
+
+    let createdTask = useSettingsStore
+      .getState()
+      .scheduledTasks.find((t) => t.id === taskId);
+    expect(createdTask?.cronLabel).toBe('每周一 08:45');
+    expect(createdTask?.executionMode).toBe('notify_only');
+
+    useSettingsStore.getState().updateScheduledTask(taskId, {
+      scheduleType: 'interval',
+      intervalMinutes: 15,
+      executionMode: 'silent'
+    });
+    useSettingsStore.getState().recordScheduledTaskRun(taskId, {
+      status: 'ok',
+      summary: '已生成 3 条摘要',
+      timestamp: 1700000000000
+    });
+
+    createdTask = useSettingsStore
+      .getState()
+      .scheduledTasks.find((t) => t.id === taskId);
+    expect(createdTask?.cronLabel).toBe('每 15 分钟');
+    expect(createdTask?.lastRunStatus).toBe('ok');
+    expect(createdTask?.lastRunSummary).toBe('已生成 3 条摘要');
+
+    useSettingsStore.getState().removeScheduledTask(taskId);
+    expect(
+      useSettingsStore.getState().scheduledTasks.some((t) => t.id === taskId)
+    ).toBe(false);
+  });
 });

@@ -13,9 +13,25 @@ import {
   Square,
   X
 } from 'lucide-react';
-import { useImperativeHandle, useMemo, useState, forwardRef } from 'react';
+import {
+  forwardRef,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState
+} from 'react';
 import { M3Tooltip } from '../../components/M3Tooltip';
 import { openExtensionOptionsPage } from '../../lib/chrome';
+import {
+  checkShortcutDomainMatch,
+  filterShortcutsByQuery
+} from '../../lib/shortcutWorkflow';
+import {
+  createSpeechDictationController,
+  isSpeechRecognitionSupported,
+  type SpeechDictationController
+} from '../../lib/speechRecognition';
 import { useSessionStore } from '../../stores/sessionStore';
 import {
   getEnabledModelOptions,
@@ -33,8 +49,12 @@ export const ComposerBar = forwardRef<ComposerHandle>(function ComposerBar(
   ref
 ) {
   const [slashOpen, setSlashOpen] = useState(false);
+  const [slashQuery, setSlashQuery] = useState('');
   const [modelPopoverOpen, setModelPopoverOpen] = useState(false);
   const [modelSearch, setModelSearch] = useState('');
+
+  const dictationRef = useRef<SpeechDictationController | null>(null);
+  const voiceBaseTextRef = useRef('');
 
   const providers = useSettingsStore((s) => s.providers);
   const profiles = useSettingsStore((s) => s.profiles);
@@ -49,12 +69,21 @@ export const ComposerBar = forwardRef<ComposerHandle>(function ComposerBar(
 
   const demoStatus = useSessionStore((s) => s.demoStatus);
   const agentRunning = useSessionStore((s) => s.agentRunning);
+  const activeTabInfo = useSessionStore((s) => s.activeTabInfo);
   const attachments = useSessionStore((s) => s.attachments);
   const voiceListening = useSessionStore((s) => s.voiceListening);
+  const recordingWorkflow = useSessionStore((s) => s.recordingWorkflow);
+  const workflowRecordingState = useSessionStore((s) => s.workflowRecordingState);
+  const pendingComposerPrefill = useSessionStore((s) => s.pendingComposerPrefill);
   const capturePageAttachment = useSessionStore((s) => s.capturePageAttachment);
   const removeAttachment = useSessionStore((s) => s.removeAttachment);
-  const toggleVoiceListening = useSessionStore((s) => s.toggleVoiceListening);
-  const toggleWorkflowRecording = useSessionStore((s) => s.toggleWorkflowRecording);
+  const setVoiceListening = useSessionStore((s) => s.setVoiceListening);
+  const startWorkflowRecording = useSessionStore((s) => s.startWorkflowRecording);
+  const stopWorkflowRecording = useSessionStore((s) => s.stopWorkflowRecording);
+  const exportRecordedGif = useSessionStore((s) => s.exportRecordedGif);
+  const setPendingComposerPrefill = useSessionStore(
+    (s) => s.setPendingComposerPrefill
+  );
   const sendUserPrompt = useSessionStore((s) => s.sendUserPrompt);
   const stopAgentRun = useSessionStore((s) => s.stopAgentRun);
   const stopPageDemo = useSessionStore((s) => s.stopPageDemo);
@@ -107,11 +136,15 @@ export const ComposerBar = forwardRef<ComposerHandle>(function ComposerBar(
           if (state.agentRunning) return true;
           const currentText = view.state.doc.textContent.trim();
           if (currentText) {
-            void state.sendUserPrompt(currentText);
-            view.dispatch(
-              view.state.tr.delete(0, view.state.doc.content.size)
-            );
             setSlashOpen(false);
+            setSlashQuery('');
+            void state.sendUserPrompt(currentText).then((accepted) => {
+              if (accepted && !view.isDestroyed) {
+                view.dispatch(
+                  view.state.tr.delete(0, view.state.doc.content.size)
+                );
+              }
+            });
           }
           return true;
         }
@@ -120,17 +153,53 @@ export const ComposerBar = forwardRef<ComposerHandle>(function ComposerBar(
     },
     onUpdate: ({ editor: ed }) => {
       const val = ed.getText();
-      if (val === '/') {
+      setSlashQuery(val);
+      if (val.startsWith('/') && !val.includes('\n') && !/\s/.test(val)) {
         setModelPopoverOpen(false);
         setSlashOpen(true);
-      } else if (!val.startsWith('/')) {
+      } else {
         setSlashOpen(false);
       }
     }
   });
 
+  useEffect(() => {
+    return () => {
+      dictationRef.current?.abort();
+      dictationRef.current = null;
+      useSessionStore.getState().setVoiceListening(false);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!pendingComposerPrefill || !editor) return;
+    editor.commands.setContent({
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          content: [{ type: 'text', text: pendingComposerPrefill }]
+        }
+      ]
+    });
+    setSlashQuery(pendingComposerPrefill);
+    editor.commands.focus('end');
+    setPendingComposerPrefill(null);
+  }, [pendingComposerPrefill, editor, setPendingComposerPrefill]);
+
   useImperativeHandle(ref, () => ({
-    focusWithPlaceholder: () => {
+    focusWithPlaceholder: (text?: string) => {
+      if (text && editor) {
+        editor.commands.setContent({
+          type: 'doc',
+          content: [
+            {
+              type: 'paragraph',
+              content: [{ type: 'text', text }]
+            }
+          ]
+        });
+      }
       editor?.commands.focus('end');
     }
   }));
@@ -146,42 +215,105 @@ export const ComposerBar = forwardRef<ComposerHandle>(function ComposerBar(
     }
     const text = editor?.getText().trim() ?? '';
     if (!text) return;
-    void sendUserPrompt(text);
-    editor?.commands.clearContent();
     setSlashOpen(false);
+    setSlashQuery('');
+    void sendUserPrompt(text).then((accepted) => {
+      if (accepted) {
+        editor?.commands.clearContent();
+      }
+    });
   };
 
-  const handleInsertSlashCommand = (commandText: string) => {
+  const handleInsertSlashCommand = (commandText: string, shortcutDomain?: string) => {
     setSlashOpen(false);
+    const nextText = `${commandText} `;
+    setSlashQuery(nextText);
     editor?.commands.setContent({
       type: 'doc',
       content: [
         {
           type: 'paragraph',
-          content: [{ type: 'text', text: `${commandText} ` }]
+          content: [{ type: 'text', text: nextText }]
         }
       ]
     });
     editor?.commands.focus('end');
-  };
 
-  const handleVoiceClick = () => {
-    const transcript = toggleVoiceListening();
-    if (transcript) {
-      editor?.commands.setContent({
-        type: 'doc',
-        content: [
-          {
-            type: 'paragraph',
-            content: [{ type: 'text', text: transcript }]
-          }
-        ]
-      });
-      editor?.commands.focus('end');
+    if (shortcutDomain) {
+      const check = checkShortcutDomainMatch(
+        {
+          id: 'preview',
+          command: commandText,
+          title: commandText,
+          prompt: '',
+          boundDomain: shortcutDomain,
+          enabled: true,
+          runCount: 0
+        },
+        activeTabInfo?.domain
+      );
+      if (!check.ok && check.reason) {
+        showToast(check.reason);
+      }
     }
   };
 
-  const enabledShortcuts = shortcuts.filter((item) => item.enabled);
+  const handleVoiceClick = () => {
+    if (voiceListening) {
+      dictationRef.current?.stop();
+      setVoiceListening(false);
+      editor?.commands.focus('end');
+      return;
+    }
+
+    if (!isSpeechRecognitionSupported()) {
+      setVoiceListening(false);
+      showToast('当前环境不支持 Web Speech API 语音听写，请直接输入指令。');
+      return;
+    }
+
+    voiceBaseTextRef.current = editor?.getText().trim() ?? '';
+    const controller = createSpeechDictationController(
+      {
+        onStateChange: (active) => {
+          setVoiceListening(active);
+        },
+        onTranscript: (spoken) => {
+          const base = voiceBaseTextRef.current;
+          const merged = [base, spoken].filter(Boolean).join(base ? ' ' : '').trim();
+          if (merged && editor) {
+            editor.commands.setContent({
+              type: 'doc',
+              content: [
+                {
+                  type: 'paragraph',
+                  content: [{ type: 'text', text: merged }]
+                }
+              ]
+            });
+            editor.commands.focus('end');
+          }
+        },
+        onError: (msg) => {
+          setVoiceListening(false);
+          if (msg) showToast(msg);
+        },
+        onEnd: () => {
+          setVoiceListening(false);
+          dictationRef.current = null;
+        }
+      },
+      { lang: 'zh-CN', interimResults: true, continuous: true }
+    );
+
+    dictationRef.current = controller;
+    controller.start();
+  };
+
+  const filteredShortcuts = useMemo(
+    () => filterShortcutsByQuery(shortcuts, slashQuery),
+    [shortcuts, slashQuery]
+  );
 
   return (
     <div
@@ -254,21 +386,64 @@ export const ComposerBar = forwardRef<ComposerHandle>(function ComposerBar(
                   <div className="px-2 py-1 text-[10px] font-semibold text-[var(--m3-text-3)]">
                     常用快捷指令 Shortcuts
                   </div>
-                  {enabledShortcuts.map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => handleInsertSlashCommand(item.command)}
-                      className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-[9px] border-0 bg-transparent px-2 py-1.5 text-left text-[11.5px] text-[var(--m3-text)] hover:bg-[var(--m3-surface)]"
-                    >
-                      <span className="truncate">
-                        {item.command} {item.title}
-                      </span>
-                      <span className="shrink-0 text-[10px] text-[var(--m3-text-3)]">
-                        Shortcut
-                      </span>
-                    </button>
-                  ))}
+                  {filteredShortcuts.length > 0 ? (
+                    filteredShortcuts.map((item) => {
+                      const domainStatus = checkShortcutDomainMatch(
+                        item,
+                        activeTabInfo?.domain
+                      );
+                      const stepCount = item.recordedSteps?.length ?? 0;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() =>
+                            handleInsertSlashCommand(item.command, item.boundDomain)
+                          }
+                          className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-[9px] border-0 bg-transparent px-2 py-1.5 text-left text-[11.5px] text-[var(--m3-text)] hover:bg-[var(--m3-surface)]"
+                        >
+                          <span className="min-w-0 truncate">
+                            <span className="font-mono font-medium text-[var(--m3-primary)]">
+                              {item.command}
+                            </span>{' '}
+                            {item.title}
+                          </span>
+                          <span className="flex shrink-0 items-center gap-1">
+                            {stepCount > 0 ? (
+                              <span
+                                className="rounded-full px-1.5 py-0.5 text-[9.5px] font-medium"
+                                style={{
+                                  backgroundColor: 'var(--m3-primary-container)',
+                                  color: 'var(--m3-on-primary-container)'
+                                }}
+                              >
+                                {stepCount} 步
+                              </span>
+                            ) : null}
+                            {item.boundDomain ? (
+                              <span
+                                className="max-w-[92px] truncate rounded-full px-1.5 py-0.5 font-mono text-[9.5px]"
+                                style={{
+                                  backgroundColor: domainStatus.ok
+                                    ? 'var(--m3-ok-bg)'
+                                    : 'var(--m3-surface-high)',
+                                  color: domainStatus.ok
+                                    ? 'var(--m3-ok)'
+                                    : 'var(--m3-text-3)'
+                                }}
+                              >
+                                {item.boundDomain}
+                              </span>
+                            ) : null}
+                          </span>
+                        </button>
+                      );
+                    })
+                  ) : (
+                    <div className="px-2 py-1.5 text-[11px] text-[var(--m3-text-3)]">
+                      未匹配到可用快捷指令
+                    </div>
+                  )}
 
                   <div className="mt-1 px-2 py-1 text-[10px] font-semibold text-[var(--m3-text-3)]">
                     自动化与工作流
@@ -277,20 +452,33 @@ export const ComposerBar = forwardRef<ComposerHandle>(function ComposerBar(
                     type="button"
                     onClick={() => {
                       setSlashOpen(false);
-                      toggleWorkflowRecording();
+                      if (recordingWorkflow) {
+                        void stopWorkflowRecording();
+                      } else {
+                        void startWorkflowRecording();
+                      }
                     }}
                     className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-[9px] border-0 bg-transparent px-2 py-1.5 text-left text-[11.5px] text-[var(--m3-text)] hover:bg-[var(--m3-surface)]"
                   >
                     <span>Record workflow</span>
-                    <span className="text-[10px] text-[var(--m3-primary)]">
-                      录制操作
+                    <span
+                      className="text-[10px] font-medium"
+                      style={{
+                        color: recordingWorkflow
+                          ? 'var(--m3-err)'
+                          : 'var(--m3-primary)'
+                      }}
+                    >
+                      {recordingWorkflow
+                        ? `停止录制 (${workflowRecordingState?.stepCount ?? 0} 步)`
+                        : '录制操作'}
                     </span>
                   </button>
                   <button
                     type="button"
                     onClick={() => {
                       setSlashOpen(false);
-                      openExtensionOptionsPage();
+                      openExtensionOptionsPage('security');
                     }}
                     className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-[9px] border-0 bg-transparent px-2 py-1.5 text-left text-[11.5px] text-[var(--m3-text)] hover:bg-[var(--m3-surface)]"
                   >
@@ -303,13 +491,13 @@ export const ComposerBar = forwardRef<ComposerHandle>(function ComposerBar(
                     type="button"
                     onClick={() => {
                       setSlashOpen(false);
-                      showToast('正在生成操作回放 GIF 摘要');
+                      void exportRecordedGif();
                     }}
                     className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-[9px] border-0 bg-transparent px-2 py-1.5 text-left text-[11.5px] text-[var(--m3-text)] hover:bg-[var(--m3-surface)]"
                   >
                     <span>导出操作 GIF</span>
                     <span className="text-[10px] text-[var(--m3-text-3)]">
-                      回放录制
+                      回放导出
                     </span>
                   </button>
                 </Popover.Content>
