@@ -5,6 +5,16 @@ import type {
 } from './bridge';
 import type { ToolExecutionRequest } from './engine';
 import type { McpServerEntry } from './mcp';
+import type { RecordedWorkflowStep, WorkflowRecordingState } from './security';
+
+export type NotificationTone = 'chime' | 'complete' | 'alert';
+
+export interface OffscreenGifFrameInput {
+  timestamp: number;
+  imageBase64: string;
+  imageMimeType: 'image/png' | 'image/jpeg';
+  label?: string;
+}
 
 // 扩展内部跨上下文消息协议（Sidepanel <-> Service Worker <-> Content Script <-> Offscreen）
 export type IndicatorPhase = 'working' | 'waiting_permission' | 'idle';
@@ -115,6 +125,55 @@ export type ExtensionRuntimeMessage =
   | {
       type: 'BRIDGE_STATE_BROADCAST';
       state: BridgeRuntimeState;
+    }
+  | {
+      type: 'OFFSCREEN_PLAY_AUDIO';
+      tone?: NotificationTone;
+    }
+  | {
+      type: 'OFFSCREEN_ENCODE_GIF';
+      frames: OffscreenGifFrameInput[];
+      maxWidth?: number;
+      defaultDelayMs?: number;
+    }
+  | {
+      type: 'GIF_EXPORT_OPEN';
+      sessionId?: string;
+    }
+  | {
+      type: 'WORKFLOW_RECORD_START';
+      tabId?: number;
+    }
+  | {
+      type: 'WORKFLOW_RECORD_STOP';
+    }
+  | {
+      type: 'WORKFLOW_RECORD_GET_STATUS';
+    }
+  | {
+      type: 'WORKFLOW_RECORD_STEP_CAPTURED';
+      step: RecordedWorkflowStep;
+    }
+  | {
+      type: 'WORKFLOW_RECORD_STATE_BROADCAST';
+      state: WorkflowRecordingState;
+    }
+  | {
+      type: 'SCHEDULED_TASKS_SYNC';
+    }
+  | {
+      type: 'SCHEDULED_TASK_RUN_NOW';
+      taskId: string;
+    }
+  | {
+      type: 'SCHEDULED_TASK_PREFILL';
+      taskId: string;
+      title: string;
+      prompt: string;
+    }
+  | {
+      type: 'TEST_NOTIFICATION_SOUND';
+      tone?: NotificationTone;
     };
 
 // Sidepanel <-> Service Worker 长连接 Port 流式消息（本地 Gemini CLI 与实时桥接事件）

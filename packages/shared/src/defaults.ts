@@ -270,9 +270,13 @@ export const DEFAULT_SCHEDULED_TASKS: ScheduledTaskItem[] = [
   {
     id: 'task-gh-trending',
     title: '每日 09:00 抓取 GitHub Trending 摘要',
-    cronLabel: '每天 09:00 · chrome.alarms',
+    cronLabel: '每天 09:00',
     prompt: '打开 github.com/trending，筛选 TypeScript 与 AI 相关仓库并生成简报。',
     enabled: false,
-    lastRunAt: '尚未执行'
+    lastRunAt: '尚未执行',
+    scheduleType: 'daily',
+    timeOfDay: '09:00',
+    executionMode: 'silent',
+    playSound: true
   }
 ];
