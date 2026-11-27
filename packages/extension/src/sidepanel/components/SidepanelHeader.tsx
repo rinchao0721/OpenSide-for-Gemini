@@ -32,16 +32,20 @@ export function SidepanelHeader({
 }: SidepanelHeaderProps) {
   const themeMode = useSettingsStore((s) => s.themeMode);
   const toggleThemeMode = useSettingsStore((s) => s.toggleThemeMode);
+  const developerMode = useSettingsStore((s) => s.developerMode);
   const bridgeRuntime = useSettingsStore((s) => s.bridgeRuntime);
 
   const clientCount = bridgeRuntime.connectedClients.length;
-  const mcpBadgeText = !bridgeRuntime.nativeMessagingReady
-    ? 'MCP 未连接'
-    : !bridgeRuntime.wsListening
-      ? '本地宿主在线'
-      : clientCount > 0
-        ? `MCP · ${clientCount} 已连接`
-        : 'MCP 服务已监听';
+  const mcpBadgeText =
+    !bridgeRuntime.nativePermissionGranted && !bridgeRuntime.nativeMessagingReady
+      ? 'MCP 未启用'
+      : !bridgeRuntime.nativeMessagingReady
+        ? 'MCP 未连接'
+        : !bridgeRuntime.wsListening
+          ? '本地宿主在线'
+          : clientCount > 0
+            ? `MCP · ${clientCount} 已连接`
+            : 'MCP 服务已监听';
 
   const mcpDotColor =
     bridgeRuntime.nativeMessagingReady && bridgeRuntime.wsListening
@@ -69,7 +73,7 @@ export function SidepanelHeader({
       <div className="flex min-w-0 items-center gap-1.5">
         <GeminiLogo size={16} />
         <span className="text-[13.5px] font-semibold text-[var(--m3-text)]">
-          Gemini
+          OpenSide
         </span>
 
         <M3Tooltip label="打开 MCP 桥接设置">
@@ -108,24 +112,26 @@ export function SidepanelHeader({
           </button>
         </M3Tooltip>
 
-        <M3Tooltip label="工具调试台 (23 个引擎工具)">
-          <button
-            type="button"
-            onClick={onToggleToolsDrawer}
-            aria-label="工具调试台"
-            className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border-0 transition-colors"
-            style={{
-              backgroundColor: toolsDrawerOpen
-                ? 'var(--m3-primary-container)'
-                : 'transparent',
-              color: toolsDrawerOpen
-                ? 'var(--m3-on-primary-container)'
-                : 'var(--m3-text-2)'
-            }}
-          >
-            <Wrench size={14} />
-          </button>
-        </M3Tooltip>
+        {developerMode ? (
+          <M3Tooltip label="工具调试台">
+            <button
+              type="button"
+              onClick={onToggleToolsDrawer}
+              aria-label="工具调试台"
+              className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border-0 transition-colors"
+              style={{
+                backgroundColor: toolsDrawerOpen
+                  ? 'var(--m3-primary-container)'
+                  : 'transparent',
+                color: toolsDrawerOpen
+                  ? 'var(--m3-on-primary-container)'
+                  : 'var(--m3-text-2)'
+              }}
+            >
+              <Wrench size={14} />
+            </button>
+          </M3Tooltip>
+        ) : null}
 
         <M3Tooltip label="快捷 Profile 与审批抽屉">
           <button

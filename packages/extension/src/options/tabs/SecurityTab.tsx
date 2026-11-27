@@ -62,8 +62,11 @@ function summarizeRecordedStep(step: RecordedWorkflowStep): string {
 
 export function SecurityTab({ onNotify }: { onNotify: (msg: string) => void }) {
   const security = useSettingsStore((s) => s.security);
+  const developerMode = useSettingsStore((s) => s.developerMode);
   const shortcuts = useSettingsStore((s) => s.shortcuts);
   const scheduledTasks = useSettingsStore((s) => s.scheduledTasks);
+
+  const setDeveloperMode = useSettingsStore((s) => s.setDeveloperMode);
 
   const addBlockedDomain = useSettingsStore((s) => s.addBlockedDomain);
   const removeBlockedDomain = useSettingsStore((s) => s.removeBlockedDomain);
@@ -443,7 +446,7 @@ export function SecurityTab({ onNotify }: { onNotify: (msg: string) => void }) {
         </div>
         {security.allowedDomains.length === 0 ? (
           <div className="text-[11px] text-[var(--m3-text-2)]">
-            当前暂无永久放行站点，可在侧边栏运行演示审批时点击“本站始终允许”写入。
+            当前暂无永久放行站点，执行网页操作申请授权时可选择“本站始终允许”。
           </div>
         ) : (
           <div className="flex flex-wrap gap-1.5">
@@ -793,6 +796,29 @@ export function SecurityTab({ onNotify }: { onNotify: (msg: string) => void }) {
             );
           })
         )}
+      </div>
+
+      {/* 开发者模式 */}
+      <div
+        className="flex items-center justify-between gap-3 rounded-[14px] p-3.5"
+        style={{ backgroundColor: 'var(--m3-surface)' }}
+      >
+        <div>
+          <div className="text-[12.5px] font-semibold text-[var(--m3-text)]">
+            开发者模式
+          </div>
+          <div className="mt-0.5 text-[11px] text-[var(--m3-text-2)]">
+            开启后将在侧边栏顶栏显示工具调试台入口。
+          </div>
+        </div>
+        <M3Switch
+          ariaLabel="开发者模式"
+          checked={developerMode}
+          onCheckedChange={(checked) => {
+            setDeveloperMode(checked);
+            onNotify(checked ? '已开启开发者模式' : '已关闭开发者模式');
+          }}
+        />
       </div>
 
       {/* Shortcut 新建/编辑弹窗 */}

@@ -14,13 +14,34 @@ import type {
   PlanApprovalState,
   ToolCallRecord
 } from '@gemini-chrome/shared';
+import { GeminiLogo } from '../../components/GeminiLogo';
+
+const EMPTY_STATE_SUGGESTIONS = [
+  {
+    label: '总结当前网页重点',
+    prompt: '请读取当前网页主体内容，并提炼 3-5 条核心结论。'
+  },
+  {
+    label: '提取结构化数据表',
+    prompt: '请提取当前页面中的核心列表或表格字段，并以 Markdown 表格输出。'
+  },
+  {
+    label: '检查页面报错与异常',
+    prompt: '请读取当前标签页的控制台日志与异常请求，分析可能原因。'
+  }
+];
 
 interface MessageTimelineProps {
   messages: ChatMessage[];
   credentialGuideMessageIds?: string[];
+  activeModelLabel?: string;
+  activeProviderName?: string;
+  needsModelSetup?: boolean;
+  setupHint?: string;
   onPlanDecision: (messageId: string, state: PlanApprovalState) => void;
   onPermissionDecision: (messageId: string, decision: PermissionDecision) => void;
   onFocusComposerForAdjust: () => void;
+  onApplySuggestion?: (prompt: string) => void;
   onOpenOptions?: () => void;
 }
 
@@ -274,9 +295,14 @@ function CodeBlockView({ lang, code }: { lang: string; code: string }) {
 export function MessageTimeline({
   messages,
   credentialGuideMessageIds = [],
+  activeModelLabel,
+  activeProviderName,
+  needsModelSetup = false,
+  setupHint,
   onPlanDecision,
   onPermissionDecision,
   onFocusComposerForAdjust,
+  onApplySuggestion,
   onOpenOptions
 }: MessageTimelineProps) {
   const endRef = useRef<HTMLDivElement>(null);
@@ -284,6 +310,103 @@ export function MessageTimeline({
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
   }, [messages]);
+
+  if (messages.length === 0) {
+    return (
+      <div className="flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto px-4 py-6">
+        <div className="flex w-full max-w-[340px] flex-col items-center gap-3 text-center">
+          <div
+            className="flex h-12 w-12 items-center justify-center rounded-2xl"
+            style={{ backgroundColor: 'var(--m3-surface)' }}
+          >
+            <GeminiLogo size={26} />
+          </div>
+
+          <div>
+            <h2 className="m-0 text-[15px] font-semibold text-[var(--m3-text)]">
+              OpenSide 浏览器助手
+            </h2>
+            <p className="mt-1 mb-0 text-[11.5px] leading-relaxed text-[var(--m3-text-2)]">
+              结合当前网页上下文直接问答、提取数据或分步协作操作。
+            </p>
+          </div>
+
+          {activeModelLabel ? (
+            <div
+              className="inline-flex max-w-full items-center gap-1.5 rounded-full px-3 py-1 text-[11px]"
+              style={{
+                backgroundColor: 'var(--m3-surface)',
+                color: 'var(--m3-text-2)'
+              }}
+            >
+              <span
+                className="h-1.5 w-1.5 shrink-0 rounded-full"
+                style={{
+                  backgroundColor: needsModelSetup
+                    ? 'var(--m3-warn)'
+                    : 'var(--m3-ok)'
+                }}
+              />
+              <span className="truncate">
+                {activeProviderName ? `${activeProviderName} · ` : ''}
+                <span className="font-mono font-medium text-[var(--m3-text)]">
+                  {activeModelLabel}
+                </span>
+              </span>
+            </div>
+          ) : null}
+
+          {needsModelSetup && onOpenOptions ? (
+            <div
+              className="flex w-full items-center justify-between gap-2.5 rounded-2xl px-3.5 py-2.5 text-left"
+              style={{
+                backgroundColor: 'var(--m3-warn-bg)',
+                color: 'var(--m3-warn)'
+              }}
+            >
+              <span className="min-w-0 flex-1 text-[11px] leading-relaxed">
+                {setupHint || '当前主模型尚未完成密钥或本地权限配置'}
+              </span>
+              <button
+                type="button"
+                onClick={onOpenOptions}
+                className="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-full border-0 px-3 text-[11px] font-medium"
+                style={{
+                  backgroundColor: 'var(--m3-primary)',
+                  color: 'var(--m3-on-primary)'
+                }}
+              >
+                <Settings size={11} />
+                <span>前往配置模型</span>
+              </button>
+            </div>
+          ) : null}
+
+          {onApplySuggestion ? (
+            <div className="mt-1 flex w-full flex-col gap-1.5 text-left">
+              {EMPTY_STATE_SUGGESTIONS.map((item) => (
+                <button
+                  key={item.label}
+                  type="button"
+                  onClick={() => onApplySuggestion(item.prompt)}
+                  className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl border-0 px-3 py-2.5 text-left transition-colors hover:bg-[var(--m3-surface-high)]"
+                  style={{
+                    backgroundColor: 'var(--m3-surface)',
+                    color: 'var(--m3-text)'
+                  }}
+                >
+                  <span className="text-[11.5px] font-medium">{item.label}</span>
+                  <span className="shrink-0 text-[10.5px] text-[var(--m3-primary)]">
+                    填入
+                  </span>
+                </button>
+              ))}
+            </div>
+          ) : null}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto px-3 py-2.5">

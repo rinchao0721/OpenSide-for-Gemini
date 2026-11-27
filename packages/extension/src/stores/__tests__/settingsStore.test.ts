@@ -525,4 +525,111 @@ describe('settingsStore 与旧配置迁移', () => {
       useSettingsStore.getState().scheduledTasks.some((t) => t.id === taskId)
     ).toBe(false);
   });
+
+  it('developerMode 默认关闭，支持切换并在快照清洗中安全兼容', () => {
+    const fallback = sanitizeSnapshot({});
+    expect(fallback.developerMode).toBe(false);
+
+    useSettingsStore.getState().setDeveloperMode(true);
+    expect(useSettingsStore.getState().developerMode).toBe(true);
+
+    const preserved = sanitizeSnapshot({ developerMode: true });
+    expect(preserved.developerMode).toBe(true);
+  });
+
+  it('纯净模式下应过滤 gemini-web-experimental 并平滑回退方案模型，实验模式下保留且默认禁用', () => {
+    const legacySnapshot = {
+      providers: [
+        {
+          id: 'google-ai-studio',
+          name: 'Google AI Studio',
+          protocol: 'gemini-api' as const,
+          enabled: true,
+          isBuiltin: true,
+          models: [
+            {
+              id: 'gemini-3.5-flash',
+              label: 'gemini-3.5-flash',
+              enabled: true,
+              capabilities: ['vision', 'thinking', 'tools'] as const
+            }
+          ]
+        },
+        {
+          id: 'gemini-web-bridge',
+          name: '网页会话桥接',
+          protocol: 'gemini-web-experimental' as const,
+          enabled: true,
+          isBuiltin: true,
+          models: [
+            {
+              id: 'gemini-web-session',
+              label: 'web-session',
+              enabled: true,
+              capabilities: ['vision'] as const
+            }
+          ]
+        }
+      ] as unknown as ProviderConfig[],
+      profiles: [
+        {
+          id: 'profile-web',
+          name: '网页会话方案',
+          permissionMode: 'ask' as const,
+          roles: {
+            useSeparateRoleModels: false,
+            navigator: {
+              providerId: 'gemini-web-bridge',
+              modelId: 'gemini-web-session'
+            },
+            planner: {
+              providerId: 'gemini-web-bridge',
+              modelId: 'gemini-web-session'
+            },
+            smallFast: {
+              providerId: 'gemini-web-bridge',
+              modelId: 'gemini-web-session'
+            },
+            plannerThinking: false
+          },
+          autoApprove: {
+            readPage: true,
+            clickAndInput: false,
+            formSubmit: false,
+            executeJs: false
+          },
+          temperature: 0.2,
+          maxSteps: 20,
+          maxRetries: 2
+        }
+      ],
+      activeProfileId: 'profile-web'
+    };
+
+    vi.stubGlobal('__ENABLE_EXPERIMENTAL_WEB_BRIDGE__', false);
+    try {
+      const clean = sanitizeSnapshot(legacySnapshot);
+      expect(
+        clean.providers.some((p) => p.protocol === 'gemini-web-experimental')
+      ).toBe(false);
+      expect(clean.profiles[0].roles.navigator.providerId).toBe(
+        'google-ai-studio'
+      );
+      expect(clean.profiles[0].roles.navigator.modelId).toBe('gemini-3.5-flash');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+    vi.stubGlobal('__ENABLE_EXPERIMENTAL_WEB_BRIDGE__', true);
+    try {
+      const experimentalDefaults = sanitizeSnapshot(null);
+      const webProv = experimentalDefaults.providers.find(
+        (p) => p.protocol === 'gemini-web-experimental'
+      );
+      expect(webProv).toBeDefined();
+      expect(webProv?.enabled).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });

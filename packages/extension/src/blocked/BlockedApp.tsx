@@ -13,8 +13,8 @@ export function BlockedApp() {
   }, [hydrate]);
 
   const params = new URLSearchParams(window.location.search);
-  const targetDomain = params.get('domain') || 'bank.example.com';
-  const matchedRule = params.get('rule') || blockedDomains[0] || '*.bank.*';
+  const targetDomain = params.get('domain') || '未指定受限页面';
+  const matchedRule = params.get('rule') || blockedDomains[0] || '本地安全规则';
 
   return (
     <div
@@ -33,7 +33,7 @@ export function BlockedApp() {
           <div className="flex items-center gap-2">
             <GeminiLogo size={18} />
             <span className="text-[12.5px] font-semibold text-[var(--m3-text-2)]">
-              Gemini for Chrome 安全网关
+              OpenSide 安全网关
             </span>
           </div>
           <span
@@ -88,7 +88,7 @@ export function BlockedApp() {
           </button>
           <button
             type="button"
-            onClick={openExtensionOptionsPage}
+            onClick={() => openExtensionOptionsPage('security')}
             className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full border-0 px-4 text-[12px] font-medium"
             style={{
               backgroundColor: 'var(--m3-primary)',

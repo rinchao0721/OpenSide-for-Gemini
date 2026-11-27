@@ -32,6 +32,7 @@ import {
   getDefaultBridgeRuntimeState,
   hasChromeRuntime,
   hasChromeStorage,
+  hasNativeMessagingPermission,
   pingExternalMcpServer,
   reconnectBridge as reconnectBridgeRuntime,
   revokeBridgeClient as revokeBridgeClientRuntime,
@@ -64,6 +65,7 @@ const DEFAULT_BASE_URL_BY_PROTOCOL: Record<CustomProviderProtocol, string> = {
 
 export interface PersistedSettings {
   themeMode: ThemeMode;
+  developerMode: boolean;
   providers: ProviderConfig[];
   profiles: AgentProfile[];
   activeProfileId: string;
@@ -120,9 +122,23 @@ export function getEnabledModelOptions(providers: ProviderConfig[]): EnabledMode
 }
 
 function getDefaultSnapshot(): PersistedSettings {
+  const experimentalWebEnabled =
+    typeof __ENABLE_EXPERIMENTAL_WEB_BRIDGE__ !== 'undefined' &&
+    __ENABLE_EXPERIMENTAL_WEB_BRIDGE__ === true;
+
+  const baseProviders = structuredClone(DEFAULT_PROVIDERS);
+  const providers = experimentalWebEnabled
+    ? baseProviders.map((prov) =>
+        prov.protocol === 'gemini-web-experimental'
+          ? { ...prov, enabled: false }
+          : prov
+      )
+    : baseProviders.filter((prov) => prov.protocol !== 'gemini-web-experimental');
+
   return {
     themeMode: 'light',
-    providers: structuredClone(DEFAULT_PROVIDERS),
+    developerMode: false,
+    providers,
     profiles: structuredClone(DEFAULT_PROFILES),
     activeProfileId: DEFAULT_PROFILES[0]?.id ?? 'profile-daily-aistudio',
     mcpBridgeStatus: structuredClone(DEFAULT_MCP_BRIDGE_STATUS),
@@ -142,7 +158,17 @@ function applyThemeToDocument(mode: ThemeMode): void {
 function resolveRoleFallback(ref: ModelRef, providers: ProviderConfig[]): ModelRef {
   const targetProvider = providers.find((p) => p.id === ref.providerId);
   if (!targetProvider || targetProvider.models.length === 0) {
-    return ref;
+    const fallbackProvider =
+      providers.find((p) => p.enabled && p.models.some((m) => m.enabled)) ??
+      providers.find((p) => p.enabled && p.models.length > 0) ??
+      providers.find((p) => p.models.length > 0);
+    if (!fallbackProvider) return ref;
+    const replacement =
+      fallbackProvider.models.find((m) => m.enabled) ?? fallbackProvider.models[0];
+    return {
+      providerId: fallbackProvider.id,
+      modelId: replacement.id
+    };
   }
   if (targetProvider.models.some((m) => m.id === ref.modelId)) {
     return ref;
@@ -242,12 +268,16 @@ export function sanitizeSnapshot(
     return defaults;
   }
 
+  const experimentalWebEnabled =
+    typeof __ENABLE_EXPERIMENTAL_WEB_BRIDGE__ !== 'undefined' &&
+    __ENABLE_EXPERIMENTAL_WEB_BRIDGE__ === true;
+
   const rawProviders =
     Array.isArray(raw.providers) && raw.providers.length > 0
       ? raw.providers
       : defaults.providers;
 
-  const providers = rawProviders.map((prov) => {
+  const migratedProviders = rawProviders.map((prov) => {
     if (prov.id === 'openai-compat-relay' && prov.name === 'OpenAI 兼容中转') {
       return { ...prov, name: '自定义' };
     }
@@ -264,6 +294,12 @@ export function sanitizeSnapshot(
     }
     return prov;
   });
+
+  const providers = experimentalWebEnabled
+    ? migratedProviders
+    : migratedProviders.filter(
+        (prov) => prov.protocol !== 'gemini-web-experimental'
+      );
 
   const rawProfiles =
     Array.isArray(raw.profiles) && raw.profiles.length > 0
@@ -329,6 +365,7 @@ export function sanitizeSnapshot(
 
   return {
     themeMode: raw.themeMode === 'dark' ? 'dark' : 'light',
+    developerMode: typeof raw.developerMode === 'boolean' ? raw.developerMode : false,
     providers,
     profiles,
     activeProfileId,
@@ -461,6 +498,7 @@ export interface SettingsStoreState extends PersistedSettings {
   hydrate: () => Promise<void>;
   setThemeMode: (mode: ThemeMode) => void;
   toggleThemeMode: () => void;
+  setDeveloperMode: (enabled: boolean) => void;
 
   // 服务商与模型管理
   addPresetProvider: (preset: ProviderPreset) => string;
@@ -605,6 +643,7 @@ function buildBridgeStatePatch(
 function extractPersisted(state: SettingsStoreState): PersistedSettings {
   return {
     themeMode: state.themeMode,
+    developerMode: Boolean(state.developerMode),
     providers: state.providers.map((prov) =>
       prov.id === 'local-gemini-cli' || prov.protocol === 'gemini-cli'
         ? { ...prov, cliHostReady: false }
@@ -710,6 +749,8 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => {
 
     toggleThemeMode: () =>
       commit((s) => ({ themeMode: s.themeMode === 'light' ? 'dark' : 'light' })),
+
+    setDeveloperMode: (enabled) => commit(() => ({ developerMode: enabled })),
 
     addPresetProvider: (preset) => {
       const existing = get().providers;
@@ -1053,8 +1094,16 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => {
 
     refreshBridgeStatus: async () => {
       const state = await getBridgeStatus();
-      set((prev) => buildBridgeStatePatch(prev, state));
-      return state;
+      const nativePermissionGranted =
+        typeof chrome !== 'undefined' && Boolean(chrome.permissions?.contains)
+          ? await hasNativeMessagingPermission()
+          : Boolean(state.nativePermissionGranted);
+      const nextState: BridgeRuntimeState = {
+        ...state,
+        nativePermissionGranted
+      };
+      set((prev) => buildBridgeStatePatch(prev, nextState));
+      return nextState;
     },
 
     reconnectBridge: async () => {
