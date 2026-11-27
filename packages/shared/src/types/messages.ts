@@ -1,4 +1,10 @@
+import type {
+  BridgeRuntimeState,
+  CliStreamChunkEvent,
+  ExternalMcpToolDescriptor
+} from './bridge';
 import type { ToolExecutionRequest } from './engine';
+import type { McpServerEntry } from './mcp';
 
 // 扩展内部跨上下文消息协议（Sidepanel <-> Service Worker <-> Content Script <-> Offscreen）
 export type IndicatorPhase = 'working' | 'waiting_permission' | 'idle';
@@ -64,6 +70,82 @@ export type ExtensionRuntimeMessage =
     }
   | {
       type: 'ENGINE_DETACH_ALL';
+    }
+  | {
+      type: 'BRIDGE_GET_STATUS';
+    }
+  | {
+      type: 'BRIDGE_RECONNECT';
+    }
+  | {
+      type: 'BRIDGE_UPDATE_CONFIG';
+      wsPort: number;
+      localServerEnabled: boolean;
+    }
+  | {
+      type: 'BRIDGE_PAIRING_DECISION';
+      requestId: string;
+      approved: boolean;
+    }
+  | {
+      type: 'BRIDGE_GET_PAIRING_INFO';
+      requestId?: string;
+    }
+  | {
+      type: 'BRIDGE_REVOKE_CLIENT';
+      clientId: string;
+    }
+  | {
+      type: 'BRIDGE_CLI_PING';
+    }
+  | {
+      type: 'BRIDGE_EXTERNAL_MCP_PING';
+      server: McpServerEntry;
+    }
+  | {
+      type: 'BRIDGE_EXTERNAL_MCP_LIST_TOOLS';
+      servers: McpServerEntry[];
+    }
+  | {
+      type: 'BRIDGE_EXTERNAL_MCP_CALL_TOOL';
+      server: McpServerEntry;
+      toolName: string;
+      args: Record<string, unknown>;
+    }
+  | {
+      type: 'BRIDGE_STATE_BROADCAST';
+      state: BridgeRuntimeState;
+    };
+
+// Sidepanel <-> Service Worker 长连接 Port 流式消息（本地 Gemini CLI 与实时桥接事件）
+export const BRIDGE_CLI_PORT_NAME = 'gemini-cli-stream';
+
+export type BridgeCliPortRequest =
+  | {
+      type: 'CLI_RUN_START';
+      runId: string;
+      modelId: string;
+      prompt: string;
+      systemPrompt?: string;
+      cwd?: string;
+    }
+  | {
+      type: 'CLI_RUN_ABORT';
+      runId: string;
+    };
+
+export type BridgeCliPortResponse =
+  | {
+      type: 'CLI_STREAM_EVENT';
+      event: CliStreamChunkEvent;
+    }
+  | {
+      type: 'BRIDGE_STATE_EVENT';
+      state: BridgeRuntimeState;
+    }
+  | {
+      type: 'EXTERNAL_MCP_TOOLS_SYNC';
+      tools: ExternalMcpToolDescriptor[];
     };
 
 export interface ActiveTabInfo {

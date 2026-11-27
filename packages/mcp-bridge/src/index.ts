@@ -1,9 +1,14 @@
-import type { McpBridgeStatus } from '@gemini-chrome/shared';
+import { BRIDGE_DEFAULT_WS_PORT, BRIDGE_HOST_NAME, type McpBridgeStatus } from '@gemini-chrome/shared';
 
-// 阶段 4 将在此实现 Chrome Native Messaging 宿主与本地 MCP Server/Client 双向桥接
-export const BRIDGE_HOST_NAME = 'com.gemini_chrome.browser_bridge';
+export { BRIDGE_HOST_NAME };
+export * from './nativeMessaging';
+export * from './wsBridgeServer';
+export * from './geminiCliRunner';
+export * from './externalMcpManager';
+export * from './host';
+export * from './install-host';
 
-export function getInitialBridgeInfo(port = 39412): McpBridgeStatus {
+export function getInitialBridgeInfo(port = BRIDGE_DEFAULT_WS_PORT): McpBridgeStatus {
   return {
     localServerEnabled: false,
     nativeMessagingReady: false,

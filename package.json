@@ -7,7 +7,7 @@
     "build": "pnpm -r build",
     "dev": "pnpm --filter @gemini-chrome/extension dev",
     "typecheck": "pnpm -r typecheck",
-    "test": "pnpm --filter @gemini-chrome/extension test",
+    "test": "pnpm -r --if-present test",
     "clean": "pnpm -r clean"
   }
 }
