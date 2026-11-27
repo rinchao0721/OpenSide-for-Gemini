@@ -34,6 +34,7 @@ export interface BridgePairingRequest {
 
 // 宿主向扩展实时同步的运行态快照
 export interface BridgeRuntimeState {
+  nativePermissionGranted?: boolean;
   nativeMessagingReady: boolean;
   hostVersion: string;
   wsListening: boolean;

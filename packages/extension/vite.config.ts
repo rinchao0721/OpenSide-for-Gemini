@@ -3,8 +3,13 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 
+const enableExperimentalWebBridge = process.env.EXPERIMENTAL_WEB_BRIDGE === '1';
+
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  define: {
+    __ENABLE_EXPERIMENTAL_WEB_BRIDGE__: JSON.stringify(enableExperimentalWebBridge)
+  },
   build: {
     outDir: 'dist',
     emptyOutDir: true,

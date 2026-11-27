@@ -212,7 +212,7 @@ export const DEFAULT_MCP_SERVERS: McpServerEntry[] = [
     enabled: false,
     transport: 'stdio',
     command: 'npx',
-    args: ['-y', '@modelcontextprotocol/server-filesystem', 'F:/workspace'],
+    args: ['-y', '@modelcontextprotocol/server-filesystem', '/path/to/workspace'],
     status: 'disconnected'
   },
   {
@@ -245,7 +245,7 @@ export const DEFAULT_SHORTCUTS: ShortcutItem[] = [
     title: '摘要当前页面',
     prompt: '请读取当前网页主体内容并提炼 3-5 条核心结论。',
     enabled: true,
-    runCount: 12
+    runCount: 0
   },
   {
     id: 'sc-extract',
@@ -254,7 +254,7 @@ export const DEFAULT_SHORTCUTS: ShortcutItem[] = [
     prompt: '提取页面中的核心表格或列表字段，并以 Markdown 表格输出。',
     boundDomain: 'github.com',
     enabled: true,
-    runCount: 7
+    runCount: 0
   },
   {
     id: 'sc-debug-console',
@@ -262,7 +262,7 @@ export const DEFAULT_SHORTCUTS: ShortcutItem[] = [
     title: '排查页面报错',
     prompt: '读取当前标签页的 Console 日志与失败的网络请求，总结可能原因。',
     enabled: true,
-    runCount: 4
+    runCount: 0
   }
 ];
 

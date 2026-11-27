@@ -4,6 +4,7 @@ dist/
 .DS_Store
 Claude 1.0.109.zip
 preview/
+release/
 *.crx
 *.pem
 .env*

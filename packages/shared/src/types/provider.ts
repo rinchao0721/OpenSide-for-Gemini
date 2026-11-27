@@ -85,7 +85,7 @@ export interface AutoApprovePolicy {
 // 权限模式
 export type PermissionMode = 'ask' | 'auto';
 
-// S2 场景 Profile 方案
+// 智能体运行方案（Profile）配置
 export interface AgentProfile {
   id: string;
   name: string;
