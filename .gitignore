@@ -8,3 +8,12 @@ release/
 *.crx
 *.pem
 .env*
+
+# 计划与智能体规范文件
+*_plan.md
+*-plan.md
+AGENTS.md
+CLAUDE.md
+GEMINI.md
+.claude/
+.gemini/

@@ -1,7 +1,5 @@
 # Gemini for Chrome 项目规划（ROADMAP）
 
-> 项目规范见根目录 [AGENTS.md](AGENTS.md)，底层架构设计见 [docs/architecture-plan.md](docs/architecture-plan.md)。
-
 ## 进度总览
 
 | 阶段 | 主题 | 状态 | 核心交付 |
