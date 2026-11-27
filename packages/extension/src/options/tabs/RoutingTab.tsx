@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { ChevronDown, Copy, Plus, Trash2 } from 'lucide-react';
 import { M3Select } from '../../components/M3Select';
 import { M3Switch } from '../../components/M3Switch';
+import { useT } from '../../i18n';
 import {
   getEnabledModelOptions,
   keyToModelRef,
@@ -10,6 +11,7 @@ import {
 } from '../../stores/settingsStore';
 
 export function RoutingTab({ onNotify }: { onNotify: (msg: string) => void }) {
+  const { t } = useT();
   const providers = useSettingsStore((s) => s.providers);
   const profiles = useSettingsStore((s) => s.profiles);
   const activeProfileId = useSettingsStore((s) => s.activeProfileId);
@@ -42,67 +44,71 @@ export function RoutingTab({ onNotify }: { onNotify: (msg: string) => void }) {
 
   const modelOptions = getEnabledModelOptions(providers).map((m) => ({
     value: m.key,
-    label: `${m.modelId} · ${m.providerName} · ${m.supportsVision ? '[支持读图]' : '[仅文本]'}`
+    label: `${m.modelId} · ${m.providerName} · ${
+      m.supportsVision
+        ? t('options.routing.modelOption.visionTag')
+        : t('options.routing.modelOption.textOnlyTag')
+    }`
   }));
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
+    <div className="flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto p-4">
       {/* 方案管理 */}
-      <div
-        className="flex flex-col gap-2.5 rounded-[14px] p-3.5"
-        style={{ backgroundColor: 'var(--m3-surface)' }}
+      <section
+        className="flex flex-col gap-3 rounded-[16px] p-4"
+        style={{ backgroundColor: 'var(--m3-surface-low)' }}
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="text-[12.5px] font-semibold text-[var(--m3-text)]">
-            方案管理
+          <div className="text-[14px] font-semibold text-[var(--m3-text)]">
+            {t('options.routing.profiles.sectionTitle')}
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
               onClick={() => {
                 createProfile();
-                onNotify('已创建新方案');
+                onNotify(t('options.routing.notify.created'));
               }}
-              className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-full border-0 px-3 text-[11px] font-medium"
+              className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border-0 px-3.5 text-[12px] font-medium"
               style={{
                 backgroundColor: 'var(--m3-primary-container)',
                 color: 'var(--m3-on-primary-container)'
               }}
             >
-              <Plus size={12} />
-              <span>新建</span>
+              <Plus size={14} />
+              <span>{t('options.routing.profiles.newBtn')}</span>
             </button>
             <button
               type="button"
               onClick={() => {
                 cloneActiveProfile();
-                onNotify('已复制当前方案');
+                onNotify(t('options.routing.notify.cloned'));
               }}
-              className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-full border-0 px-3 text-[11px] font-medium"
+              className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border-0 px-3.5 text-[12px] font-medium"
               style={{
                 backgroundColor: 'var(--m3-surface-high)',
                 color: 'var(--m3-text)'
               }}
             >
-              <Copy size={11} />
-              <span>复制</span>
+              <Copy size={13} />
+              <span>{t('options.routing.profiles.cloneBtn')}</span>
             </button>
             <button
               type="button"
               disabled={profiles.length <= 1}
               onClick={() => {
                 deleteProfile(activeProfile.id);
-                onNotify('已删除该方案');
+                onNotify(t('options.routing.notify.deleted'));
               }}
-              className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-full border-0 px-3 text-[11px] font-medium disabled:cursor-not-allowed disabled:opacity-45"
+              className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border-0 px-3.5 text-[12px] font-medium disabled:cursor-not-allowed disabled:opacity-45"
               style={{
                 backgroundColor: 'var(--m3-err-bg)',
                 color: 'var(--m3-err)'
               }}
             >
-              <Trash2 size={11} />
-              <span>删除</span>
+              <Trash2 size={13} />
+              <span>{t('options.routing.profiles.deleteBtn')}</span>
             </button>
           </div>
         </div>
@@ -115,7 +121,7 @@ export function RoutingTab({ onNotify }: { onNotify: (msg: string) => void }) {
                 key={p.id}
                 type="button"
                 onClick={() => setActiveProfile(p.id)}
-                className="inline-flex h-7 cursor-pointer items-center rounded-full border-0 px-3 text-[11px] font-medium transition-colors"
+                className="inline-flex h-8 cursor-pointer items-center rounded-full border-0 px-3.5 text-[12px] font-medium transition-colors"
                 style={{
                   backgroundColor: isActive
                     ? 'var(--m3-primary)'
@@ -129,16 +135,16 @@ export function RoutingTab({ onNotify }: { onNotify: (msg: string) => void }) {
           })}
         </div>
 
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
           <div>
-            <label className="mb-1 block text-[10.5px] font-semibold text-[var(--m3-text-2)]">
-              方案名称
+            <label className="mb-1.5 block text-[11.5px] font-medium text-[var(--m3-text-2)]">
+              {t('options.routing.profiles.nameLabel')}
             </label>
             <input
               type="text"
               value={activeProfile.name}
               onChange={(e) => updateActiveProfile({ name: e.target.value })}
-              className="h-8 w-full rounded-[10px] border border-transparent px-2.5 text-[11.5px] outline-none focus:border-[var(--m3-primary)]"
+              className="h-9 w-full rounded-[10px] border border-transparent px-3 text-[12.5px] outline-none focus:border-[var(--m3-primary)]"
               style={{
                 backgroundColor: 'var(--m3-bg)',
                 color: 'var(--m3-text)'
@@ -146,8 +152,8 @@ export function RoutingTab({ onNotify }: { onNotify: (msg: string) => void }) {
             />
           </div>
           <div>
-            <label className="mb-1 block text-[10.5px] font-semibold text-[var(--m3-text-2)]">
-              场景说明
+            <label className="mb-1.5 block text-[11.5px] font-medium text-[var(--m3-text-2)]">
+              {t('options.routing.profiles.descriptionLabel')}
             </label>
             <input
               type="text"
@@ -155,7 +161,7 @@ export function RoutingTab({ onNotify }: { onNotify: (msg: string) => void }) {
               onChange={(e) =>
                 updateActiveProfile({ description: e.target.value })
               }
-              className="h-8 w-full rounded-[10px] border border-transparent px-2.5 text-[11.5px] outline-none focus:border-[var(--m3-primary)]"
+              className="h-9 w-full rounded-[10px] border border-transparent px-3 text-[12.5px] outline-none focus:border-[var(--m3-primary)]"
               style={{
                 backgroundColor: 'var(--m3-bg)',
                 color: 'var(--m3-text)'
@@ -163,21 +169,21 @@ export function RoutingTab({ onNotify }: { onNotify: (msg: string) => void }) {
             />
           </div>
         </div>
-      </div>
+      </section>
 
       {/* 默认模型 */}
-      <div
-        className="flex flex-col gap-2.5 rounded-[14px] p-3.5"
-        style={{ backgroundColor: 'var(--m3-surface)' }}
+      <section
+        className="flex flex-col gap-3 rounded-[16px] p-4"
+        style={{ backgroundColor: 'var(--m3-surface-low)' }}
       >
         <div className="flex items-center justify-between gap-2">
-          <div className="text-[12.5px] font-semibold text-[var(--m3-text)]">
-            默认模型
+          <div className="text-[14px] font-semibold text-[var(--m3-text)]">
+            {t('options.routing.defaultModel.sectionTitle')}
           </div>
-          <div className="flex items-center gap-2 text-[11px] text-[var(--m3-text-2)]">
-            <span>深度思考</span>
+          <div className="flex items-center gap-2 text-[12px] text-[var(--m3-text-2)]">
+            <span>{t('options.routing.defaultModel.thinkingLabel')}</span>
             <M3Switch
-              ariaLabel="开启深度思考"
+              ariaLabel={t('options.routing.defaultModel.thinkingAria')}
               checked={activeProfile.roles.plannerThinking}
               onCheckedChange={setPlannerThinking}
             />
@@ -185,25 +191,25 @@ export function RoutingTab({ onNotify }: { onNotify: (msg: string) => void }) {
         </div>
 
         <div>
-          <label className="mb-1 block text-[10.5px] font-semibold text-[var(--m3-text-2)]">
-            当前模型
+          <label className="mb-1.5 block text-[11.5px] font-medium text-[var(--m3-text-2)]">
+            {t('options.routing.defaultModel.currentModelLabel')}
           </label>
           <M3Select
-            ariaLabel="当前模型"
+            ariaLabel={t('options.routing.defaultModel.currentModelAria')}
             value={modelRefToKey(activeProfile.roles.navigator)}
             onValueChange={(val) =>
               updateActiveProfileRole('navigator', keyToModelRef(val))
             }
             options={modelOptions}
-            placeholder="请先在模型服务中启用模型"
+            placeholder={t('options.routing.defaultModel.noModelsPlaceholder')}
           />
         </div>
-      </div>
+      </section>
 
-      {/* 高级：分角色路由 */}
-      <div
-        className="flex flex-col gap-2.5 rounded-[14px] p-3.5"
-        style={{ backgroundColor: 'var(--m3-surface)' }}
+      {/* 高级：分角色路由（默认关闭、折叠显示） */}
+      <section
+        className="flex flex-col gap-3 rounded-[16px] p-4"
+        style={{ backgroundColor: 'var(--m3-surface-low)' }}
       >
         <div className="flex items-center justify-between gap-2">
           <button
@@ -212,24 +218,24 @@ export function RoutingTab({ onNotify }: { onNotify: (msg: string) => void }) {
             className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 border-0 bg-transparent p-0 text-left"
           >
             <ChevronDown
-              size={14}
+              size={16}
               className="shrink-0 text-[var(--m3-text-2)] transition-transform duration-200"
               style={{
                 transform: advancedOpen ? 'rotate(180deg)' : 'rotate(0deg)'
               }}
             />
-            <span className="text-[12.5px] font-semibold text-[var(--m3-text)]">
-              高级：分角色路由
+            <span className="text-[14px] font-semibold text-[var(--m3-text)]">
+              {t('options.routing.advanced.sectionTitle')}
             </span>
             {!useSeparate ? (
-              <span className="truncate text-[11px] text-[var(--m3-text-3)]">
-                未开启 · 全流程跟随当前模型
+              <span className="truncate text-[11.5px] text-[var(--m3-text-3)]">
+                {t('options.routing.advanced.followCurrentHint')}
               </span>
             ) : null}
           </button>
 
           <M3Switch
-            ariaLabel="开启分角色路由"
+            ariaLabel={t('options.routing.advanced.toggleAria')}
             checked={useSeparate}
             onCheckedChange={(enabled) => {
               setUseSeparateRoleModels(enabled);
@@ -239,50 +245,50 @@ export function RoutingTab({ onNotify }: { onNotify: (msg: string) => void }) {
         </div>
 
         {advancedOpen ? (
-          <div className="flex flex-col gap-2.5 pt-1">
+          <div className="flex flex-col gap-3 pt-1">
             <div>
-              <label className="mb-1 block text-[10.5px] font-semibold text-[var(--m3-text-2)]">
-                任务规划模型
+              <label className="mb-1.5 block text-[11.5px] font-medium text-[var(--m3-text-2)]">
+                {t('options.routing.advanced.plannerLabel')}
               </label>
               <M3Select
-                ariaLabel="任务规划模型"
+                ariaLabel={t('options.routing.advanced.plannerAria')}
                 disabled={!useSeparate}
                 value={modelRefToKey(activeProfile.roles.planner)}
                 onValueChange={(val) =>
                   updateActiveProfileRole('planner', keyToModelRef(val))
                 }
                 options={modelOptions}
-                placeholder="请先在模型服务中启用模型"
+                placeholder={t('options.routing.defaultModel.noModelsPlaceholder')}
               />
             </div>
 
             <div>
-              <label className="mb-1 block text-[10.5px] font-semibold text-[var(--m3-text-2)]">
-                快速定位模型
+              <label className="mb-1.5 block text-[11.5px] font-medium text-[var(--m3-text-2)]">
+                {t('options.routing.advanced.smallFastLabel')}
               </label>
               <M3Select
-                ariaLabel="快速定位模型"
+                ariaLabel={t('options.routing.advanced.smallFastAria')}
                 disabled={!useSeparate}
                 value={modelRefToKey(activeProfile.roles.smallFast)}
                 onValueChange={(val) =>
                   updateActiveProfileRole('smallFast', keyToModelRef(val))
                 }
                 options={modelOptions}
-                placeholder="请先在模型服务中启用模型"
+                placeholder={t('options.routing.defaultModel.noModelsPlaceholder')}
               />
             </div>
           </div>
         ) : null}
-      </div>
+      </section>
 
       {/* 自动化审批与执行参数 */}
-      <div
-        className="flex flex-col gap-2.5 rounded-[14px] p-3.5"
-        style={{ backgroundColor: 'var(--m3-surface)' }}
+      <section
+        className="flex flex-col gap-3 rounded-[16px] p-4"
+        style={{ backgroundColor: 'var(--m3-surface-low)' }}
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="text-[12.5px] font-semibold text-[var(--m3-text)]">
-            自动化审批与执行参数
+          <div className="text-[14px] font-semibold text-[var(--m3-text)]">
+            {t('options.routing.automation.sectionTitle')}
           </div>
 
           <div
@@ -292,7 +298,7 @@ export function RoutingTab({ onNotify }: { onNotify: (msg: string) => void }) {
             <button
               type="button"
               onClick={() => setActiveProfilePermissionMode('ask')}
-              className="cursor-pointer rounded-full border-0 px-3 py-1 text-[11px] font-medium"
+              className="cursor-pointer rounded-full border-0 px-3 py-1 text-[11.5px] font-medium"
               style={{
                 backgroundColor:
                   activeProfile.permissionMode === 'ask'
@@ -304,12 +310,12 @@ export function RoutingTab({ onNotify }: { onNotify: (msg: string) => void }) {
                     : 'var(--m3-text-2)'
               }}
             >
-              执行前询问
+              {t('options.routing.automation.modeAsk')}
             </button>
             <button
               type="button"
               onClick={() => setActiveProfilePermissionMode('auto')}
-              className="cursor-pointer rounded-full border-0 px-3 py-1 text-[11px] font-medium"
+              className="cursor-pointer rounded-full border-0 px-3 py-1 text-[11.5px] font-medium"
               style={{
                 backgroundColor:
                   activeProfile.permissionMode === 'auto'
@@ -321,19 +327,19 @@ export function RoutingTab({ onNotify }: { onNotify: (msg: string) => void }) {
                     : 'var(--m3-text-2)'
               }}
             >
-              自动托管
+              {t('options.routing.automation.modeAuto')}
             </button>
           </div>
         </div>
 
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           <div
-            className="flex items-center justify-between rounded-[10px] px-3 py-2 text-[11.5px]"
+            className="flex items-center justify-between rounded-[10px] px-3 py-2.5 text-[12.5px]"
             style={{ backgroundColor: 'var(--m3-bg)' }}
           >
-            <span>读取页面结构</span>
+            <span>{t('options.routing.automation.readPage')}</span>
             <M3Switch
-              ariaLabel="读取页面结构自动放行"
+              ariaLabel={t('options.routing.automation.readPageAria')}
               checked={activeProfile.autoApprove.readPage}
               onCheckedChange={(v) =>
                 updateActiveProfileAutoApprove('readPage', v)
@@ -341,12 +347,12 @@ export function RoutingTab({ onNotify }: { onNotify: (msg: string) => void }) {
             />
           </div>
           <div
-            className="flex items-center justify-between rounded-[10px] px-3 py-2 text-[11.5px]"
+            className="flex items-center justify-between rounded-[10px] px-3 py-2.5 text-[12.5px]"
             style={{ backgroundColor: 'var(--m3-bg)' }}
           >
-            <span>点击与输入</span>
+            <span>{t('options.routing.automation.clickAndInput')}</span>
             <M3Switch
-              ariaLabel="点击与输入自动放行"
+              ariaLabel={t('options.routing.automation.clickAndInputAria')}
               checked={activeProfile.autoApprove.clickAndInput}
               onCheckedChange={(v) =>
                 updateActiveProfileAutoApprove('clickAndInput', v)
@@ -354,12 +360,12 @@ export function RoutingTab({ onNotify }: { onNotify: (msg: string) => void }) {
             />
           </div>
           <div
-            className="flex items-center justify-between rounded-[10px] px-3 py-2 text-[11.5px]"
+            className="flex items-center justify-between rounded-[10px] px-3 py-2.5 text-[12.5px]"
             style={{ backgroundColor: 'var(--m3-bg)' }}
           >
-            <span>表单提交</span>
+            <span>{t('options.routing.automation.formSubmit')}</span>
             <M3Switch
-              ariaLabel="表单提交自动放行"
+              ariaLabel={t('options.routing.automation.formSubmitAria')}
               checked={activeProfile.autoApprove.formSubmit}
               onCheckedChange={(v) =>
                 updateActiveProfileAutoApprove('formSubmit', v)
@@ -367,12 +373,12 @@ export function RoutingTab({ onNotify }: { onNotify: (msg: string) => void }) {
             />
           </div>
           <div
-            className="flex items-center justify-between rounded-[10px] px-3 py-2 text-[11.5px]"
+            className="flex items-center justify-between rounded-[10px] px-3 py-2.5 text-[12.5px]"
             style={{ backgroundColor: 'var(--m3-bg)' }}
           >
-            <span>脚本执行</span>
+            <span>{t('options.routing.automation.executeJs')}</span>
             <M3Switch
-              ariaLabel="脚本执行自动放行"
+              ariaLabel={t('options.routing.automation.executeJsAria')}
               checked={activeProfile.autoApprove.executeJs}
               onCheckedChange={(v) =>
                 updateActiveProfileAutoApprove('executeJs', v)
@@ -381,10 +387,12 @@ export function RoutingTab({ onNotify }: { onNotify: (msg: string) => void }) {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <div>
-            <label className="mb-1 block text-[10.5px] font-semibold text-[var(--m3-text-2)]">
-              Temperature（{activeProfile.temperature}）
+            <label className="mb-1.5 block text-[11.5px] font-medium text-[var(--m3-text-2)]">
+              {t('options.routing.automation.temperatureLabel', {
+                value: activeProfile.temperature
+              })}
             </label>
             <input
               type="range"
@@ -399,8 +407,8 @@ export function RoutingTab({ onNotify }: { onNotify: (msg: string) => void }) {
             />
           </div>
           <div>
-            <label className="mb-1 block text-[10.5px] font-semibold text-[var(--m3-text-2)]">
-              最大步数上限
+            <label className="mb-1.5 block text-[11.5px] font-medium text-[var(--m3-text-2)]">
+              {t('options.routing.automation.maxStepsLabel')}
             </label>
             <input
               type="number"
@@ -412,7 +420,7 @@ export function RoutingTab({ onNotify }: { onNotify: (msg: string) => void }) {
                   maxSteps: Math.max(5, Math.min(100, Number(e.target.value) || 20))
                 })
               }
-              className="h-8 w-full rounded-[10px] border border-transparent px-2.5 text-[11.5px] outline-none focus:border-[var(--m3-primary)]"
+              className="h-9 w-full rounded-[10px] border border-transparent px-3 text-[12.5px] outline-none focus:border-[var(--m3-primary)]"
               style={{
                 backgroundColor: 'var(--m3-bg)',
                 color: 'var(--m3-text)'
@@ -420,8 +428,8 @@ export function RoutingTab({ onNotify }: { onNotify: (msg: string) => void }) {
             />
           </div>
           <div>
-            <label className="mb-1 block text-[10.5px] font-semibold text-[var(--m3-text-2)]">
-              单步重试次数
+            <label className="mb-1.5 block text-[11.5px] font-medium text-[var(--m3-text-2)]">
+              {t('options.routing.automation.maxRetriesLabel')}
             </label>
             <input
               type="number"
@@ -433,7 +441,7 @@ export function RoutingTab({ onNotify }: { onNotify: (msg: string) => void }) {
                   maxRetries: Math.max(0, Math.min(5, Number(e.target.value) || 0))
                 })
               }
-              className="h-8 w-full rounded-[10px] border border-transparent px-2.5 text-[11.5px] outline-none focus:border-[var(--m3-primary)]"
+              className="h-9 w-full rounded-[10px] border border-transparent px-3 text-[12.5px] outline-none focus:border-[var(--m3-primary)]"
               style={{
                 backgroundColor: 'var(--m3-bg)',
                 color: 'var(--m3-text)'
@@ -441,7 +449,7 @@ export function RoutingTab({ onNotify }: { onNotify: (msg: string) => void }) {
             />
           </div>
         </div>
-      </div>
+      </section>
     </div>
   );
 }

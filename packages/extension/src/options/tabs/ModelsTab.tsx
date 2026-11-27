@@ -2,6 +2,8 @@ import { useMemo, useState } from 'react';
 import {
   ArrowLeft,
   ExternalLink,
+  Eye,
+  EyeOff,
   Image as ImageIcon,
   Plus,
   RefreshCw,
@@ -18,6 +20,8 @@ import {
 import { M3Dialog } from '../../components/M3Dialog';
 import { M3Select } from '../../components/M3Select';
 import { M3Switch } from '../../components/M3Switch';
+import { M3Tooltip } from '../../components/M3Tooltip';
+import { useT, type TFunction } from '../../i18n';
 import {
   hasChromeRuntime,
   requestNativeMessagingPermission
@@ -28,54 +32,65 @@ import {
   type CustomProviderProtocol
 } from '../../stores/settingsStore';
 
-const CAPABILITY_LABELS: Record<ModelCapability, string> = {
-  vision: '支持读图',
-  thinking: '思考',
-  tools: '工具'
-};
+function getCapabilityLabel(t: TFunction, cap: ModelCapability): string {
+  switch (cap) {
+    case 'vision':
+      return t('options.models.capabilities.vision');
+    case 'thinking':
+      return t('options.models.capabilities.thinking');
+    case 'tools':
+      return t('options.models.capabilities.tools');
+  }
+}
 
-const PROTOCOL_LABELS: Record<
-  Exclude<ProviderConfig['protocol'], 'gemini-web-experimental'>,
-  string
-> = {
-  'gemini-api': 'Gemini 原生',
-  'vertex-ai': 'Vertex AI',
-  'openai-compat': 'OpenAI 兼容',
-  'anthropic-compat': 'Anthropic 兼容',
-  'gemini-cli': 'Native Messaging'
-};
-
-function getProtocolLabel(protocol: ProviderConfig['protocol']): string {
+function getProtocolLabel(t: TFunction, protocol: ProviderConfig['protocol']): string {
   if (
     typeof __ENABLE_EXPERIMENTAL_WEB_BRIDGE__ !== 'undefined' &&
     __ENABLE_EXPERIMENTAL_WEB_BRIDGE__ === true &&
     protocol === 'gemini-web-experimental'
   ) {
-    return 'Web Session';
+    return t('options.models.protocols.webSession');
   }
-  if (protocol === 'gemini-web-experimental') {
-    return '自定义';
+  switch (protocol) {
+    case 'gemini-api':
+      return t('options.models.protocols.geminiApi');
+    case 'vertex-ai':
+      return t('options.models.protocols.vertexAi');
+    case 'openai-compat':
+      return t('options.models.protocols.openaiCompat');
+    case 'anthropic-compat':
+      return t('options.models.protocols.anthropicCompat');
+    case 'gemini-cli':
+      return t('options.models.protocols.geminiCli');
+    case 'gemini-web-experimental':
+      return t('options.models.protocols.custom');
   }
-  return PROTOCOL_LABELS[protocol];
 }
 
 const CUSTOM_PROTOCOL_DEFAULTS: Record<
   CustomProviderProtocol,
-  { baseUrl: string; modelPlaceholder: string; keyPlaceholder: string }
+  {
+    baseUrl: string;
+    modelPlaceholderKey:
+      | 'options.models.placeholders.openaiModel'
+      | 'options.models.placeholders.geminiModel'
+      | 'options.models.placeholders.anthropicModel';
+    keyPlaceholder: string;
+  }
 > = {
   'openai-compat': {
     baseUrl: 'https://api.openai.com/v1',
-    modelPlaceholder: '例如：gpt-4o 或 gemini-3.5-flash',
+    modelPlaceholderKey: 'options.models.placeholders.openaiModel',
     keyPlaceholder: 'sk-...'
   },
   'gemini-api': {
     baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
-    modelPlaceholder: '例如：gemini-3.5-flash',
+    modelPlaceholderKey: 'options.models.placeholders.geminiModel',
     keyPlaceholder: 'AIza...'
   },
   'anthropic-compat': {
     baseUrl: 'https://api.anthropic.com/v1',
-    modelPlaceholder: '例如：claude-sonnet-4-20250514',
+    modelPlaceholderKey: 'options.models.placeholders.anthropicModel',
     keyPlaceholder: 'sk-ant-...'
   }
 };
@@ -88,30 +103,33 @@ const PROTOCOL_DEFAULT_BASE_SET = new Set(
 
 const PRESET_GROUPS: Array<{
   key: ProviderPreset['group'];
-  title: string;
+  titleKey:
+    | 'options.models.presetGroups.china'
+    | 'options.models.presetGroups.global'
+    | 'options.models.presetGroups.local';
 }> = [
-  { key: 'china', title: '国内常用' },
-  { key: 'global', title: '国际与聚合' },
-  { key: 'local', title: '本地部署' }
+  { key: 'china', titleKey: 'options.models.presetGroups.china' },
+  { key: 'global', titleKey: 'options.models.presetGroups.global' },
+  { key: 'local', titleKey: 'options.models.presetGroups.local' }
 ];
 
 function getProviderShort(prov: ProviderConfig): string {
   switch (prov.protocol) {
     case 'gemini-api':
-      return 'AI';
+      return 'G';
     case 'vertex-ai':
-      return 'VX';
+      return 'V';
     case 'openai-compat':
-      return prov.isBuiltin ? '自' : 'OA';
+      return prov.isBuiltin ? 'O' : 'OA';
     case 'anthropic-compat':
-      return 'AN';
+      return 'A';
     case 'gemini-cli':
-      return 'CL';
+      return 'C';
     case 'gemini-web-experimental':
       return typeof __ENABLE_EXPERIMENTAL_WEB_BRIDGE__ !== 'undefined' &&
         __ENABLE_EXPERIMENTAL_WEB_BRIDGE__ === true
-        ? 'WB'
-        : 'AI';
+        ? 'W'
+        : 'G';
   }
 }
 
@@ -126,7 +144,18 @@ function getEndpointPreview(prov: ProviderConfig): string {
   return `${cleanBase}/chat/completions`;
 }
 
+function getHeaderSubtitle(prov: ProviderConfig, t: TFunction): string {
+  if (prov.protocol === 'gemini-cli') {
+    return prov.cliAccountHint || t('options.models.cli.defaultHint');
+  }
+  if (prov.protocol === 'vertex-ai') {
+    return prov.baseUrl?.trim() || `${prov.gcpLocation ?? 'us-central1'}-aiplatform.googleapis.com`;
+  }
+  return prov.baseUrl?.trim() || getProtocolLabel(t, prov.protocol);
+}
+
 export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
+  const { t } = useT();
   const providers = useSettingsStore((s) => s.providers);
   const bridgeRuntime = useSettingsStore((s) => s.bridgeRuntime);
   const refreshBridgeStatus = useSettingsStore((s) => s.refreshBridgeStatus);
@@ -162,7 +191,9 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
   const [customDialogOpen, setCustomDialogOpen] = useState(false);
   const [customProtocol, setCustomProtocol] =
     useState<CustomProviderProtocol>('openai-compat');
-  const [customName, setCustomName] = useState('自定义');
+  const [customName, setCustomName] = useState(() =>
+    t('options.models.placeholders.customDefaultName')
+  );
   const [customBaseUrl, setCustomBaseUrl] = useState(
     CUSTOM_PROTOCOL_DEFAULTS['openai-compat'].baseUrl
   );
@@ -204,9 +235,9 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
         preset.name.toLowerCase().includes(q) ||
         preset.baseUrl.toLowerCase().includes(q) ||
         (preset.badge ?? '').toLowerCase().includes(q) ||
-        getProtocolLabel(preset.protocol).toLowerCase().includes(q)
+        getProtocolLabel(t, preset.protocol).toLowerCase().includes(q)
     );
-  }, [presetSearch]);
+  }, [presetSearch, t]);
 
   const visibleModels = useMemo(() => {
     if (!selectedProvider) return [];
@@ -242,12 +273,12 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
     setCatalogViewOpen(false);
     setPresetSearch('');
     resetDetailTransientState();
-    onNotify(`已添加供应商：${preset.name}`);
+    onNotify(t('options.models.notify.addedProvider', { name: preset.name }));
   };
 
   const handleOpenCustomDialog = () => {
     setCustomProtocol('openai-compat');
-    setCustomName('自定义');
+    setCustomName(t('options.models.placeholders.customDefaultName'));
     setCustomBaseUrl(CUSTOM_PROTOCOL_DEFAULTS['openai-compat'].baseUrl);
     setCustomBaseUrlTouched(false);
     setCustomApiKey('');
@@ -279,7 +310,11 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
     setCatalogViewOpen(false);
     setCustomDialogOpen(false);
     resetDetailTransientState();
-    onNotify(`已创建自定义供应商（${getProtocolLabel(customProtocol)}）`);
+    onNotify(
+      t('options.models.notify.createdCustom', {
+        protocol: getProtocolLabel(t, customProtocol)
+      })
+    );
   };
 
   const handleGrantNativePermission = async () => {
@@ -290,9 +325,9 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
       if (res.granted) {
         await refreshBridgeStatus();
         await reconnectBridge();
-        onNotify('已授予本机通信权限，正在连接本地宿主');
+        onNotify(t('options.models.notify.nativeGranted'));
       } else {
-        onNotify(res.error || '未授予本机通信权限');
+        onNotify(res.error || t('options.models.notify.nativeDenied'));
       }
     } finally {
       setGrantingPermission(false);
@@ -305,11 +340,11 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
     const res = await pingProvider(providerId);
     setPinging(false);
     if (res.ok) {
-      const msg = res.message || `连通性检测通过：${res.ms} ms`;
+      const msg = res.message || t('options.models.notify.pingOk', { ms: res.ms });
       setPingFeedback({ ok: true, text: msg });
       onNotify(msg);
     } else {
-      const errText = res.error || '连通性检测失败，请检查密钥与网络配置';
+      const errText = res.error || t('options.models.notify.pingFailed');
       setPingFeedback({ ok: false, text: errText });
       onNotify(errText);
     }
@@ -323,12 +358,15 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
     if (res.ok) {
       const msg =
         res.added > 0
-          ? `已拉取远端完整列表，新增 ${res.added} 个默认未启用模型（共 ${res.total} 个）`
-          : `远端列表已同步，共 ${res.total} 个模型`;
+          ? t('options.models.notify.fetchedAdded', {
+              added: res.added,
+              total: res.total
+            })
+          : t('options.models.notify.fetchedSynced', { total: res.total });
       setFetchFeedback({ ok: true, text: msg });
       onNotify(msg);
     } else {
-      const errText = res.error || '拉取模型列表失败';
+      const errText = res.error || t('options.models.notify.fetchFailed');
       setFetchFeedback({ ok: false, text: errText });
       onNotify(errText);
     }
@@ -336,8 +374,9 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
 
   const handleAddManualModel = () => {
     if (!selectedProvider || !manualModelId.trim()) return;
+    const trimmed = manualModelId.trim();
     addManualModel(selectedProvider.id, manualModelId);
-    onNotify(`已添加模型：${manualModelId.trim()}`);
+    onNotify(t('options.models.notify.addedModel', { id: trimmed }));
     setManualModelId('');
     setManualModelOpen(false);
   };
@@ -350,7 +389,9 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
         key={prov.id}
         type="button"
         onClick={() => handleSelectProvider(prov.id)}
-        className="flex w-full cursor-pointer items-center gap-2 rounded-[10px] border-0 px-2 py-2 text-left transition-colors"
+        className={`flex w-full cursor-pointer items-center gap-2.5 rounded-[12px] border-0 px-2.5 py-2 text-left transition-colors ${
+          !isActive ? 'hover:bg-[var(--m3-surface)]' : ''
+        }`}
         style={{
           backgroundColor: isActive
             ? 'var(--m3-primary-container)'
@@ -359,7 +400,7 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
         }}
       >
         <span
-          className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[7px] text-[11px] font-bold"
+          className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px] text-[11px] font-bold"
           style={{
             backgroundColor: 'var(--m3-bg)',
             color: 'var(--m3-primary)'
@@ -368,20 +409,22 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
           {getProviderShort(prov)}
         </span>
         <span className="min-w-0 flex-1">
-          <div className="truncate text-[11.5px] font-semibold">{prov.name}</div>
-          <div className="flex items-center gap-1 text-[10px] opacity-80">
-            <span>{enabledCount} 个已启用</span>
+          <div className="truncate text-[12.5px] font-semibold">{prov.name}</div>
+          <div className="flex items-center gap-1.5 text-[11px] opacity-80">
+            <span className="truncate">
+              {t('options.models.sidebar.enabledCount', { n: enabledCount })}
+            </span>
             {typeof __ENABLE_EXPERIMENTAL_WEB_BRIDGE__ !== 'undefined' &&
             __ENABLE_EXPERIMENTAL_WEB_BRIDGE__ === true &&
             prov.protocol === 'gemini-web-experimental' ? (
               <span
-                className="rounded-full px-1.5 text-[9.5px]"
+                className="shrink-0 rounded-full px-1.5 py-0.5 text-[11px] leading-none"
                 style={{
                   backgroundColor: 'var(--m3-warn-bg)',
                   color: 'var(--m3-warn)'
                 }}
               >
-                实验
+                {t('options.models.sidebar.experimentalBadge')}
               </span>
             ) : null}
           </div>
@@ -408,27 +451,91 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
     ? selectedProvider.models.filter((m) => m.enabled).length
     : 0;
 
+  const renderStatusBadge = (prov: ProviderConfig) => {
+    if (prov.protocol === 'gemini-cli') {
+      const ready = Boolean(prov.cliHostReady);
+      return (
+        <span
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium"
+          style={{
+            backgroundColor: ready ? 'var(--m3-ok-bg)' : 'var(--m3-warn-bg)',
+            color: ready ? 'var(--m3-ok)' : 'var(--m3-warn)'
+          }}
+        >
+          <span
+            className="h-1.5 w-1.5 shrink-0 rounded-full"
+            style={{ backgroundColor: ready ? 'var(--m3-ok)' : 'var(--m3-warn)' }}
+          />
+          <span>
+            {ready
+              ? typeof prov.lastPingMs === 'number'
+                ? t('options.models.header.cliReadyWithMs', { ms: prov.lastPingMs })
+                : t('options.models.header.cliReady')
+              : t('options.models.header.cliDisconnected')}
+          </span>
+        </span>
+      );
+    }
+
+    const status = prov.lastPingStatus;
+    return (
+      <span
+        className="inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium"
+        style={{
+          backgroundColor:
+            status === 'ok'
+              ? 'var(--m3-ok-bg)'
+              : status === 'error'
+                ? 'var(--m3-err-bg)'
+                : 'var(--m3-surface-high)',
+          color:
+            status === 'ok'
+              ? 'var(--m3-ok)'
+              : status === 'error'
+                ? 'var(--m3-err)'
+                : 'var(--m3-text-2)'
+        }}
+      >
+        <span
+          className="h-1.5 w-1.5 shrink-0 rounded-full"
+          style={{
+            backgroundColor:
+              status === 'ok'
+                ? 'var(--m3-ok)'
+                : status === 'error'
+                  ? 'var(--m3-err)'
+                  : 'var(--m3-text-3)'
+          }}
+        />
+        <span>
+          {status === 'ok'
+            ? t('options.models.header.statusOk', { ms: prov.lastPingMs ?? 0 })
+            : status === 'error'
+              ? t('options.models.header.statusError')
+              : t('options.models.header.statusPending')}
+        </span>
+      </span>
+    );
+  };
+
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden md:flex-row">
-      {/* 左侧服务商目录 */}
+      {/* 左侧供应商列表（surface-low 底） */}
       <aside
-        className="flex w-full shrink-0 flex-col gap-2 p-2.5 md:w-[224px]"
-        style={{
-          backgroundColor: 'var(--m3-surface)',
-          borderRight: '1px solid var(--m3-outline)'
-        }}
+        className="flex w-full shrink-0 flex-col gap-2.5 p-3 md:w-[220px]"
+        style={{ backgroundColor: 'var(--m3-surface-low)' }}
       >
         <div className="relative flex items-center">
           <Search
-            size={13}
-            className="pointer-events-none absolute left-2.5 text-[var(--m3-text-3)]"
+            size={14}
+            className="pointer-events-none absolute left-3 text-[var(--m3-text-3)]"
           />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="搜索服务商..."
-            className="h-8 w-full rounded-full border-0 pl-8 pr-3 text-[11.5px] outline-none"
+            placeholder={t('options.models.placeholders.searchProviders')}
+            className="h-9 w-full rounded-full border-0 pl-8.5 pr-3 text-[12px] outline-none"
             style={{
               backgroundColor: 'var(--m3-bg)',
               color: 'var(--m3-text)'
@@ -436,11 +543,11 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
           />
         </div>
 
-        <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto">
+        <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto">
           {builtinProviders.length > 0 ? (
             <div className="flex flex-col gap-0.5">
-              <div className="px-2 py-0.5 text-[10px] font-semibold text-[var(--m3-text-3)]">
-                核心服务商
+              <div className="px-2 py-1 text-[11px] font-semibold text-[var(--m3-text-3)]">
+                {t('options.models.sidebar.coreProviders')}
               </div>
               {builtinProviders.map(renderProviderCatalogItem)}
             </div>
@@ -448,8 +555,8 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
 
           {addedProviders.length > 0 ? (
             <div className="flex flex-col gap-0.5">
-              <div className="px-2 py-0.5 text-[10px] font-semibold text-[var(--m3-text-3)]">
-                已添加供应商
+              <div className="px-2 py-1 text-[11px] font-semibold text-[var(--m3-text-3)]">
+                {t('options.models.sidebar.addedProviders')}
               </div>
               {addedProviders.map(renderProviderCatalogItem)}
             </div>
@@ -459,7 +566,7 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
         <button
           type="button"
           onClick={() => setCatalogViewOpen(true)}
-          className="inline-flex h-8 w-full cursor-pointer items-center justify-center gap-1 rounded-full border-0 text-[11.5px] font-medium transition-opacity hover:opacity-90"
+          className="inline-flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 rounded-full border-0 text-[12.5px] font-medium transition-opacity hover:opacity-90"
           style={{
             backgroundColor: catalogViewOpen
               ? 'var(--m3-primary)'
@@ -469,46 +576,46 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
               : 'var(--m3-on-primary-container)'
           }}
         >
-          <Plus size={13} />
-          <span>添加供应商</span>
+          <Plus size={15} />
+          <span>{t('options.models.sidebar.addProvider')}</span>
         </button>
       </aside>
 
       {/* 右侧主区：预设目录视图 或 选中服务商配置详情 */}
       {catalogViewOpen ? (
-        <div className="flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto p-4">
+        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-5">
           <div className="flex flex-wrap items-center justify-between gap-2.5">
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2.5">
               <button
                 type="button"
                 onClick={() => setCatalogViewOpen(false)}
-                className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-full border-0 px-3 text-[11.5px] font-medium"
+                className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full border-0 px-3.5 text-[12.5px] font-medium"
                 style={{
                   backgroundColor: 'var(--m3-surface)',
                   color: 'var(--m3-text)'
                 }}
               >
-                <ArrowLeft size={13} />
-                <span>返回配置</span>
+                <ArrowLeft size={15} />
+                <span>{t('options.models.catalog.backToConfig')}</span>
               </button>
-              <span className="text-[14px] font-semibold text-[var(--m3-text)]">
-                添加供应商
+              <span className="text-[15px] font-semibold text-[var(--m3-text)]">
+                {t('options.models.catalog.title')}
               </span>
             </div>
 
-            <div className="relative w-full sm:w-[240px]">
+            <div className="relative w-full sm:w-[250px]">
               <Search
-                size={13}
+                size={14}
                 className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--m3-text-3)]"
               />
               <input
                 type="text"
                 value={presetSearch}
                 onChange={(e) => setPresetSearch(e.target.value)}
-                placeholder="搜索预设厂商、协议或域名..."
-                className="h-8 w-full rounded-full border-0 pl-8 pr-3 text-[11.5px] outline-none"
+                placeholder={t('options.models.placeholders.searchPresets')}
+                className="h-9 w-full rounded-full border-0 pl-8.5 pr-3 text-[12px] outline-none"
                 style={{
-                  backgroundColor: 'var(--m3-surface)',
+                  backgroundColor: 'var(--m3-surface-low)',
                   color: 'var(--m3-text)'
                 }}
               />
@@ -519,7 +626,7 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
           <button
             type="button"
             onClick={handleOpenCustomDialog}
-            className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-[14px] border-0 p-3.5 text-left transition-colors hover:bg-[var(--m3-surface-high)]"
+            className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-[16px] border-0 p-4 text-left transition-opacity hover:opacity-95"
             style={{
               backgroundColor: 'var(--m3-primary-container)',
               color: 'var(--m3-on-primary-container)'
@@ -527,31 +634,31 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
           >
             <div className="flex min-w-0 items-center gap-3">
               <span
-                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl"
+                className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-[12px]"
                 style={{
                   backgroundColor: 'var(--m3-bg)',
                   color: 'var(--m3-primary)'
                 }}
               >
-                <Sliders size={16} />
+                <Sliders size={18} />
               </span>
               <div className="min-w-0">
-                <div className="text-[13px] font-semibold">
-                  创建自定义供应商
+                <div className="text-[14px] font-semibold">
+                  {t('options.models.catalog.createCustomTitle')}
                 </div>
-                <div className="mt-0.5 truncate text-[11px] opacity-85">
-                  支持 OpenAI 兼容、Gemini 原生与 Anthropic 兼容三协议及本地免 Key 服务
+                <div className="mt-0.5 truncate text-[11.5px] opacity-85">
+                  {t('options.models.catalog.createCustomDesc')}
                 </div>
               </div>
             </div>
             <span
-              className="shrink-0 rounded-full px-3 py-1 text-[11px] font-medium"
+              className="inline-flex h-9 shrink-0 items-center rounded-full px-4 text-[12.5px] font-medium"
               style={{
                 backgroundColor: 'var(--m3-primary)',
                 color: 'var(--m3-on-primary)'
               }}
             >
-              立即创建
+              {t('options.models.catalog.createNow')}
             </span>
           </button>
 
@@ -561,8 +668,8 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
             if (items.length === 0) return null;
             return (
               <div key={group.key} className="flex flex-col gap-2">
-                <div className="text-[11.5px] font-semibold text-[var(--m3-text-2)]">
-                  {group.title}
+                <div className="text-[12px] font-semibold text-[var(--m3-text-2)]">
+                  {t(group.titleKey)}
                 </div>
                 <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                   {items.map((preset) => (
@@ -570,33 +677,37 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
                       key={preset.id}
                       type="button"
                       onClick={() => handleSelectPreset(preset)}
-                      className="flex cursor-pointer flex-col gap-1.5 rounded-[14px] border-0 p-3 text-left transition-colors hover:bg-[var(--m3-surface-high)]"
+                      className="flex cursor-pointer flex-col gap-1.5 rounded-[16px] border-0 p-3.5 text-left transition-colors hover:bg-[var(--m3-surface)]"
                       style={{
-                        backgroundColor: 'var(--m3-surface)',
+                        backgroundColor: 'var(--m3-surface-low)',
                         color: 'var(--m3-text)'
                       }}
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="truncate text-[12.5px] font-semibold">
+                        <span className="truncate text-[13px] font-semibold">
                           {preset.name}
                         </span>
                         <span
-                          className="shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium"
+                          className="shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium"
                           style={{
                             backgroundColor: 'var(--m3-surface-high)',
                             color: 'var(--m3-text-2)'
                           }}
                         >
-                          {preset.badge || getProtocolLabel(preset.protocol)}
+                          {preset.badge || getProtocolLabel(t, preset.protocol)}
                         </span>
                       </div>
-                      <div className="truncate font-mono text-[10.5px] text-[var(--m3-text-3)]">
+                      <div className="truncate font-mono text-[11px] text-[var(--m3-text-3)]">
                         {preset.baseUrl}
                       </div>
-                      <div className="flex items-center justify-between text-[10.5px] text-[var(--m3-text-2)]">
-                        <span>预设 {preset.defaultModels.length} 个模型</span>
+                      <div className="flex items-center justify-between text-[11px] text-[var(--m3-text-2)]">
+                        <span>
+                          {t('options.models.catalog.presetModelsCount', {
+                            n: preset.defaultModels.length
+                          })}
+                        </span>
                         <span className="font-medium text-[var(--m3-primary)]">
-                          + 添加
+                          {t('options.models.catalog.addPreset')}
                         </span>
                       </div>
                     </button>
@@ -607,76 +718,100 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
           })}
         </div>
       ) : selectedProvider ? (
-        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
-          {/* 服务商顶部信息与协议切换 */}
-          <div
-            className="flex flex-wrap items-center justify-between gap-3 rounded-[14px] px-3.5 py-3"
-            style={{ backgroundColor: 'var(--m3-surface)' }}
-          >
-            {canEditProtocolAndName ? (
-              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-                <input
-                  type="text"
-                  value={selectedProvider.name}
-                  onChange={(e) =>
-                    updateProvider(selectedProvider.id, { name: e.target.value })
-                  }
-                  aria-label="供应商显示名称"
-                  className="h-8 min-w-[140px] flex-1 rounded-[10px] border border-transparent px-2.5 text-[12.5px] font-semibold outline-none focus:border-[var(--m3-primary)]"
-                  style={{
-                    backgroundColor: 'var(--m3-bg)',
-                    color: 'var(--m3-text)'
-                  }}
-                />
-                <div className="w-[148px] shrink-0">
-                  <M3Select
-                    ariaLabel="接口协议"
-                    value={selectedProvider.protocol}
-                    onValueChange={(val) => {
-                      const nextProtocol = val as CustomProviderProtocol;
-                      const currentBase = (selectedProvider.baseUrl ?? '')
-                        .trim()
-                        .replace(/\/+$/, '');
-                      const shouldSyncDefaultBase =
-                        !currentBase || PROTOCOL_DEFAULT_BASE_SET.has(currentBase);
-                      const patch: Partial<ProviderConfig> = {
-                        protocol: nextProtocol
-                      };
-                      if (shouldSyncDefaultBase) {
-                        patch.baseUrl =
-                          CUSTOM_PROTOCOL_DEFAULTS[nextProtocol].baseUrl;
-                      }
-                      if (nextProtocol === 'gemini-api') {
-                        patch.allowEmptyApiKey = false;
-                      }
-                      updateProvider(selectedProvider.id, patch);
+        <div className="flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto p-5">
+          {/* 详情头部：供应商图标、名称、端点与连通状态胶囊 */}
+          <header className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex min-w-0 flex-1 items-center gap-3">
+              <span
+                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] text-[14px] font-bold"
+                style={{
+                  backgroundColor: 'var(--m3-primary-container)',
+                  color: 'var(--m3-on-primary-container)'
+                }}
+              >
+                {getProviderShort(selectedProvider)}
+              </span>
+
+              {canEditProtocolAndName ? (
+                <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+                  <input
+                    type="text"
+                    value={selectedProvider.name}
+                    onChange={(e) =>
+                      updateProvider(selectedProvider.id, { name: e.target.value })
+                    }
+                    aria-label={t('options.models.header.displayNameAria')}
+                    className="h-9 min-w-[140px] flex-1 rounded-[10px] border border-transparent px-3 text-[13.5px] font-semibold outline-none focus:border-[var(--m3-primary)]"
+                    style={{
+                      backgroundColor: 'var(--m3-surface-low)',
+                      color: 'var(--m3-text)'
                     }}
-                    options={[
-                      { value: 'openai-compat', label: 'OpenAI 兼容' },
-                      { value: 'gemini-api', label: 'Gemini 原生' },
-                      { value: 'anthropic-compat', label: 'Anthropic 兼容' }
-                    ]}
                   />
+                  <div className="w-[164px] shrink-0">
+                    <M3Select
+                      ariaLabel={t('options.models.header.protocolAria')}
+                      value={selectedProvider.protocol}
+                      onValueChange={(val) => {
+                        const nextProtocol = val as CustomProviderProtocol;
+                        const currentBase = (selectedProvider.baseUrl ?? '')
+                          .trim()
+                          .replace(/\/+$/, '');
+                        const shouldSyncDefaultBase =
+                          !currentBase || PROTOCOL_DEFAULT_BASE_SET.has(currentBase);
+                        const patch: Partial<ProviderConfig> = {
+                          protocol: nextProtocol
+                        };
+                        if (shouldSyncDefaultBase) {
+                          patch.baseUrl =
+                            CUSTOM_PROTOCOL_DEFAULTS[nextProtocol].baseUrl;
+                        }
+                        if (nextProtocol === 'gemini-api') {
+                          patch.allowEmptyApiKey = false;
+                        }
+                        updateProvider(selectedProvider.id, patch);
+                      }}
+                      options={[
+                        {
+                          value: 'openai-compat',
+                          label: t('options.models.protocols.openaiCompat')
+                        },
+                        {
+                          value: 'gemini-api',
+                          label: t('options.models.protocols.geminiApi')
+                        },
+                        {
+                          value: 'anthropic-compat',
+                          label: t('options.models.protocols.anthropicCompat')
+                        }
+                      ]}
+                    />
+                  </div>
                 </div>
-              </div>
-            ) : (
-              <div className="flex min-w-0 items-center gap-2">
-                <span className="truncate text-[13px] font-semibold text-[var(--m3-text)]">
-                  {selectedProvider.name}
-                </span>
-                <span
-                  className="shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium"
-                  style={{
-                    backgroundColor: 'var(--m3-surface-high)',
-                    color: 'var(--m3-text-2)'
-                  }}
-                >
-                  {getProtocolLabel(selectedProvider.protocol)}
-                </span>
-              </div>
-            )}
+              ) : (
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2">
+                    <span className="truncate text-[15px] font-semibold text-[var(--m3-text)]">
+                      {selectedProvider.name}
+                    </span>
+                    <span
+                      className="shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium"
+                      style={{
+                        backgroundColor: 'var(--m3-surface)',
+                        color: 'var(--m3-text-2)'
+                      }}
+                    >
+                      {getProtocolLabel(t, selectedProvider.protocol)}
+                    </span>
+                  </div>
+                  <div className="mt-0.5 truncate font-mono text-[11px] text-[var(--m3-text-3)]">
+                    {getHeaderSubtitle(selectedProvider, t)}
+                  </div>
+                </div>
+              )}
+            </div>
 
             <div className="flex shrink-0 items-center gap-2">
+              {renderStatusBadge(selectedProvider)}
               {!selectedProvider.isBuiltin ? (
                 <button
                   type="button"
@@ -684,71 +819,77 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
                     removeProvider(selectedProvider.id);
                     setSelectedId(providers[0]?.id ?? '');
                     resetDetailTransientState();
-                    onNotify('已删除供应商');
+                    onNotify(t('options.models.notify.removedProvider'));
                   }}
-                  aria-label="删除供应商"
-                  className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-[var(--m3-err)] hover:bg-[var(--m3-err-bg)]"
+                  aria-label={t('options.models.header.deleteProviderAria')}
+                  className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-[var(--m3-err)] hover:bg-[var(--m3-err-bg)]"
                 >
-                  <Trash2 size={14} />
+                  <Trash2 size={16} />
                 </button>
               ) : null}
               <M3Switch
-                ariaLabel="启停服务商"
+                ariaLabel={t('options.models.header.toggleProviderAria')}
                 checked={selectedProvider.enabled}
                 onCheckedChange={() => {
                   toggleProviderEnabled(selectedProvider.id);
                   onNotify(
-                    `${selectedProvider.name} 已${selectedProvider.enabled ? '停用' : '启用'}`
+                    selectedProvider.enabled
+                      ? t('options.models.notify.providerDisabled', {
+                          name: selectedProvider.name
+                        })
+                      : t('options.models.notify.providerEnabled', {
+                          name: selectedProvider.name
+                        })
                   );
                 }}
               />
             </div>
-          </div>
+          </header>
 
-          {/* 三协议通用连接与鉴权表单 */}
+          {/* 密钥与连接区块（surface-low 底、16px 圆角） */}
           {(selectedProvider.protocol === 'gemini-api' ||
             selectedProvider.protocol === 'openai-compat' ||
             selectedProvider.protocol === 'anthropic-compat') && (
-            <div
-              className="flex flex-col gap-2.5 rounded-[14px] p-3.5"
-              style={{ backgroundColor: 'var(--m3-surface)' }}
+            <section
+              className="flex flex-col gap-3 rounded-[16px] p-4"
+              style={{ backgroundColor: 'var(--m3-surface-low)' }}
             >
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[12px] font-semibold text-[var(--m3-text)]">
-                  连接鉴权与接口地址
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[14px] font-semibold text-[var(--m3-text)]">
+                  {t('options.models.auth.sectionTitle')}
                 </span>
                 {selectedProvider.protocol === 'gemini-api' ? (
                   <a
                     href="https://aistudio.google.com/apikey"
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-[11px] font-medium no-underline"
+                    className="inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[11.5px] font-medium no-underline"
                     style={{
                       backgroundColor: 'var(--m3-primary-container)',
                       color: 'var(--m3-on-primary-container)'
                     }}
                   >
-                    <span>去 AI Studio 获取 Key</span>
-                    <ExternalLink size={11} />
+                    <span>{t('options.models.auth.getAiStudioKey')}</span>
+                    <ExternalLink size={12} />
                   </a>
                 ) : null}
               </div>
 
               <div>
-                <div className="mb-1 flex items-center justify-between gap-2">
-                  <label className="text-[10.5px] font-semibold text-[var(--m3-text-2)]">
-                    API Key
+                <div className="mb-1.5 flex items-center justify-between gap-2">
+                  <label className="text-[11.5px] font-medium text-[var(--m3-text-2)]">
+                    {t('options.models.auth.apiKeyLabel')}
                     {supportsEmptyKeyHint ? (
                       <span className="ml-1.5 font-normal text-[var(--m3-ok)]">
-                        （本地服务可留空）
+                        {t('options.models.auth.localKeyOptionalHint')}
                       </span>
                     ) : null}
                   </label>
                   {selectedProvider.protocol !== 'gemini-api' ? (
-                    <label className="inline-flex cursor-pointer items-center gap-1.5 text-[10.5px] text-[var(--m3-text-2)]">
-                      <span>允许免填 Key</span>
+                    <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11.5px] text-[var(--m3-text-2)]">
+                      <span>{t('options.models.auth.allowEmptyKey')}</span>
                       <M3Switch
-                        ariaLabel="允许免填 Key"
+                        ariaLabel={t('options.models.auth.allowEmptyKey')}
                         checked={Boolean(selectedProvider.allowEmptyApiKey)}
                         onCheckedChange={(v) =>
                           updateProvider(selectedProvider.id, {
@@ -768,33 +909,46 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
                     }
                     placeholder={
                       supportsEmptyKeyHint
-                        ? '本地服务可留空，或填写访问令牌'
+                        ? t('options.models.placeholders.apiKeyLocalOptional')
                         : CUSTOM_PROTOCOL_DEFAULTS[selectedProvider.protocol]
                             .keyPlaceholder
                     }
-                    className="h-8 min-w-0 flex-1 rounded-[10px] border border-transparent px-2.5 text-[11.5px] outline-none focus:border-[var(--m3-primary)]"
+                    className="h-9 min-w-0 flex-1 rounded-[10px] border border-transparent px-3 font-mono text-[12.5px] outline-none focus:border-[var(--m3-primary)]"
                     style={{
                       backgroundColor: 'var(--m3-bg)',
                       color: 'var(--m3-text)'
                     }}
                   />
-                  <button
-                    type="button"
-                    onClick={() => setShowKey((v) => !v)}
-                    className="h-8 cursor-pointer rounded-full border-0 px-3 text-[11px] font-medium"
-                    style={{
-                      backgroundColor: 'var(--m3-surface-high)',
-                      color: 'var(--m3-text)'
-                    }}
+                  <M3Tooltip
+                    label={
+                      showKey
+                        ? t('options.models.auth.hideKey')
+                        : t('options.models.auth.showKey')
+                    }
                   >
-                    {showKey ? '隐藏' : '显示'}
-                  </button>
+                    <button
+                      type="button"
+                      aria-label={
+                        showKey
+                          ? t('options.models.auth.hideKey')
+                          : t('options.models.auth.showKey')
+                      }
+                      onClick={() => setShowKey((v) => !v)}
+                      className="inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 transition-colors hover:bg-[var(--m3-surface-highest)]"
+                      style={{
+                        backgroundColor: 'var(--m3-surface-high)',
+                        color: 'var(--m3-text-2)'
+                      }}
+                    >
+                      {showKey ? <EyeOff size={16} /> : <Eye size={16} />}
+                    </button>
+                  </M3Tooltip>
                 </div>
               </div>
 
               <div>
-                <label className="mb-1 block text-[10.5px] font-semibold text-[var(--m3-text-2)]">
-                  API Host / Base URL
+                <label className="mb-1.5 block text-[11.5px] font-medium text-[var(--m3-text-2)]">
+                  {t('options.models.auth.baseUrlLabel')}
                 </label>
                 <div className="flex items-center gap-2">
                   <input
@@ -806,7 +960,7 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
                     placeholder={
                       CUSTOM_PROTOCOL_DEFAULTS[selectedProvider.protocol].baseUrl
                     }
-                    className="h-8 min-w-0 flex-1 rounded-[10px] border border-transparent px-2.5 text-[11.5px] outline-none focus:border-[var(--m3-primary)]"
+                    className="h-9 min-w-0 flex-1 rounded-[10px] border border-transparent px-3 font-mono text-[12px] outline-none focus:border-[var(--m3-primary)]"
                     style={{
                       backgroundColor: 'var(--m3-bg)',
                       color: 'var(--m3-text)'
@@ -816,54 +970,31 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
                     type="button"
                     disabled={pinging}
                     onClick={() => void handlePing(selectedProvider.id)}
-                    className="h-8 cursor-pointer rounded-full border-0 px-3.5 text-[11px] font-medium disabled:opacity-60"
+                    className="inline-flex h-9 shrink-0 cursor-pointer items-center rounded-full border-0 px-4 text-[12.5px] font-medium disabled:opacity-60"
                     style={{
-                      backgroundColor: 'var(--m3-primary)',
-                      color: 'var(--m3-on-primary)'
+                      backgroundColor: 'var(--m3-surface-high)',
+                      color: 'var(--m3-text)'
                     }}
                   >
-                    {pinging ? '检测中...' : '检测'}
+                    {pinging
+                      ? t('options.models.auth.testing')
+                      : t('options.models.auth.testConnection')}
                   </button>
                 </div>
               </div>
 
               <div
-                className="break-all rounded-lg px-2.5 py-1.5 font-mono text-[10.5px] text-[var(--m3-text-2)]"
-                style={{ backgroundColor: 'var(--m3-surface-low)' }}
+                className="break-all rounded-[10px] px-3 py-2 font-mono text-[11px] text-[var(--m3-text-2)]"
+                style={{ backgroundColor: 'var(--m3-bg)' }}
               >
-                拼接端点：{getEndpointPreview(selectedProvider)}
-              </div>
-
-              <div className="flex items-center justify-between text-[11px]">
-                <span className="text-[var(--m3-text-2)]">最近连通性状态</span>
-                <span
-                  className="rounded-full px-2 py-0.5 text-[10px] font-medium"
-                  style={{
-                    backgroundColor:
-                      selectedProvider.lastPingStatus === 'ok'
-                        ? 'var(--m3-ok-bg)'
-                        : selectedProvider.lastPingStatus === 'error'
-                          ? 'var(--m3-err-bg)'
-                          : 'var(--m3-surface-high)',
-                    color:
-                      selectedProvider.lastPingStatus === 'ok'
-                        ? 'var(--m3-ok)'
-                        : selectedProvider.lastPingStatus === 'error'
-                          ? 'var(--m3-err)'
-                          : 'var(--m3-text-2)'
-                  }}
-                >
-                  {selectedProvider.lastPingStatus === 'ok'
-                    ? `${selectedProvider.lastPingMs ?? 0} ms · 正常`
-                    : selectedProvider.lastPingStatus === 'error'
-                      ? '连接异常'
-                      : '待检测'}
-                </span>
+                {t('options.models.auth.endpointPreview', {
+                  url: getEndpointPreview(selectedProvider)
+                })}
               </div>
 
               {pingFeedback ? (
                 <div
-                  className="rounded-lg px-2.5 py-2 text-[11px] leading-relaxed break-words"
+                  className="rounded-[10px] px-3 py-2 text-[11.5px] leading-relaxed break-words"
                   style={{
                     backgroundColor: pingFeedback.ok
                       ? 'var(--m3-ok-bg)'
@@ -874,21 +1005,21 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
                   {pingFeedback.text}
                 </div>
               ) : null}
-            </div>
+            </section>
           )}
 
           {selectedProvider.protocol === 'vertex-ai' && (
-            <div
-              className="flex flex-col gap-2.5 rounded-[14px] p-3.5"
-              style={{ backgroundColor: 'var(--m3-surface)' }}
+            <section
+              className="flex flex-col gap-3 rounded-[16px] p-4"
+              style={{ backgroundColor: 'var(--m3-surface-low)' }}
             >
-              <div className="text-[12px] font-semibold text-[var(--m3-text)]">
-                Vertex AI 企业配置
+              <div className="text-[14px] font-semibold text-[var(--m3-text)]">
+                {t('options.models.vertex.sectionTitle')}
               </div>
               <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                 <div>
-                  <label className="mb-1 block text-[10.5px] font-semibold text-[var(--m3-text-2)]">
-                    GCP Project ID
+                  <label className="mb-1.5 block text-[11.5px] font-medium text-[var(--m3-text-2)]">
+                    {t('options.models.vertex.projectIdLabel')}
                   </label>
                   <input
                     type="text"
@@ -898,7 +1029,7 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
                         gcpProjectId: e.target.value
                       })
                     }
-                    className="h-8 w-full rounded-[10px] border border-transparent px-2.5 text-[11.5px] outline-none focus:border-[var(--m3-primary)]"
+                    className="h-9 w-full rounded-[10px] border border-transparent px-3 text-[12.5px] outline-none focus:border-[var(--m3-primary)]"
                     style={{
                       backgroundColor: 'var(--m3-bg)',
                       color: 'var(--m3-text)'
@@ -906,11 +1037,11 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-[10.5px] font-semibold text-[var(--m3-text-2)]">
-                    Region 区域
+                  <label className="mb-1.5 block text-[11.5px] font-medium text-[var(--m3-text-2)]">
+                    {t('options.models.vertex.regionLabel')}
                   </label>
                   <M3Select
-                    ariaLabel="选择 GCP 区域"
+                    ariaLabel={t('options.models.vertex.regionAria')}
                     value={selectedProvider.gcpLocation ?? 'us-central1'}
                     onValueChange={(val) =>
                       updateProvider(selectedProvider.id, { gcpLocation: val })
@@ -926,8 +1057,8 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
               </div>
 
               <div>
-                <label className="mb-1 block text-[10.5px] font-semibold text-[var(--m3-text-2)]">
-                  Bearer Token（直连时必填）
+                <label className="mb-1.5 block text-[11.5px] font-medium text-[var(--m3-text-2)]">
+                  {t('options.models.vertex.bearerTokenLabel')}
                 </label>
                 <div className="flex items-center gap-2">
                   <input
@@ -936,30 +1067,43 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
                     onChange={(e) =>
                       updateProvider(selectedProvider.id, { apiKey: e.target.value })
                     }
-                    placeholder="输入 OAuth2 Access Token"
-                    className="h-8 min-w-0 flex-1 rounded-[10px] border border-transparent px-2.5 text-[11.5px] outline-none focus:border-[var(--m3-primary)]"
+                    placeholder={t('options.models.placeholders.gcpAccessToken')}
+                    className="h-9 min-w-0 flex-1 rounded-[10px] border border-transparent px-3 font-mono text-[12.5px] outline-none focus:border-[var(--m3-primary)]"
                     style={{
                       backgroundColor: 'var(--m3-bg)',
                       color: 'var(--m3-text)'
                     }}
                   />
-                  <button
-                    type="button"
-                    onClick={() => setShowKey((v) => !v)}
-                    className="h-8 cursor-pointer rounded-full border-0 px-3 text-[11px] font-medium"
-                    style={{
-                      backgroundColor: 'var(--m3-surface-high)',
-                      color: 'var(--m3-text)'
-                    }}
+                  <M3Tooltip
+                    label={
+                      showKey
+                        ? t('options.models.auth.hideKey')
+                        : t('options.models.auth.showKey')
+                    }
                   >
-                    {showKey ? '隐藏' : '显示'}
-                  </button>
+                    <button
+                      type="button"
+                      aria-label={
+                        showKey
+                          ? t('options.models.auth.hideKey')
+                          : t('options.models.auth.showKey')
+                      }
+                      onClick={() => setShowKey((v) => !v)}
+                      className="inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 transition-colors hover:bg-[var(--m3-surface-highest)]"
+                      style={{
+                        backgroundColor: 'var(--m3-surface-high)',
+                        color: 'var(--m3-text-2)'
+                      }}
+                    >
+                      {showKey ? <EyeOff size={16} /> : <Eye size={16} />}
+                    </button>
+                  </M3Tooltip>
                 </div>
               </div>
 
               <div>
-                <label className="mb-1 block text-[10.5px] font-semibold text-[var(--m3-text-2)]">
-                  自定义 ADC 代理 Base URL（可选）
+                <label className="mb-1.5 block text-[11.5px] font-medium text-[var(--m3-text-2)]">
+                  {t('options.models.vertex.proxyBaseUrlLabel')}
                 </label>
                 <input
                   type="text"
@@ -967,8 +1111,8 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
                   onChange={(e) =>
                     updateProvider(selectedProvider.id, { baseUrl: e.target.value })
                   }
-                  placeholder="例如 http://127.0.0.1:8080/v1（留空则直连 Vertex AI 官方端点）"
-                  className="h-8 w-full rounded-[10px] border border-transparent px-2.5 text-[11.5px] outline-none focus:border-[var(--m3-primary)]"
+                  placeholder={t('options.models.placeholders.vertexProxyUrl')}
+                  className="h-9 w-full rounded-[10px] border border-transparent px-3 font-mono text-[12px] outline-none focus:border-[var(--m3-primary)]"
                   style={{
                     backgroundColor: 'var(--m3-bg)',
                     color: 'var(--m3-text)'
@@ -976,13 +1120,13 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
                 />
               </div>
 
-              <div className="flex items-end justify-between gap-3">
-                <div className="min-w-0 flex-1">
-                  <label className="mb-1 block text-[10.5px] font-semibold text-[var(--m3-text-2)]">
-                    鉴权模式
+              <div className="flex flex-wrap items-end justify-between gap-3">
+                <div className="min-w-[180px] flex-1">
+                  <label className="mb-1.5 block text-[11.5px] font-medium text-[var(--m3-text-2)]">
+                    {t('options.models.vertex.authModeLabel')}
                   </label>
                   <M3Select
-                    ariaLabel="选择 Vertex 鉴权模式"
+                    ariaLabel={t('options.models.vertex.authModeAria')}
                     value={selectedProvider.vertexAuthMode ?? 'adc-proxy'}
                     onValueChange={(val) =>
                       updateProvider(selectedProvider.id, {
@@ -990,8 +1134,14 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
                       })
                     }
                     options={[
-                      { value: 'adc-proxy', label: '本地 ADC 代理通道' },
-                      { value: 'bearer-token', label: 'Bearer Access Token' }
+                      {
+                        value: 'adc-proxy',
+                        label: t('options.models.vertex.authModeAdcProxy')
+                      },
+                      {
+                        value: 'bearer-token',
+                        label: t('options.models.vertex.authModeBearerToken')
+                      }
                     ]}
                   />
                 </div>
@@ -999,46 +1149,21 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
                   type="button"
                   disabled={pinging}
                   onClick={() => void handlePing(selectedProvider.id)}
-                  className="h-8 shrink-0 cursor-pointer rounded-full border-0 px-3.5 text-[11px] font-medium disabled:opacity-60"
+                  className="inline-flex h-9 shrink-0 cursor-pointer items-center rounded-full border-0 px-4 text-[12.5px] font-medium disabled:opacity-60"
                   style={{
-                    backgroundColor: 'var(--m3-primary)',
-                    color: 'var(--m3-on-primary)'
+                    backgroundColor: 'var(--m3-surface-high)',
+                    color: 'var(--m3-text)'
                   }}
                 >
-                  {pinging ? '检测中...' : '检测连通性'}
+                  {pinging
+                    ? t('options.models.auth.testing')
+                    : t('options.models.auth.testConnection')}
                 </button>
-              </div>
-
-              <div className="flex items-center justify-between text-[11px]">
-                <span className="text-[var(--m3-text-2)]">最近连通性状态</span>
-                <span
-                  className="rounded-full px-2 py-0.5 text-[10px] font-medium"
-                  style={{
-                    backgroundColor:
-                      selectedProvider.lastPingStatus === 'ok'
-                        ? 'var(--m3-ok-bg)'
-                        : selectedProvider.lastPingStatus === 'error'
-                          ? 'var(--m3-err-bg)'
-                          : 'var(--m3-surface-high)',
-                    color:
-                      selectedProvider.lastPingStatus === 'ok'
-                        ? 'var(--m3-ok)'
-                        : selectedProvider.lastPingStatus === 'error'
-                          ? 'var(--m3-err)'
-                          : 'var(--m3-text-2)'
-                  }}
-                >
-                  {selectedProvider.lastPingStatus === 'ok'
-                    ? `${selectedProvider.lastPingMs ?? 0} ms · 正常`
-                    : selectedProvider.lastPingStatus === 'error'
-                      ? '连接异常'
-                      : '待检测'}
-                </span>
               </div>
 
               {pingFeedback ? (
                 <div
-                  className="rounded-lg px-2.5 py-2 text-[11px] leading-relaxed break-words"
+                  className="rounded-[10px] px-3 py-2 text-[11.5px] leading-relaxed break-words"
                   style={{
                     backgroundColor: pingFeedback.ok
                       ? 'var(--m3-ok-bg)'
@@ -1049,85 +1174,69 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
                   {pingFeedback.text}
                 </div>
               ) : null}
-            </div>
+            </section>
           )}
 
           {selectedProvider.protocol === 'gemini-cli' && (
-            <div
-              className="flex flex-col gap-2.5 rounded-[14px] p-3.5"
-              style={{ backgroundColor: 'var(--m3-surface)' }}
+            <section
+              className="flex flex-col gap-3 rounded-[16px] p-4"
+              style={{ backgroundColor: 'var(--m3-surface-low)' }}
             >
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <div className="text-[12px] font-semibold text-[var(--m3-text)]">
-                    Native Messaging 本地宿主
+                  <div className="text-[14px] font-semibold text-[var(--m3-text)]">
+                    {t('options.models.cli.sectionTitle')}
                   </div>
-                  <div className="mt-0.5 text-[11px] text-[var(--m3-text-2)]">
+                  <div className="mt-0.5 text-[11.5px] text-[var(--m3-text-2)]">
                     {selectedProvider.cliAccountHint ||
-                      '通过 Native Messaging 复用本机已登录的 Gemini CLI 额度'}
+                      t('options.models.cli.defaultHint')}
                   </div>
                 </div>
                 <button
                   type="button"
                   disabled={pinging}
                   onClick={() => void handlePing(selectedProvider.id)}
-                  className="h-7 shrink-0 cursor-pointer rounded-full border-0 px-3 text-[11px] font-medium disabled:opacity-60"
+                  className="inline-flex h-9 shrink-0 cursor-pointer items-center rounded-full border-0 px-4 text-[12.5px] font-medium disabled:opacity-60"
                   style={{
                     backgroundColor: 'var(--m3-primary-container)',
                     color: 'var(--m3-on-primary-container)'
                   }}
                 >
-                  {pinging ? '探测中...' : '重测连接'}
+                  {pinging
+                    ? t('options.models.cli.probing')
+                    : t('options.models.cli.retest')}
                 </button>
-              </div>
-              <div className="flex items-center justify-between text-[11px]">
-                <span className="text-[var(--m3-text-2)]">本地宿主状态</span>
-                <span
-                  className="rounded-full px-2 py-0.5 text-[10px] font-medium"
-                  style={{
-                    backgroundColor: selectedProvider.cliHostReady
-                      ? 'var(--m3-ok-bg)'
-                      : 'var(--m3-warn-bg)',
-                    color: selectedProvider.cliHostReady
-                      ? 'var(--m3-ok)'
-                      : 'var(--m3-warn)'
-                  }}
-                >
-                  {selectedProvider.cliHostReady
-                    ? typeof selectedProvider.lastPingMs === 'number'
-                      ? `已就绪 · ${selectedProvider.lastPingMs} ms`
-                      : '已就绪'
-                    : '未连接本地宿主'}
-                </span>
               </div>
               {hasChromeRuntime() && !bridgeRuntime.nativePermissionGranted ? (
                 <div
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl px-3 py-2.5"
+                  className="flex flex-wrap items-center justify-between gap-2.5 rounded-[12px] px-3.5 py-2.5"
                   style={{
                     backgroundColor: 'var(--m3-bg)',
                     color: 'var(--m3-text-2)'
                   }}
                 >
-                  <span className="min-w-0 flex-1 text-[11px] leading-relaxed">
-                    连接本机 Gemini CLI 需一次性授予本机进程通信权限。
+                  <span className="min-w-0 flex-1 text-[12px] leading-relaxed">
+                    {t('options.models.cli.permissionHint')}
                   </span>
                   <button
                     type="button"
                     disabled={grantingPermission}
                     onClick={() => void handleGrantNativePermission()}
-                    className="h-7 shrink-0 cursor-pointer rounded-full border-0 px-3 text-[11px] font-medium disabled:opacity-60"
+                    className="inline-flex h-9 shrink-0 cursor-pointer items-center rounded-full border-0 px-4 text-[12px] font-medium disabled:opacity-60"
                     style={{
                       backgroundColor: 'var(--m3-primary)',
                       color: 'var(--m3-on-primary)'
                     }}
                   >
-                    {grantingPermission ? '授权中...' : '授予本机通信权限'}
+                    {grantingPermission
+                      ? t('options.models.cli.granting')
+                      : t('options.models.cli.grantPermission')}
                   </button>
                 </div>
               ) : null}
               {pingFeedback ? (
                 <div
-                  className="rounded-lg px-2.5 py-2 text-[11px] leading-relaxed break-words"
+                  className="rounded-[10px] px-3 py-2 text-[11.5px] leading-relaxed break-words"
                   style={{
                     backgroundColor: pingFeedback.ok
                       ? 'var(--m3-ok-bg)'
@@ -1138,70 +1247,75 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
                   {pingFeedback.text}
                 </div>
               ) : null}
-            </div>
+            </section>
           )}
 
           {typeof __ENABLE_EXPERIMENTAL_WEB_BRIDGE__ !== 'undefined' &&
             __ENABLE_EXPERIMENTAL_WEB_BRIDGE__ === true &&
             selectedProvider.protocol === 'gemini-web-experimental' && (
-            <div
-              className="rounded-xl p-3 text-[11.5px] leading-relaxed"
-              style={{
-                backgroundColor: 'var(--m3-warn-bg)',
-                color: 'var(--m3-warn)'
-              }}
-            >
-              实验性网页桥接将复用当前 Chrome 已登录的{' '}
-              <span className="font-mono font-semibold">gemini.google.com</span>{' '}
-              会话执行轻量对话；该通道无官方接口保障，页面改版时可能短暂不可用。
-            </div>
-          )}
+              <div
+                className="rounded-[16px] p-3.5 text-[12px] leading-relaxed"
+                style={{
+                  backgroundColor: 'var(--m3-warn-bg)',
+                  color: 'var(--m3-warn)'
+                }}
+              >
+                {t('options.models.webBridgeNotice', { domain: 'gemini.google.com' })}
+              </div>
+            )}
 
-          {/* 完整模型列表管理与搜索筛选 */}
-          <div
-            className="flex flex-col gap-2.5 rounded-[14px] p-3.5"
-            style={{ backgroundColor: 'var(--m3-surface)' }}
+          {/* 模型列表区块（surface-low 底、16px 圆角） */}
+          <section
+            className="flex flex-col gap-3 rounded-[16px] p-4"
+            style={{ backgroundColor: 'var(--m3-surface-low)' }}
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <span className="text-[12px] font-semibold text-[var(--m3-text)]">
-                  模型列表管理
+                <span className="text-[14px] font-semibold text-[var(--m3-text)]">
+                  {t('options.models.list.sectionTitle')}
                 </span>
                 <span
-                  className="rounded-full px-2 py-0.5 text-[10px] font-medium"
+                  className="rounded-full px-2.5 py-0.5 text-[11px] font-medium"
                   style={{
                     backgroundColor: 'var(--m3-surface-high)',
                     color: 'var(--m3-text-2)'
                   }}
                 >
-                  已启用 {enabledModelCount} / 共 {selectedProvider.models.length}
+                  {t('options.models.list.countSummary', {
+                    enabled: enabledModelCount,
+                    total: selectedProvider.models.length
+                  })}
                 </span>
               </div>
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
                   disabled={fetching}
                   onClick={() => void handleFetchModels(selectedProvider.id)}
-                  className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-full border-0 px-3 text-[11px] font-medium disabled:opacity-60"
+                  className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border-0 px-3.5 text-[12px] font-medium disabled:opacity-60"
                   style={{
                     backgroundColor: 'var(--m3-surface-high)',
                     color: 'var(--m3-text)'
                   }}
                 >
-                  <RefreshCw size={11} className={fetching ? 'animate-spin' : ''} />
-                  <span>{fetching ? '拉取中...' : '拉取模型'}</span>
+                  <RefreshCw size={13} className={fetching ? 'animate-spin' : ''} />
+                  <span>
+                    {fetching
+                      ? t('options.models.list.fetching')
+                      : t('options.models.list.fetchModels')}
+                  </span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setManualModelOpen((v) => !v)}
-                  className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-full border-0 px-3 text-[11px] font-medium"
+                  className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border-0 px-3.5 text-[12px] font-medium"
                   style={{
                     backgroundColor: 'var(--m3-primary-container)',
                     color: 'var(--m3-on-primary-container)'
                   }}
                 >
-                  <Plus size={11} />
-                  <span>手动添加</span>
+                  <Plus size={14} />
+                  <span>{t('options.models.list.manualAdd')}</span>
                 </button>
               </div>
             </div>
@@ -1210,15 +1324,15 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
             <div className="flex flex-wrap items-center gap-2">
               <div className="relative min-w-[160px] flex-1">
                 <Search
-                  size={12}
-                  className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--m3-text-3)]"
+                  size={14}
+                  className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--m3-text-3)]"
                 />
                 <input
                   type="text"
                   value={modelSearch}
                   onChange={(e) => setModelSearch(e.target.value)}
-                  placeholder="搜索模型 ID 或名称..."
-                  className="h-7.5 w-full rounded-full border border-transparent pl-7 pr-3 text-[11px] outline-none focus:border-[var(--m3-primary)]"
+                  placeholder={t('options.models.placeholders.searchModels')}
+                  className="h-8 w-full rounded-full border border-transparent pl-8.5 pr-3 text-[12px] outline-none focus:border-[var(--m3-primary)]"
                   style={{
                     backgroundColor: 'var(--m3-bg)',
                     color: 'var(--m3-text)'
@@ -1229,7 +1343,7 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
               <button
                 type="button"
                 onClick={() => setVisionOnly((v) => !v)}
-                className="inline-flex h-7.5 cursor-pointer items-center gap-1 rounded-full border-0 px-2.5 text-[10.5px] font-medium transition-colors"
+                className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border-0 px-3 text-[11.5px] font-medium transition-colors"
                 style={{
                   backgroundColor: visionOnly
                     ? 'var(--m3-primary-container)'
@@ -1239,8 +1353,8 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
                     : 'var(--m3-text-2)'
                 }}
               >
-                <ImageIcon size={11} />
-                <span>仅看支持读图</span>
+                <ImageIcon size={13} />
+                <span>{t('options.models.list.visionOnly')}</span>
               </button>
 
               <button
@@ -1253,13 +1367,13 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
                     true
                   )
                 }
-                className="h-7.5 cursor-pointer rounded-full border-0 px-2.5 text-[10.5px] font-medium disabled:opacity-45"
+                className="h-8 cursor-pointer rounded-full border-0 px-3 text-[11.5px] font-medium disabled:opacity-45"
                 style={{
                   backgroundColor: 'var(--m3-bg)',
                   color: 'var(--m3-primary)'
                 }}
               >
-                全选当前
+                {t('options.models.list.selectAllVisible')}
               </button>
               <button
                 type="button"
@@ -1271,19 +1385,19 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
                     false
                   )
                 }
-                className="h-7.5 cursor-pointer rounded-full border-0 px-2.5 text-[10.5px] font-medium disabled:opacity-45"
+                className="h-8 cursor-pointer rounded-full border-0 px-3 text-[11.5px] font-medium disabled:opacity-45"
                 style={{
                   backgroundColor: 'var(--m3-bg)',
                   color: 'var(--m3-text-2)'
                 }}
               >
-                取消当前
+                {t('options.models.list.deselectAllVisible')}
               </button>
             </div>
 
             {fetchFeedback ? (
               <div
-                className="rounded-lg px-2.5 py-2 text-[11px] leading-relaxed break-words"
+                className="rounded-[10px] px-3 py-2 text-[11.5px] leading-relaxed break-words"
                 style={{
                   backgroundColor: fetchFeedback.ok
                     ? 'var(--m3-ok-bg)'
@@ -1304,8 +1418,8 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') handleAddManualModel();
                   }}
-                  placeholder="输入模型 ID，如 gemini-3.5-flash"
-                  className="h-8 min-w-0 flex-1 rounded-[10px] border border-transparent px-2.5 text-[11.5px] outline-none focus:border-[var(--m3-primary)]"
+                  placeholder={t('options.models.placeholders.manualModelId')}
+                  className="h-9 min-w-0 flex-1 rounded-[10px] border border-transparent px-3 font-mono text-[12px] outline-none focus:border-[var(--m3-primary)]"
                   style={{
                     backgroundColor: 'var(--m3-bg)',
                     color: 'var(--m3-text)'
@@ -1314,23 +1428,23 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
                 <button
                   type="button"
                   onClick={handleAddManualModel}
-                  className="h-8 cursor-pointer rounded-full border-0 px-3.5 text-[11px] font-medium"
+                  className="h-9 cursor-pointer rounded-full border-0 px-4 text-[12.5px] font-medium"
                   style={{
                     backgroundColor: 'var(--m3-primary)',
                     color: 'var(--m3-on-primary)'
                   }}
                 >
-                  确认
+                  {t('common.action.confirm')}
                 </button>
               </div>
             ) : null}
 
             {visibleModels.length === 0 ? (
               <div
-                className="rounded-[10px] px-3 py-4 text-center text-[11px] text-[var(--m3-text-3)]"
+                className="rounded-[10px] px-3 py-5 text-center text-[12px] text-[var(--m3-text-3)]"
                 style={{ backgroundColor: 'var(--m3-bg)' }}
               >
-                暂无匹配的模型条目
+                {t('options.models.list.empty')}
               </div>
             ) : (
               <div className="flex flex-col gap-1.5">
@@ -1340,61 +1454,53 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
                   return (
                     <div
                       key={model.id}
-                      className="flex items-center justify-between gap-2 rounded-[10px] px-2.5 py-2"
+                      className="flex items-center justify-between gap-2.5 rounded-[10px] px-3 py-2"
                       style={{ backgroundColor: 'var(--m3-bg)' }}
                     >
                       <div className="min-w-0 flex-1">
                         <div className="flex min-w-0 items-baseline gap-2">
-                          <span className="truncate font-mono text-[11.5px] font-semibold text-[var(--m3-text)]">
+                          <span className="truncate font-mono text-[12.5px] font-medium text-[var(--m3-text)]">
                             {model.id}
                           </span>
                           {model.label && model.label !== model.id ? (
-                            <span className="truncate text-[10.5px] text-[var(--m3-text-3)]">
+                            <span className="truncate text-[11px] text-[var(--m3-text-3)]">
                               {model.label}
                             </span>
                           ) : null}
                         </div>
-                        <div className="mt-1 flex flex-wrap items-center gap-1">
-                          {hasVision ? (
-                            <span
-                              className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[9.5px] font-medium"
-                              style={{
-                                backgroundColor: 'var(--m3-primary-container)',
-                                color: 'var(--m3-on-primary-container)'
-                              }}
-                            >
-                              <ImageIcon size={10} />
-                              <span>支持读图</span>
-                            </span>
-                          ) : (
-                            <span
-                              className="rounded-full px-2 py-0.5 text-[9.5px] font-medium"
-                              style={{
-                                backgroundColor: 'var(--m3-surface-high)',
-                                color: 'var(--m3-text-2)'
-                              }}
-                            >
-                              仅文本
-                            </span>
-                          )}
-                          {extraCaps.map((cap) => (
-                            <span
-                              key={cap}
-                              className="rounded-full px-1.5 py-0.5 text-[9.5px] font-medium"
-                              style={{
-                                backgroundColor: 'var(--m3-surface-high)',
-                                color: 'var(--m3-text-2)'
-                              }}
-                            >
-                              {CAPABILITY_LABELS[cap]}
-                            </span>
-                          ))}
-                        </div>
+                        {extraCaps.length > 0 ? (
+                          <div className="mt-1 flex flex-wrap items-center gap-1">
+                            {extraCaps.map((cap) => (
+                              <span
+                                key={cap}
+                                className="rounded-full px-2 py-0.5 text-[11px] font-medium"
+                                style={{
+                                  backgroundColor: 'var(--m3-surface-high)',
+                                  color: 'var(--m3-text-2)'
+                                }}
+                              >
+                                {getCapabilityLabel(t, cap)}
+                              </span>
+                            ))}
+                          </div>
+                        ) : null}
                       </div>
 
-                      <div className="flex shrink-0 items-center gap-1.5">
+                      <div className="flex shrink-0 items-center gap-2">
+                        {hasVision ? (
+                          <M3Tooltip label={t('options.models.list.supportsVision')}>
+                            <span
+                              className="inline-flex h-7 w-7 items-center justify-center rounded-full text-[var(--m3-primary)]"
+                              aria-label={t('options.models.list.supportsVision')}
+                            >
+                              <ImageIcon size={16} />
+                            </span>
+                          </M3Tooltip>
+                        ) : null}
                         <M3Switch
-                          ariaLabel={`启停模型 ${model.id}`}
+                          ariaLabel={t('options.models.list.toggleModelAria', {
+                            id: model.id
+                          })}
                           checked={model.enabled}
                           onCheckedChange={() =>
                             toggleModelEnabled(selectedProvider.id, model.id)
@@ -1404,12 +1510,16 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
                           type="button"
                           onClick={() => {
                             removeModel(selectedProvider.id, model.id);
-                            onNotify(`已移除模型：${model.id}`);
+                            onNotify(
+                              t('options.models.notify.removedModel', { id: model.id })
+                            );
                           }}
-                          aria-label={`移除模型 ${model.id}`}
-                          className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-[var(--m3-text-3)] hover:bg-[var(--m3-err-bg)] hover:text-[var(--m3-err)]"
+                          aria-label={t('options.models.list.removeModelAria', {
+                            id: model.id
+                          })}
+                          className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-[var(--m3-text-3)] hover:bg-[var(--m3-err-bg)] hover:text-[var(--m3-err)]"
                         >
-                          <Trash2 size={13} />
+                          <Trash2 size={15} />
                         </button>
                       </div>
                     </div>
@@ -1417,7 +1527,7 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
                 })}
               </div>
             )}
-          </div>
+          </section>
         </div>
       ) : null}
 
@@ -1425,38 +1535,47 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
       <M3Dialog
         open={customDialogOpen}
         onOpenChange={setCustomDialogOpen}
-        title="创建自定义供应商"
-        description="支持三类主流协议，适用于代理网关、开源兼容服务与本地推理。"
+        title={t('options.models.customDialog.title')}
+        description={t('options.models.customDialog.description')}
       >
-        <div className="flex flex-col gap-2.5">
+        <div className="flex flex-col gap-3">
           <div>
-            <label className="mb-1 block text-[10.5px] font-semibold text-[var(--m3-text-2)]">
-              接口协议
+            <label className="mb-1.5 block text-[11.5px] font-medium text-[var(--m3-text-2)]">
+              {t('options.models.customDialog.protocolLabel')}
             </label>
             <M3Select
-              ariaLabel="选择接口协议"
+              ariaLabel={t('options.models.customDialog.protocolAria')}
               value={customProtocol}
               onValueChange={(val) =>
                 handleCustomProtocolChange(val as CustomProviderProtocol)
               }
               options={[
-                { value: 'openai-compat', label: 'OpenAI 兼容' },
-                { value: 'gemini-api', label: 'Gemini 原生' },
-                { value: 'anthropic-compat', label: 'Anthropic 兼容' }
+                {
+                  value: 'openai-compat',
+                  label: t('options.models.protocols.openaiCompat')
+                },
+                {
+                  value: 'gemini-api',
+                  label: t('options.models.protocols.geminiApi')
+                },
+                {
+                  value: 'anthropic-compat',
+                  label: t('options.models.protocols.anthropicCompat')
+                }
               ]}
             />
           </div>
 
           <div>
-            <label className="mb-1 block text-[10.5px] font-semibold text-[var(--m3-text-2)]">
-              供应商名称
+            <label className="mb-1.5 block text-[11.5px] font-medium text-[var(--m3-text-2)]">
+              {t('options.models.customDialog.nameLabel')}
             </label>
             <input
               type="text"
               value={customName}
               onChange={(e) => setCustomName(e.target.value)}
-              placeholder="自定义"
-              className="h-8 w-full rounded-[10px] border border-transparent px-2.5 text-[11.5px] outline-none focus:border-[var(--m3-primary)]"
+              placeholder={t('options.models.placeholders.customDefaultName')}
+              className="h-9 w-full rounded-[10px] border border-transparent px-3 text-[12.5px] outline-none focus:border-[var(--m3-primary)]"
               style={{
                 backgroundColor: 'var(--m3-surface)',
                 color: 'var(--m3-text)'
@@ -1465,8 +1584,8 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
           </div>
 
           <div>
-            <label className="mb-1 block text-[10.5px] font-semibold text-[var(--m3-text-2)]">
-              Base URL
+            <label className="mb-1.5 block text-[11.5px] font-medium text-[var(--m3-text-2)]">
+              {t('options.models.customDialog.baseUrlLabel')}
             </label>
             <input
               type="text"
@@ -1476,7 +1595,7 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
                 setCustomBaseUrl(e.target.value);
               }}
               placeholder={CUSTOM_PROTOCOL_DEFAULTS[customProtocol].baseUrl}
-              className="h-8 w-full rounded-[10px] border border-transparent px-2.5 font-mono text-[11px] outline-none focus:border-[var(--m3-primary)]"
+              className="h-9 w-full rounded-[10px] border border-transparent px-3 font-mono text-[12px] outline-none focus:border-[var(--m3-primary)]"
               style={{
                 backgroundColor: 'var(--m3-surface)',
                 color: 'var(--m3-text)'
@@ -1485,15 +1604,15 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
           </div>
 
           <div>
-            <div className="mb-1 flex items-center justify-between gap-2">
-              <label className="text-[10.5px] font-semibold text-[var(--m3-text-2)]">
-                API Key
+            <div className="mb-1.5 flex items-center justify-between gap-2">
+              <label className="text-[11.5px] font-medium text-[var(--m3-text-2)]">
+                {t('options.models.customDialog.apiKeyLabel')}
               </label>
               {customProtocol !== 'gemini-api' ? (
-                <label className="inline-flex cursor-pointer items-center gap-1.5 text-[10.5px] text-[var(--m3-text-2)]">
-                  <span>本地服务允许免填 Key</span>
+                <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11.5px] text-[var(--m3-text-2)]">
+                  <span>{t('options.models.customDialog.allowEmptyKeyLocal')}</span>
                   <M3Switch
-                    ariaLabel="本地服务允许免填 Key"
+                    ariaLabel={t('options.models.customDialog.allowEmptyKeyLocal')}
                     checked={customAllowEmptyKey}
                     onCheckedChange={setCustomAllowEmptyKey}
                   />
@@ -1506,10 +1625,10 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
               onChange={(e) => setCustomApiKey(e.target.value)}
               placeholder={
                 customProtocol !== 'gemini-api' && customAllowEmptyKey
-                  ? '可留空'
+                  ? t('options.models.placeholders.allowEmptyKey')
                   : CUSTOM_PROTOCOL_DEFAULTS[customProtocol].keyPlaceholder
               }
-              className="h-8 w-full rounded-[10px] border border-transparent px-2.5 text-[11.5px] outline-none focus:border-[var(--m3-primary)]"
+              className="h-9 w-full rounded-[10px] border border-transparent px-3 font-mono text-[12.5px] outline-none focus:border-[var(--m3-primary)]"
               style={{
                 backgroundColor: 'var(--m3-surface)',
                 color: 'var(--m3-text)'
@@ -1518,15 +1637,17 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
           </div>
 
           <div>
-            <label className="mb-1 block text-[10.5px] font-semibold text-[var(--m3-text-2)]">
-              初始模型 ID（可选）
+            <label className="mb-1.5 block text-[11.5px] font-medium text-[var(--m3-text-2)]">
+              {t('options.models.customDialog.initialModelLabel')}
             </label>
             <input
               type="text"
               value={customInitialModel}
               onChange={(e) => setCustomInitialModel(e.target.value)}
-              placeholder={CUSTOM_PROTOCOL_DEFAULTS[customProtocol].modelPlaceholder}
-              className="h-8 w-full rounded-[10px] border border-transparent px-2.5 font-mono text-[11px] outline-none focus:border-[var(--m3-primary)]"
+              placeholder={t(
+                CUSTOM_PROTOCOL_DEFAULTS[customProtocol].modelPlaceholderKey
+              )}
+              className="h-9 w-full rounded-[10px] border border-transparent px-3 font-mono text-[12px] outline-none focus:border-[var(--m3-primary)]"
               style={{
                 backgroundColor: 'var(--m3-surface)',
                 color: 'var(--m3-text)'
@@ -1538,24 +1659,24 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
             <button
               type="button"
               onClick={() => setCustomDialogOpen(false)}
-              className="h-8 cursor-pointer rounded-full border-0 px-3.5 text-[11.5px]"
+              className="h-9 cursor-pointer rounded-full border-0 px-4 text-[12.5px] font-medium"
               style={{
                 backgroundColor: 'var(--m3-surface-high)',
                 color: 'var(--m3-text)'
               }}
             >
-              取消
+              {t('common.action.cancel')}
             </button>
             <button
               type="button"
               onClick={handleCreateCustom}
-              className="h-8 cursor-pointer rounded-full border-0 px-4 text-[11.5px] font-medium"
+              className="h-9 cursor-pointer rounded-full border-0 px-4 text-[12.5px] font-medium"
               style={{
                 backgroundColor: 'var(--m3-primary)',
                 color: 'var(--m3-on-primary)'
               }}
             >
-              创建供应商
+              {t('options.models.customDialog.submit')}
             </button>
           </div>
         </div>
