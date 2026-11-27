@@ -18,6 +18,11 @@ import {
   streamGeminiCompletion
 } from './providers/geminiProvider';
 import {
+  fetchGeminiCliModels,
+  pingGeminiCliProvider,
+  streamGeminiCliCompletion
+} from './providers/geminiCliProvider';
+import {
   fetchOpenAiCompatModels,
   pingOpenAiCompatProvider,
   streamOpenAiCompatCompletion
@@ -37,8 +42,6 @@ export interface ResolvedModelTarget {
 const UNACTIVATED_PROTOCOL_MESSAGES: Partial<
   Record<ProviderConfig['protocol'], string>
 > = {
-  'gemini-cli':
-    '本地 Gemini CLI 桥接尚未安装或未连接宿主，请在本地安装并连接后再试，或切换至其他可用服务商。',
   'gemini-web-experimental':
     'Gemini 网页桥接为实验性通道，当前版本暂未激活，请切换至其他可用服务商。'
 };
@@ -59,6 +62,10 @@ export function checkProviderCredentials(
   const unactivatedMsg = UNACTIVATED_PROTOCOL_MESSAGES[provider.protocol];
   if (unactivatedMsg) {
     return { ok: false, reason: unactivatedMsg };
+  }
+
+  if (provider.protocol === 'gemini-cli') {
+    return { ok: true };
   }
 
   if (provider.protocol === 'gemini-api') {
@@ -164,6 +171,8 @@ export async function streamCompletion(
       return streamOpenAiCompatCompletion(req, onEvent);
     case 'anthropic-compat':
       return streamAnthropicCompletion(req, onEvent);
+    case 'gemini-cli':
+      return streamGeminiCliCompletion(req, onEvent);
     default:
       throw new LlmProviderError(
         `暂不支持的服务商协议: ${String(req.provider.protocol)}`,
@@ -205,6 +214,8 @@ export async function pingProvider(
       return pingOpenAiCompatProvider(provider);
     case 'anthropic-compat':
       return pingAnthropicProvider(provider);
+    case 'gemini-cli':
+      return pingGeminiCliProvider(provider);
     default:
       return {
         ok: false,
@@ -238,6 +249,8 @@ export async function fetchProviderModels(
       return fetchOpenAiCompatModels(provider);
     case 'anthropic-compat':
       return fetchAnthropicModels(provider);
+    case 'gemini-cli':
+      return fetchGeminiCliModels(provider);
     default:
       return {
         ok: false,

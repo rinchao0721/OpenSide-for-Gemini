@@ -9,4 +9,11 @@ export {
   fetchAnthropicModels,
   pingAnthropicProvider
 } from './providers/anthropicProvider';
+export {
+  buildCliPrompt,
+  extractCliToolCalls,
+  streamGeminiCliCompletion,
+  pingGeminiCliProvider,
+  fetchGeminiCliModels
+} from './providers/geminiCliProvider';
 export { isLocalhostUrl, inferModelCapabilities } from './providers/shared';
