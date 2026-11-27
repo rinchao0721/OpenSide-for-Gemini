@@ -11,7 +11,7 @@ import {
   Square,
   X
 } from 'lucide-react';
-import { useEffect, useImperativeHandle, useState, forwardRef } from 'react';
+import { useImperativeHandle, useState, forwardRef } from 'react';
 import { M3Tooltip } from '../../components/M3Tooltip';
 import { openExtensionOptionsPage } from '../../lib/chrome';
 import { useSessionStore } from '../../stores/sessionStore';
@@ -78,13 +78,15 @@ export const ComposerBar = forwardRef<ComposerHandle>(function ComposerBar(
     ],
     content: '',
     editorProps: {
-      handleKeyDown: (_view, event) => {
+      handleKeyDown: (view, event) => {
         if (event.key === 'Enter' && !event.shiftKey) {
           event.preventDefault();
-          const currentText = editor?.getText().trim() ?? '';
+          const currentText = view.state.doc.textContent.trim();
           if (currentText) {
-            sendUserPrompt(currentText);
-            editor?.commands.clearContent();
+            useSessionStore.getState().sendUserPrompt(currentText);
+            view.dispatch(
+              view.state.tr.delete(0, view.state.doc.content.size)
+            );
             setSlashOpen(false);
           }
           return true;
@@ -109,12 +111,6 @@ export const ComposerBar = forwardRef<ComposerHandle>(function ComposerBar(
     }
   }));
 
-  useEffect(() => {
-    return () => {
-      editor?.destroy();
-    };
-  }, [editor]);
-
   const handleSubmitOrStop = () => {
     if (isBusy) {
       stopPageDemo('用户已点击停止按钮中止操作');
@@ -129,14 +125,30 @@ export const ComposerBar = forwardRef<ComposerHandle>(function ComposerBar(
 
   const handleInsertSlashCommand = (commandText: string) => {
     setSlashOpen(false);
-    editor?.commands.setContent(`<p>${commandText} </p>`);
+    editor?.commands.setContent({
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          content: [{ type: 'text', text: `${commandText} ` }]
+        }
+      ]
+    });
     editor?.commands.focus('end');
   };
 
   const handleVoiceClick = () => {
     const transcript = toggleVoiceListening();
     if (transcript) {
-      editor?.commands.setContent(`<p>${transcript}</p>`);
+      editor?.commands.setContent({
+        type: 'doc',
+        content: [
+          {
+            type: 'paragraph',
+            content: [{ type: 'text', text: transcript }]
+          }
+        ]
+      });
       editor?.commands.focus('end');
     }
   };
