@@ -77,41 +77,105 @@ export function formatNetworkError(err: unknown, providerLabel: string): string 
   return `${providerLabel} 网络请求失败或被跨域拦截：${msg}`;
 }
 
+const LOCALHOST_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1', '0.0.0.0']);
+
+/**
+ * 判断服务商 Base URL 是否指向本机回环地址，用于本地免 API Key 放行。
+ */
+export function isLocalhostUrl(rawUrl?: string): boolean {
+  const trimmed = rawUrl?.trim();
+  if (!trimmed) return false;
+  try {
+    const withProto = /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed)
+      ? trimmed
+      : `http://${trimmed}`;
+    const host = new URL(withProto).hostname.toLowerCase();
+    return LOCALHOST_HOSTS.has(host);
+  } catch {
+    return false;
+  }
+}
+
+const NON_CHAT_MODEL_RE =
+  /(?:^|[-_/])(imagen|nano-banana|embedding|embed|tts|whisper|rerank|aqa)(?:$|[-_/])|-image(?:$|[-_])/i;
+
 export function inferModelCapabilities(
   modelId: string,
-  hints?: { thinking?: boolean }
+  hints?: {
+    thinking?: boolean;
+    vision?: boolean;
+    modalities?: string[];
+    supportsGenerateContent?: boolean;
+  }
 ): ModelCapability[] {
   const lower = modelId.toLowerCase();
+  const baseName = lower.includes('/') ? lower.slice(lower.lastIndexOf('/') + 1) : lower;
   const caps = new Set<ModelCapability>();
 
-  const isEmbeddingOrImageOnly =
-    lower.includes('embedding') || lower.includes('imagen') || lower.includes('aqa');
+  const isNonChatModel =
+    NON_CHAT_MODEL_RE.test(baseName) || hints?.supportsGenerateContent === false;
 
-  if (!isEmbeddingOrImageOnly) {
+  if (!isNonChatModel) {
     caps.add('tools');
   }
 
+  const hasImageModality =
+    hints?.vision === true ||
+    (Array.isArray(hints?.modalities) &&
+      hints.modalities.some((m) => m.toLowerCase().includes('image')));
+
+  const isGeminiVision =
+    !isNonChatModel &&
+    /(?:^|[-_])gemini-(?:1\.5|2|3|4|omni|pro-vision)/.test(baseName);
+
+  const isOpenAiVision =
+    !isNonChatModel &&
+    (/^(?:gpt-4o|gpt-4\.1|gpt-4-turbo|gpt-5)/.test(baseName) ||
+      /^o[134](-|$)/.test(baseName));
+
+  const isAnthropicVision =
+    !isNonChatModel &&
+    /^claude-(?:3|4|sonnet|opus|haiku)/.test(baseName);
+
+  const isMultimodalCnOrOpen =
+    !isNonChatModel &&
+    (/qwen.*-vl/.test(baseName) ||
+      /\bqvq\b/.test(baseName) ||
+      baseName.includes('glm-4v') ||
+      baseName.includes('glm-4.5v') ||
+      baseName.includes('glm-4.6v') ||
+      baseName.includes('kimi-k2.5') ||
+      baseName.includes('kimi-k3') ||
+      baseName.includes('minimax-m3') ||
+      /(?:^|[-_:/])(vision|vl|pixtral|llava|internvl)(?:$|[-_:/])/.test(baseName));
+
   if (
-    lower.includes('vision') ||
-    lower.includes('gemini-1.5') ||
-    lower.includes('gemini-2') ||
-    lower.includes('gemini-3') ||
-    lower.includes('gpt-4o') ||
-    lower.includes('gpt-4.1') ||
-    lower.includes('gpt-4-turbo') ||
-    lower.includes('gpt-5') ||
-    lower.includes('vl')
+    hasImageModality ||
+    isGeminiVision ||
+    isOpenAiVision ||
+    isAnthropicVision ||
+    isMultimodalCnOrOpen
   ) {
     caps.add('vision');
   }
 
   if (
-    hints?.thinking === true ||
-    lower.includes('thinking') ||
-    lower.includes('gemini-2.5') ||
-    lower.includes('gemini-3') ||
-    lower.includes('deepseek-r1') ||
-    /^o[134](-|$)/.test(lower)
+    !isNonChatModel &&
+    (hints?.thinking === true ||
+      baseName.includes('thinking') ||
+      baseName.includes('reasoner') ||
+      baseName.includes('gemini-2.5') ||
+      baseName.includes('gemini-3') ||
+      baseName.includes('gemini-4') ||
+      baseName.includes('claude-3-7') ||
+      baseName.includes('claude-sonnet-4') ||
+      baseName.includes('claude-opus-4') ||
+      baseName.includes('claude-4') ||
+      baseName.includes('glm-4.5') ||
+      baseName.includes('kimi-k2.5') ||
+      baseName.includes('minimax-m3') ||
+      baseName.includes('deepseek-r1') ||
+      /^o[134](-|$)/.test(baseName))
   ) {
     caps.add('thinking');
   }

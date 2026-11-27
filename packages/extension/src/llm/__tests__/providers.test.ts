@@ -1,12 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  createProviderFromPreset,
   DEFAULT_PROFILES,
   DEFAULT_SECURITY_CONFIG,
+  PROVIDER_PRESETS,
   type LlmStreamEvent,
   type ProviderConfig
 } from '@gemini-chrome/shared';
 import { SETTINGS_STORAGE_KEY } from '../../engine/securityGuard';
 import { ALL_ENGINE_TOOLS, ToolRegistry } from '../../engine/toolRegistry';
+import { inferModelCapabilities, isLocalhostUrl } from '../providers/shared';
 import {
   checkProviderCredentials,
   fetchProviderModels,
@@ -350,9 +353,12 @@ describe('providers & providerHub', () => {
 
     const modelsRes = await fetchProviderModels(GEMINI_PROVIDER);
     expect(modelsRes.ok).toBe(true);
-    expect(modelsRes.models).toHaveLength(1);
+    // 保留完整模型列表，但非 generateContent 模型不标记 tools/vision/thinking
+    expect(modelsRes.models).toHaveLength(2);
     expect(modelsRes.models[0].id).toBe('gemini-2.5-pro');
     expect(modelsRes.models[0].capabilities).toContain('thinking');
+    expect(modelsRes.models[1].id).toBe('text-embedding-004');
+    expect(modelsRes.models[1].capabilities).toEqual([]);
 
     const badPing = await pingProvider(GEMINI_PROVIDER);
     expect(badPing.ok).toBe(false);
@@ -362,7 +368,7 @@ describe('providers & providerHub', () => {
     const okOpenAiPing = await pingProvider(OPENAI_PROVIDER);
     expect(okOpenAiPing.ok).toBe(true);
 
-    // 阶段 4/6 占位协议返回明确中文未激活状态
+    // 未激活协议返回自然中文提示（不含内部开发排期代号）
     const cliPing = await pingProvider({
       id: 'cli',
       name: 'CLI',
@@ -371,7 +377,7 @@ describe('providers & providerHub', () => {
       models: []
     });
     expect(cliPing.ok).toBe(false);
-    expect(cliPing.error).toContain('阶段 4');
+    expect(cliPing.error).toContain('本地 Gemini CLI 桥接');
 
     const webPing = await pingProvider({
       id: 'web',
@@ -381,7 +387,7 @@ describe('providers & providerHub', () => {
       models: []
     });
     expect(webPing.ok).toBe(false);
-    expect(webPing.error).toContain('阶段 6');
+    expect(webPing.error).toContain('实验性通道');
 
     expect(
       resolveProviderAndModel([GEMINI_PROVIDER], {
@@ -391,13 +397,19 @@ describe('providers & providerHub', () => {
     ).toBe('gemini-2.5-pro');
   });
 
-  it('find 工具优先接入 small_fast 校验真实 ref 并支持失败自动降级 local_fallback', async () => {
+  it('find 工具单主模型优先跟随 navigator，并校验真实 ref 与失败降级 local_fallback', async () => {
     const smallFastProvider: ProviderConfig = {
       ...GEMINI_PROVIDER,
       models: [
         {
-          id: 'gemini-2.5-flash-lite',
-          label: 'gemini-2.5-flash-lite',
+          id: 'gemini-3.5-flash',
+          label: 'gemini-3.5-flash',
+          enabled: true,
+          capabilities: ['vision', 'thinking', 'tools']
+        },
+        {
+          id: 'gemini-3.5-flash-lite',
+          label: 'gemini-3.5-flash-lite',
           enabled: true,
           capabilities: ['vision', 'tools']
         }
@@ -496,8 +508,13 @@ describe('providers & providerHub', () => {
       sessionId: 'sess-find-llm'
     });
     expect(llmRes.ok).toBe(true);
-    const llmData = llmRes.data as { mode: string; matches: Array<{ refId: string }> };
+    const llmData = llmRes.data as {
+      mode: string;
+      modelId: string;
+      matches: Array<{ refId: string }>;
+    };
     expect(llmData.mode).toBe('llm_small_fast');
+    expect(llmData.modelId).toBe('gemini-3.5-flash');
     expect(llmData.matches.map((m) => m.refId)).toEqual(['ref_2']);
 
     const fallbackRes = await registry.executeTool({
@@ -602,5 +619,60 @@ describe('providers & providerHub', () => {
         () => {}
       )
     ).rejects.toThrow('响应 JSON 解析失败');
+  });
+
+  it('支持 Ollama/localhost 免 Key 放行并透传 modalities 推断跨厂商读图能力', async () => {
+    expect(isLocalhostUrl('http://127.0.0.1:11434/v1')).toBe(true);
+    expect(isLocalhostUrl('http://localhost:8000/v1')).toBe(true);
+    expect(isLocalhostUrl('https://api.openai.com/v1')).toBe(false);
+
+    const ollamaPreset = PROVIDER_PRESETS.find((p) => p.id === 'ollama')!;
+    const ollamaProvider = createProviderFromPreset(ollamaPreset, []);
+    expect(checkProviderCredentials(ollamaProvider).ok).toBe(true);
+
+    // 重名预设自动生成无冲突 ID
+    const secondOllama = createProviderFromPreset(ollamaPreset, ['ollama', 'ollama-2']);
+    expect(secondOllama.id).toBe('ollama-3');
+    expect(secondOllama.presetId).toBe('ollama');
+    expect(PROVIDER_PRESETS).toHaveLength(12);
+
+    let capturedHeaders: Record<string, string> = {};
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+        capturedHeaders = (init?.headers as Record<string, string>) ?? {};
+        return createJsonResponse({
+          data: [
+            {
+              id: 'custom-multimodal',
+              architecture: { input_modalities: ['text', 'image'] }
+            },
+            { id: 'qwen2.5:14b' }
+          ]
+        });
+      })
+    );
+
+    const modelsRes = await fetchProviderModels(ollamaProvider);
+    expect(modelsRes.ok).toBe(true);
+    expect(capturedHeaders.Authorization).toBeUndefined();
+    expect(modelsRes.models[0].capabilities).toContain('vision');
+
+    // 跨厂商读图与纯非对话模型能力推断校验
+    expect(inferModelCapabilities('gemini-3.5-flash')).toContain('vision');
+    expect(inferModelCapabilities('gpt-4o')).toContain('vision');
+    expect(inferModelCapabilities('anthropic/claude-sonnet-4')).toContain('vision');
+    expect(inferModelCapabilities('qwen-vl-max')).toContain('vision');
+    expect(inferModelCapabilities('glm-4.5v')).toContain('vision');
+    expect(inferModelCapabilities('kimi-k2.5')).toContain('vision');
+
+    expect(inferModelCapabilities('deepseek-chat')).not.toContain('vision');
+    expect(inferModelCapabilities('deepseek-reasoner')).not.toContain('vision');
+    expect(inferModelCapabilities('deepseek-reasoner')).toContain('thinking');
+
+    expect(inferModelCapabilities('gemini-3.5-flash-image')).toEqual([]);
+    expect(inferModelCapabilities('imagen-3.0-generate')).toEqual([]);
+    expect(inferModelCapabilities('gemini-2.5-flash-tts')).toEqual([]);
+    expect(inferModelCapabilities('text-embedding-004')).toEqual([]);
   });
 });

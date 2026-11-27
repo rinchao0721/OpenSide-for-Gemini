@@ -11,26 +11,25 @@ export const DEFAULT_PROVIDERS: ProviderConfig[] = [
     isBuiltin: true,
     apiKey: '',
     baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
-    lastPingMs: 136,
-    lastPingStatus: 'ok',
+    lastPingStatus: 'idle',
     models: [
       {
-        id: 'gemini-2.5-pro',
-        label: 'gemini-2.5-pro',
+        id: 'gemini-3.5-flash',
+        label: 'gemini-3.5-flash',
         enabled: true,
         capabilities: ['vision', 'thinking', 'tools'],
         contextWindow: 1000000
       },
       {
-        id: 'gemini-2.5-flash',
-        label: 'gemini-2.5-flash',
+        id: 'gemini-3.1-pro-preview',
+        label: 'gemini-3.1-pro-preview',
         enabled: true,
         capabilities: ['vision', 'thinking', 'tools'],
         contextWindow: 1000000
       },
       {
-        id: 'gemini-2.5-flash-lite',
-        label: 'gemini-2.5-flash-lite',
+        id: 'gemini-3.5-flash-lite',
+        label: 'gemini-3.5-flash-lite',
         enabled: true,
         capabilities: ['vision', 'tools'],
         contextWindow: 1000000
@@ -49,43 +48,42 @@ export const DEFAULT_PROVIDERS: ProviderConfig[] = [
     lastPingStatus: 'idle',
     models: [
       {
-        id: 'gemini-2.5-pro',
-        label: 'gemini-2.5-pro (Vertex)',
+        id: 'gemini-3.5-flash',
+        label: 'gemini-3.5-flash (Vertex)',
         enabled: true,
         capabilities: ['vision', 'thinking', 'tools'],
         contextWindow: 1000000
       },
       {
-        id: 'gemini-2.5-flash',
-        label: 'gemini-2.5-flash (Vertex)',
+        id: 'gemini-3.1-pro-preview',
+        label: 'gemini-3.1-pro-preview (Vertex)',
         enabled: true,
-        capabilities: ['vision', 'tools'],
+        capabilities: ['vision', 'thinking', 'tools'],
         contextWindow: 1000000
       }
     ]
   },
   {
     id: 'openai-compat-relay',
-    name: 'OpenAI 兼容中转',
+    name: '自定义',
     protocol: 'openai-compat',
     enabled: true,
     isBuiltin: true,
     apiKey: '',
     baseUrl: 'https://api.openai.com/v1',
-    lastPingMs: 184,
-    lastPingStatus: 'ok',
+    lastPingStatus: 'idle',
     models: [
       {
-        id: 'gemini-2.5-pro',
-        label: 'gemini-2.5-pro (中转)',
-        enabled: true,
-        capabilities: ['vision', 'thinking', 'tools']
-      },
-      {
-        id: 'gemini-2.5-flash',
-        label: 'gemini-2.5-flash (中转)',
+        id: 'gpt-4o',
+        label: 'gpt-4o',
         enabled: true,
         capabilities: ['vision', 'tools']
+      },
+      {
+        id: 'gemini-3.5-flash',
+        label: 'gemini-3.5-flash',
+        enabled: true,
+        capabilities: ['vision', 'thinking', 'tools']
       }
     ]
   },
@@ -95,22 +93,21 @@ export const DEFAULT_PROVIDERS: ProviderConfig[] = [
     protocol: 'gemini-cli',
     enabled: true,
     isBuiltin: true,
-    cliHostReady: true,
-    cliAccountHint: '已通过 Native Messaging 检测到本地 CLI 宿主（阶段 4 激活）',
-    lastPingMs: 24,
-    lastPingStatus: 'ok',
+    cliHostReady: false,
+    cliAccountHint: '通过 Native Messaging 复用本机 Gemini CLI 宿主',
+    lastPingStatus: 'idle',
     models: [
       {
-        id: 'gemini-2.5-pro',
-        label: 'gemini-2.5-pro (CLI)',
+        id: 'gemini-3.5-flash',
+        label: 'gemini-3.5-flash',
         enabled: true,
         capabilities: ['vision', 'thinking', 'tools']
       },
       {
-        id: 'gemini-2.5-flash',
-        label: 'gemini-2.5-flash (CLI)',
+        id: 'gemini-3.1-pro-preview',
+        label: 'gemini-3.1-pro-preview',
         enabled: true,
-        capabilities: ['vision', 'tools']
+        capabilities: ['vision', 'thinking', 'tools']
       }
     ]
   },
@@ -136,13 +133,14 @@ export const DEFAULT_PROFILES: AgentProfile[] = [
   {
     id: 'profile-daily-aistudio',
     name: '日常 · AI Studio',
-    description: '高性价比组合：Pro 负责主决策与规划，Flash-Lite 负责页面语义定位',
+    description: '高性价比组合：主模型驱动日常推理与定位，支持按需启用分角色路由',
     permissionMode: 'ask',
     roles: {
-      navigator: { providerId: 'google-ai-studio', modelId: 'gemini-2.5-pro' },
-      planner: { providerId: 'google-ai-studio', modelId: 'gemini-2.5-pro' },
+      useSeparateRoleModels: false,
+      navigator: { providerId: 'google-ai-studio', modelId: 'gemini-3.5-flash' },
+      planner: { providerId: 'google-ai-studio', modelId: 'gemini-3.1-pro-preview' },
       plannerThinking: true,
-      smallFast: { providerId: 'google-ai-studio', modelId: 'gemini-2.5-flash-lite' }
+      smallFast: { providerId: 'google-ai-studio', modelId: 'gemini-3.5-flash-lite' }
     },
     autoApprove: {
       readPage: true,
@@ -160,10 +158,11 @@ export const DEFAULT_PROFILES: AgentProfile[] = [
     description: '通过 Native Messaging 复用本机 Gemini CLI 账号额度',
     permissionMode: 'ask',
     roles: {
-      navigator: { providerId: 'local-gemini-cli', modelId: 'gemini-2.5-pro' },
-      planner: { providerId: 'local-gemini-cli', modelId: 'gemini-2.5-pro' },
+      useSeparateRoleModels: false,
+      navigator: { providerId: 'local-gemini-cli', modelId: 'gemini-3.5-flash' },
+      planner: { providerId: 'local-gemini-cli', modelId: 'gemini-3.5-flash' },
       plannerThinking: true,
-      smallFast: { providerId: 'local-gemini-cli', modelId: 'gemini-2.5-flash' }
+      smallFast: { providerId: 'local-gemini-cli', modelId: 'gemini-3.5-flash' }
     },
     autoApprove: {
       readPage: true,
@@ -177,14 +176,15 @@ export const DEFAULT_PROFILES: AgentProfile[] = [
   },
   {
     id: 'profile-relay-auto',
-    name: '中转 · 自动托管',
+    name: '自定义 · 自动托管',
     description: '非敏感站点自动托管执行，适合批量筛选与信息整理',
     permissionMode: 'auto',
     roles: {
-      navigator: { providerId: 'openai-compat-relay', modelId: 'gemini-2.5-pro' },
-      planner: { providerId: 'openai-compat-relay', modelId: 'gemini-2.5-pro' },
+      useSeparateRoleModels: false,
+      navigator: { providerId: 'openai-compat-relay', modelId: 'gemini-3.5-flash' },
+      planner: { providerId: 'openai-compat-relay', modelId: 'gemini-3.5-flash' },
       plannerThinking: false,
-      smallFast: { providerId: 'openai-compat-relay', modelId: 'gemini-2.5-flash' }
+      smallFast: { providerId: 'openai-compat-relay', modelId: 'gemini-3.5-flash' }
     },
     autoApprove: {
       readPage: true,

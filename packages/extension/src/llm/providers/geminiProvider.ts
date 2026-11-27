@@ -520,21 +520,21 @@ function parseGeminiModelsPayload(data: unknown): ModelDescriptor[] {
   for (const item of rawList) {
     const rawName = item.name ?? '';
     const id = stripModelPrefix(rawName);
-    if (!id || !id.toLowerCase().includes('gemini-')) continue;
-    if (
-      Array.isArray(item.supportedGenerationMethods) &&
-      !item.supportedGenerationMethods.includes('generateContent')
-    ) {
-      continue;
-    }
-    if (seen.has(id)) continue;
+    if (!id || seen.has(id)) continue;
     seen.add(id);
+
+    const supportsGenerateContent = Array.isArray(item.supportedGenerationMethods)
+      ? item.supportedGenerationMethods.includes('generateContent')
+      : undefined;
 
     models.push({
       id,
       label: item.displayName?.trim() || id,
       enabled: true,
-      capabilities: inferModelCapabilities(id, { thinking: item.thinking }),
+      capabilities: inferModelCapabilities(id, {
+        thinking: item.thinking,
+        supportsGenerateContent
+      }),
       contextWindow:
         typeof item.inputTokenLimit === 'number' ? item.inputTokenLimit : undefined
     });

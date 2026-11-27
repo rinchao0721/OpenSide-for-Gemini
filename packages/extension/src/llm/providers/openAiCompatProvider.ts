@@ -18,6 +18,7 @@ import {
   formatHttpError,
   formatNetworkError,
   inferModelCapabilities,
+  isLocalhostUrl,
   isRetryableHttpStatus,
   LlmProviderError,
   normalizeBaseUrl
@@ -216,18 +217,27 @@ function safeParseToolArguments(raw: string): Record<string, unknown> {
   }
 }
 
+function getProviderLabel(provider: ProviderConfig): string {
+  return provider.name.trim() || '自定义服务商';
+}
+
 function resolveOpenAiHeaders(provider: ProviderConfig): Record<string, string> {
-  const apiKey = provider.apiKey?.trim();
-  if (!apiKey) {
-    throw new LlmProviderError('OpenAI 兼容服务商缺少 API Key', {
+  const apiKey = provider.apiKey?.trim() ?? '';
+  const allowEmpty =
+    Boolean(provider.allowEmptyApiKey) || isLocalhostUrl(provider.baseUrl);
+  if (!apiKey && !allowEmpty) {
+    throw new LlmProviderError(`${getProviderLabel(provider)} 缺少 API Key`, {
       statusCode: 401,
       retryable: false
     });
   }
-  return {
-    'Content-Type': 'application/json',
-    Authorization: `Bearer ${apiKey}`
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json'
   };
+  if (apiKey) {
+    headers.Authorization = `Bearer ${apiKey}`;
+  }
+  return headers;
 }
 
 /**
@@ -237,6 +247,7 @@ export async function streamOpenAiCompatCompletion(
   req: LlmCompletionRequest,
   onEvent: (event: LlmStreamEvent) => void
 ): Promise<LlmCompletionResponse> {
+  const label = getProviderLabel(req.provider);
   const headers = resolveOpenAiHeaders(req.provider);
   const baseUrl = normalizeBaseUrl(req.provider.baseUrl, DEFAULT_OPENAI_BASE);
   const endpoint = `${baseUrl}/chat/completions`;
@@ -274,20 +285,17 @@ export async function streamOpenAiCompatCompletion(
       onEvent({ type: 'done', stopReason: 'aborted' });
       return { text: '', toolCalls: [], stopReason: 'aborted' };
     }
-    throw new LlmProviderError(formatNetworkError(err, 'OpenAI 兼容中转'), {
+    throw new LlmProviderError(formatNetworkError(err, label), {
       retryable: true
     });
   }
 
   if (!response.ok) {
     const errorText = await response.text().catch(() => '');
-    throw new LlmProviderError(
-      formatHttpError(response.status, errorText, 'OpenAI 兼容中转'),
-      {
-        statusCode: response.status,
-        retryable: isRetryableHttpStatus(response.status)
-      }
-    );
+    throw new LlmProviderError(formatHttpError(response.status, errorText, label), {
+      statusCode: response.status,
+      retryable: isRetryableHttpStatus(response.status)
+    });
   }
 
   let text = '';
@@ -393,6 +401,22 @@ export async function streamOpenAiCompatCompletion(
   };
 }
 
+function extractModalities(architecture?: {
+  input_modalities?: unknown;
+  modality?: unknown;
+}): string[] | undefined {
+  if (!architecture || typeof architecture !== 'object') return undefined;
+  if (Array.isArray(architecture.input_modalities)) {
+    return architecture.input_modalities.filter(
+      (item): item is string => typeof item === 'string' && item.trim().length > 0
+    );
+  }
+  if (typeof architecture.modality === 'string' && architecture.modality.trim()) {
+    return architecture.modality.split(/[+\s,->]+/).filter(Boolean);
+  }
+  return undefined;
+}
+
 /**
  * 拉取 OpenAI 兼容服务商的 /models 列表。
  */
@@ -400,6 +424,7 @@ export async function fetchOpenAiCompatModels(
   provider: ProviderConfig
 ): Promise<ProviderFetchModelsResult> {
   const startedAt = Date.now();
+  const label = getProviderLabel(provider);
   let headers: Record<string, string>;
   try {
     headers = resolveOpenAiHeaders(provider);
@@ -423,7 +448,7 @@ export async function fetchOpenAiCompatModels(
       ok: false,
       models: [],
       latencyMs: Date.now() - startedAt,
-      error: formatNetworkError(err, 'OpenAI 兼容中转')
+      error: formatNetworkError(err, label)
     };
   }
 
@@ -434,13 +459,19 @@ export async function fetchOpenAiCompatModels(
       ok: false,
       models: [],
       latencyMs,
-      error: formatHttpError(response.status, errorText, 'OpenAI 兼容中转')
+      error: formatHttpError(response.status, errorText, label)
     };
   }
 
   try {
     const json = (await response.json()) as {
-      data?: Array<{ id?: string }>;
+      data?: Array<{
+        id?: string;
+        architecture?: {
+          input_modalities?: unknown;
+          modality?: unknown;
+        };
+      }>;
     };
     const rawList = Array.isArray(json.data) ? json.data : [];
     const seen = new Set<string>();
@@ -450,11 +481,12 @@ export async function fetchOpenAiCompatModels(
       const id = item.id?.trim();
       if (!id || seen.has(id)) continue;
       seen.add(id);
+      const modalities = extractModalities(item.architecture);
       models.push({
         id,
         label: id,
         enabled: true,
-        capabilities: inferModelCapabilities(id)
+        capabilities: inferModelCapabilities(id, { modalities })
       });
     }
 
@@ -464,18 +496,19 @@ export async function fetchOpenAiCompatModels(
       ok: false,
       models: [],
       latencyMs,
-      error: `OpenAI 兼容中转模型列表解析失败：${err instanceof Error ? err.message : String(err)}`
+      error: `${label}模型列表解析失败：${err instanceof Error ? err.message : String(err)}`
     };
   }
 }
 
 /**
- * 检测 OpenAI 兼容中转服务商连通性并返回真实 RTT 延迟。
+ * 检测 OpenAI 兼容服务商连通性并返回真实 RTT 延迟。
  */
 export async function pingOpenAiCompatProvider(
   provider: ProviderConfig
 ): Promise<ProviderPingResult> {
   const startedAt = Date.now();
+  const label = getProviderLabel(provider);
   let headers: Record<string, string>;
   try {
     headers = resolveOpenAiHeaders(provider);
@@ -495,7 +528,7 @@ export async function pingOpenAiCompatProvider(
     return {
       ok: false,
       latencyMs: Date.now() - startedAt,
-      error: formatNetworkError(err, 'OpenAI 兼容中转')
+      error: formatNetworkError(err, label)
     };
   }
 
@@ -506,7 +539,7 @@ export async function pingOpenAiCompatProvider(
       ok: false,
       latencyMs,
       statusCode: response.status,
-      error: formatHttpError(response.status, errorText, 'OpenAI 兼容中转')
+      error: formatHttpError(response.status, errorText, label)
     };
   }
 
@@ -514,6 +547,6 @@ export async function pingOpenAiCompatProvider(
     ok: true,
     latencyMs,
     statusCode: response.status,
-    message: 'OpenAI 兼容中转连通正常'
+    message: `${label} 连通正常`
   };
 }

@@ -144,9 +144,22 @@ async function resolveSmallFastTarget(fallbackProfile: AgentProfile): Promise<{
       profiles[0] ??
       fallbackProfile;
 
-    const resolved = resolveProviderAndModel(providers, activeProfile.roles.smallFast);
-    if (!resolved) return null;
-    if (!checkProviderCredentials(resolved.provider).ok) return null;
+    const useSeparate = activeProfile.roles.useSeparateRoleModels === true;
+    const primaryRef = useSeparate
+      ? activeProfile.roles.smallFast
+      : activeProfile.roles.navigator;
+
+    let resolved = resolveProviderAndModel(providers, primaryRef);
+    if (
+      (!resolved || !checkProviderCredentials(resolved.provider).ok) &&
+      useSeparate
+    ) {
+      resolved = resolveProviderAndModel(providers, activeProfile.roles.navigator);
+    }
+
+    if (!resolved || !checkProviderCredentials(resolved.provider).ok) {
+      return null;
+    }
     return resolved;
   } catch {
     return null;

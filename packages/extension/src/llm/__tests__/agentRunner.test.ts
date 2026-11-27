@@ -263,4 +263,77 @@ describe('agentRunner', () => {
     expect(abortRes.ok).toBe(false);
     expect(abortRes.stopReason).toBe('aborted');
   });
+
+  it('单主模型优先：useSeparateRoleModels 为 false 时第 1 步严格请求主模型，仅开启后才走 planner', async () => {
+    const multiModelProvider: ProviderConfig = {
+      ...TEST_PROVIDER,
+      models: [
+        {
+          id: 'gemini-3.5-flash',
+          label: 'gemini-3.5-flash',
+          enabled: true,
+          capabilities: ['vision', 'thinking', 'tools']
+        },
+        {
+          id: 'gemini-3.1-pro-preview',
+          label: 'gemini-3.1-pro-preview',
+          enabled: true,
+          capabilities: ['vision', 'thinking', 'tools']
+        }
+      ]
+    };
+
+    const requestedUrls: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockImplementation(async (input: RequestInfo | URL) => {
+          requestedUrls.push(String(input));
+          if (requestedUrls.length === 1 || requestedUrls.length === 3) {
+            return createGeminiSseResponse([
+              { functionCall: { name: 'read_page', args: { filter: 'interactive' } } }
+            ]);
+          }
+          return createGeminiSseResponse([{ text: '完成' }]);
+        })
+    );
+
+    const baseProfile: AgentProfile = {
+      ...DEFAULT_PROFILES[0],
+      roles: {
+        useSeparateRoleModels: false,
+        navigator: { providerId: 'google-ai-studio', modelId: 'gemini-3.5-flash' },
+        planner: { providerId: 'google-ai-studio', modelId: 'gemini-3.1-pro-preview' },
+        plannerThinking: true,
+        smallFast: { providerId: 'google-ai-studio', modelId: 'gemini-3.5-flash-lite' }
+      }
+    };
+
+    await runAgentLoop({
+      profile: baseProfile,
+      providers: [multiModelProvider],
+      messages: [{ role: 'user', parts: [{ type: 'text', text: '测试单主模型' }] }],
+      sessionId: 'sess-single-main',
+      executeTool: async (req) => ({ ok: true, toolName: req.toolName, durationMs: 1, text: 'ok' })
+    });
+
+    expect(requestedUrls[0]).toContain('gemini-3.5-flash:streamGenerateContent');
+    expect(requestedUrls[1]).toContain('gemini-3.5-flash:streamGenerateContent');
+
+    requestedUrls.length = 0;
+    await runAgentLoop({
+      profile: {
+        ...baseProfile,
+        roles: { ...baseProfile.roles, useSeparateRoleModels: true }
+      },
+      providers: [multiModelProvider],
+      messages: [{ role: 'user', parts: [{ type: 'text', text: '测试分角色路由' }] }],
+      sessionId: 'sess-separate-roles',
+      executeTool: async (req) => ({ ok: true, toolName: req.toolName, durationMs: 1, text: 'ok' })
+    });
+
+    expect(requestedUrls[0]).toContain('gemini-3.1-pro-preview:streamGenerateContent');
+    expect(requestedUrls[1]).toContain('gemini-3.5-flash:streamGenerateContent');
+  });
 });

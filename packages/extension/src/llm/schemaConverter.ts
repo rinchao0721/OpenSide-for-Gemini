@@ -36,6 +36,16 @@ export interface OpenAiFunctionTool {
   };
 }
 
+export interface AnthropicTool {
+  name: string;
+  description: string;
+  input_schema: {
+    type: 'object';
+    properties: Record<string, unknown>;
+    required?: string[];
+  };
+}
+
 // Gemini REST OpenAPI Schema 易触发 400 的校验字段
 const GEMINI_STRIPPED_FIELDS = new Set([
   'default',
@@ -165,31 +175,52 @@ export function toGeminiFunctionDeclarations(
   });
 }
 
+function buildJsonSchemaParameters(tool: ToolDefinition): {
+  type: 'object';
+  properties: Record<string, unknown>;
+  required?: string[];
+} {
+  const properties = cloneOpenAiProperty(tool.inputSchema.properties ?? {}) as Record<
+    string,
+    unknown
+  >;
+  const parameters: {
+    type: 'object';
+    properties: Record<string, unknown>;
+    required?: string[];
+  } = {
+    type: 'object',
+    properties
+  };
+  if (Array.isArray(tool.inputSchema.required) && tool.inputSchema.required.length > 0) {
+    parameters.required = [...tool.inputSchema.required];
+  }
+  return parameters;
+}
+
 /**
  * 将浏览器工具定义转换为标准 OpenAI Function Calling tools 数组。
  */
 export function toOpenAiTools(tools: ToolDefinition[]): OpenAiFunctionTool[] {
-  return tools.map((tool) => {
-    const properties = cloneOpenAiProperty(tool.inputSchema.properties ?? {}) as Record<
-      string,
-      unknown
-    >;
-    const parameters: OpenAiFunctionTool['function']['parameters'] = {
-      type: 'object',
-      properties
-    };
-    if (Array.isArray(tool.inputSchema.required) && tool.inputSchema.required.length > 0) {
-      parameters.required = [...tool.inputSchema.required];
+  return tools.map((tool) => ({
+    type: 'function',
+    function: {
+      name: tool.name,
+      description: tool.description,
+      parameters: buildJsonSchemaParameters(tool)
     }
-    return {
-      type: 'function',
-      function: {
-        name: tool.name,
-        description: tool.description,
-        parameters
-      }
-    };
-  });
+  }));
+}
+
+/**
+ * 将浏览器工具定义转换为标准 Anthropic Messages API tools 数组。
+ */
+export function toAnthropicTools(tools: ToolDefinition[]): AnthropicTool[] {
+  return tools.map((tool) => ({
+    name: tool.name,
+    description: tool.description,
+    input_schema: buildJsonSchemaParameters(tool)
+  }));
 }
 
 export function isGeminiStrippedField(fieldName: string): boolean {

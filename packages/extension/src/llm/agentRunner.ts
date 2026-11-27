@@ -102,7 +102,11 @@ function resolveStepRoute(
   navigatorTarget: ResolvedModelTarget,
   plannerTarget: ResolvedModelTarget | null
 ): { target: ResolvedModelTarget; thinkingEnabled: boolean } {
-  if (stepIndex === 1 && profile.roles.plannerThinking && plannerTarget) {
+  if (
+    profile.roles.useSeparateRoleModels === true &&
+    stepIndex === 1 &&
+    plannerTarget
+  ) {
     const plannerModel = plannerTarget.provider.models.find(
       (m) => m.id === plannerTarget.modelId
     );
@@ -110,7 +114,7 @@ function resolveStepRoute(
       plannerModel?.capabilities.includes('thinking') ?? false;
     return {
       target: plannerTarget,
-      thinkingEnabled: plannerSupportsThinking
+      thinkingEnabled: profile.roles.plannerThinking && plannerSupportsThinking
     };
   }
 
@@ -122,7 +126,10 @@ function resolveStepRoute(
 
   return {
     target: navigatorTarget,
-    thinkingEnabled: navSupportsThinking
+    thinkingEnabled:
+      profile.roles.useSeparateRoleModels === true
+        ? navSupportsThinking
+        : profile.roles.plannerThinking && navSupportsThinking
   };
 }
 
@@ -195,7 +202,7 @@ export async function runAgentLoop(
 
   const navigatorTarget = resolveProviderAndModel(providers, profile.roles.navigator);
   if (!navigatorTarget) {
-    const errMsg = '未找到已启用的 Navigator 主推理模型配置';
+    const errMsg = '未找到已启用的当前模型配置，请先在设置中检查模型与服务商状态';
     callbacks?.onError?.(errMsg);
     return {
       ok: false,
@@ -209,7 +216,7 @@ export async function runAgentLoop(
 
   const navCred = checkProviderCredentials(navigatorTarget.provider);
   if (!navCred.ok) {
-    const errMsg = navCred.reason ?? 'Navigator 服务商凭证无效';
+    const errMsg = navCred.reason ?? '所选模型服务商凭证无效';
     callbacks?.onError?.(errMsg);
     return {
       ok: false,

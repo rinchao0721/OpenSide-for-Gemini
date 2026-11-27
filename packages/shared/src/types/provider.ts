@@ -3,6 +3,7 @@ export type ProviderProtocol =
   | 'gemini-api'
   | 'vertex-ai'
   | 'openai-compat'
+  | 'anthropic-compat'
   | 'gemini-cli'
   | 'gemini-web-experimental';
 
@@ -18,13 +19,15 @@ export interface ModelDescriptor {
   contextWindow?: number;
 }
 
-// 服务商配置项（Cherry Studio 目录结构）
+// 服务商配置项
 export interface ProviderConfig {
   id: string;
   name: string;
   protocol: ProviderProtocol;
   enabled: boolean;
   isBuiltin?: boolean;
+  presetId?: string;
+  allowEmptyApiKey?: boolean;
   apiKey?: string;
   baseUrl?: string;
   gcpProjectId?: string;
@@ -37,14 +40,34 @@ export interface ProviderConfig {
   models: ModelDescriptor[];
 }
 
+// 官方与常用服务商预设目录项
+export interface ProviderPreset {
+  id: string;
+  name: string;
+  group: 'china' | 'global' | 'local';
+  protocol: 'openai-compat' | 'gemini-api' | 'anthropic-compat';
+  baseUrl: string;
+  allowEmptyApiKey?: boolean;
+  apiKeyPlaceholder?: string;
+  docsUrl?: string;
+  badge?: string;
+  defaultModels: Array<{
+    id: string;
+    label?: string;
+    capabilities: ModelCapability[];
+    contextWindow?: number;
+  }>;
+}
+
 // 模型引用坐标
 export interface ModelRef {
   providerId: string;
   modelId: string;
 }
 
-// Nanobrowser 风格多角色路由映射
+// 角色路由映射（默认单主模型驱动，开启 useSeparateRoleModels 后启用独立分角色路由）
 export interface AgentRoleConfig {
+  useSeparateRoleModels?: boolean;
   navigator: ModelRef;
   planner: ModelRef;
   plannerThinking: boolean;

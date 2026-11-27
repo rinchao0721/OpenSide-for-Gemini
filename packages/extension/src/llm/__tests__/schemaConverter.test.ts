@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ALL_ENGINE_TOOLS } from '../../engine/toolRegistry';
 import {
   isGeminiStrippedField,
+  toAnthropicTools,
   toGeminiFunctionDeclarations,
   toOpenAiTools
 } from '../schemaConverter';
@@ -121,6 +122,18 @@ describe('schemaConverter', () => {
       expect(item.function.description.length).toBeGreaterThan(4);
       expect(item.function.parameters.type).toBe('object');
       expect(typeof item.function.parameters.properties).toBe('object');
+    }
+  });
+
+  it('完整转换全部 23 个工具为标准 Anthropic Messages API tools 格式', () => {
+    const anthropicTools = toAnthropicTools(definitions);
+    expect(anthropicTools.length).toBe(23);
+
+    for (const item of anthropicTools) {
+      expect(item.name).toBeTruthy();
+      expect(item.description.length).toBeGreaterThan(4);
+      expect(item.input_schema.type).toBe('object');
+      expect(typeof item.input_schema.properties).toBe('object');
     }
   });
 });
