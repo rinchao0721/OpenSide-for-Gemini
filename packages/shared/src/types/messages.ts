@@ -1,4 +1,6 @@
-// 扩展内部跨上下文消息协议（Sidepanel <-> Service Worker <-> Content Script）
+import type { ToolExecutionRequest } from './engine';
+
+// 扩展内部跨上下文消息协议（Sidepanel <-> Service Worker <-> Content Script <-> Offscreen）
 export type IndicatorPhase = 'working' | 'waiting_permission' | 'idle';
 
 export interface CursorDemoStepPayload {
@@ -28,6 +30,14 @@ export type ExtensionRuntimeMessage =
       payload: CursorDemoStepPayload;
     }
   | {
+      type: 'VISUAL_CAPTURE_HIDE';
+      tabId?: number;
+    }
+  | {
+      type: 'VISUAL_CAPTURE_RESTORE';
+      tabId?: number;
+    }
+  | {
       type: 'USER_STOP_AGENT';
       tabId?: number;
     }
@@ -37,6 +47,23 @@ export type ExtensionRuntimeMessage =
     }
   | {
       type: 'GET_ACTIVE_TAB';
+    }
+  | {
+      type: 'OFFSCREEN_PING';
+      timestamp: number;
+    }
+  | {
+      type: 'ENGINE_LIST_TOOLS';
+    }
+  | {
+      type: 'ENGINE_EXECUTE_TOOL';
+      request: ToolExecutionRequest;
+    }
+  | {
+      type: 'ENGINE_GET_STATUS';
+    }
+  | {
+      type: 'ENGINE_DETACH_ALL';
     };
 
 export interface ActiveTabInfo {

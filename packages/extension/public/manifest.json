@@ -29,12 +29,20 @@
     "scripting",
     "alarms",
     "notifications",
-    "offscreen"
+    "offscreen",
+    "debugger",
+    "webNavigation"
   ],
   "host_permissions": [
     "<all_urls>"
   ],
   "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["content/accessibility-tree.js"],
+      "run_at": "document_start",
+      "all_frames": true
+    },
     {
       "matches": ["<all_urls>"],
       "js": ["content/visual-indicator.js"],
