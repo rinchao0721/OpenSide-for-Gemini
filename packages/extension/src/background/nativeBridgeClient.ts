@@ -358,6 +358,8 @@ export class NativeBridgeClient {
     string,
     (event: CliStreamChunkEvent) => void
   >();
+  private readonly pendingCliStarts = new Set<string>();
+  private readonly abortedPendingCliRuns = new Set<string>();
   private readonly stateListeners = new Set<(state: BridgeRuntimeState) => void>();
   private readonly externalToolCache = new Map<string, CachedExternalTool>();
 
@@ -674,8 +676,15 @@ export class NativeBridgeClient {
       return;
     }
 
+    this.abortedPendingCliRuns.delete(req.runId);
+    this.pendingCliStarts.add(req.runId);
+
     void this.syncPermissionAndConnect(true)
       .then((state) => {
+        this.pendingCliStarts.delete(req.runId);
+        if (this.abortedPendingCliRuns.delete(req.runId)) {
+          return;
+        }
         if (!state.nativePermissionGranted) {
           onEvent({
             runId: req.runId,
@@ -697,6 +706,10 @@ export class NativeBridgeClient {
         this.dispatchCliRunStart(req, onEvent);
       })
       .catch(() => {
+        this.pendingCliStarts.delete(req.runId);
+        if (this.abortedPendingCliRuns.delete(req.runId)) {
+          return;
+        }
         onEvent({
           runId: req.runId,
           kind: 'error',
@@ -736,6 +749,9 @@ export class NativeBridgeClient {
 
   abortCliRun(runId: string): void {
     this.cliRunListeners.delete(runId);
+    if (this.pendingCliStarts.has(runId)) {
+      this.abortedPendingCliRuns.add(runId);
+    }
     if (!this.port) return;
     this.postToHost({
       type: 'CLI_RUN_ABORT',
@@ -1267,6 +1283,8 @@ export class NativeBridgeClient {
     this.pendingPairings.clear();
     this.externalToolCache.clear();
     this.externalToolCacheAt = 0;
+    this.pendingCliStarts.clear();
+    this.abortedPendingCliRuns.clear();
 
     const disconnectErr = new Error(reason || '本地 Native Messaging 宿主连接已断开');
     for (const [reqId, entry] of this.pendingRpcs.entries()) {

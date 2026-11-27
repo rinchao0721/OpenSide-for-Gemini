@@ -685,12 +685,18 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => {
     mcpServerErrors: {},
 
     hydrate: async () => {
-      const loaded = await loadSnapshot();
+      const [loaded, nativePermissionGranted] = await Promise.all([
+        loadSnapshot(),
+        hasNativeMessagingPermission()
+      ]);
       applyThemeToDocument(loaded.themeMode);
       set({
         ...loaded,
         hydrated: true,
-        bridgeRuntime: getDefaultBridgeRuntimeState(loaded.mcpBridgeStatus.wsPort)
+        bridgeRuntime: {
+          ...getDefaultBridgeRuntimeState(loaded.mcpBridgeStatus.wsPort),
+          nativePermissionGranted
+        }
       });
 
       if (!storageListenerRegistered && typeof window !== 'undefined') {
@@ -1108,8 +1114,16 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => {
 
     reconnectBridge: async () => {
       const state = await reconnectBridgeRuntime();
-      set((prev) => buildBridgeStatePatch(prev, state));
-      return state;
+      const nativePermissionGranted =
+        typeof chrome !== 'undefined' && Boolean(chrome.permissions?.contains)
+          ? await hasNativeMessagingPermission()
+          : Boolean(state.nativePermissionGranted);
+      const nextState: BridgeRuntimeState = {
+        ...state,
+        nativePermissionGranted
+      };
+      set((prev) => buildBridgeStatePatch(prev, nextState));
+      return nextState;
     },
 
     setLocalMcpServerEnabled: async (enabled) => {

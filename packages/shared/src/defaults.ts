@@ -121,7 +121,7 @@ export const DEFAULT_PROVIDERS: ProviderConfig[] = [
     models: [
       {
         id: 'gemini-web-session',
-        label: 'gemini.google.com 网页会话（实验）',
+        label: '官方网页版会话（实验）',
         enabled: true,
         capabilities: ['vision']
       }

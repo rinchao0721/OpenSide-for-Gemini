@@ -209,8 +209,7 @@ function pollResponseInTab(baselineArg: unknown): PollResponseResult {
     return { text: '', generating, count: 0 };
   }
 
-  const targetNode =
-    count > baselineCount ? responseNodes[count - 1] : responseNodes[count - 1];
+  const targetNode = responseNodes[count - 1];
   const text = (targetNode.textContent ?? '').trim();
   return { text, generating, count };
 }
@@ -364,9 +363,20 @@ export async function streamGeminiWebBridgeCompletion(
       stableDonePolls = 0;
       onEvent({ type: 'text_delta', text: delta });
     } else if (candidateText && candidateText !== lastText) {
+      let commonPrefixLen = 0;
+      const minLen = Math.min(lastText.length, candidateText.length);
+      while (
+        commonPrefixLen < minLen &&
+        lastText.charCodeAt(commonPrefixLen) === candidateText.charCodeAt(commonPrefixLen)
+      ) {
+        commonPrefixLen += 1;
+      }
+      const delta = candidateText.slice(commonPrefixLen);
       lastText = candidateText;
       stableDonePolls = 0;
-      onEvent({ type: 'text_delta', text: candidateText });
+      if (delta) {
+        onEvent({ type: 'text_delta', text: delta });
+      }
     }
 
     if (!polled.generating && lastText.length > 0) {
