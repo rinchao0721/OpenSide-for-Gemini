@@ -697,7 +697,6 @@ export class NativeBridgeClient {
       modelId: string;
       prompt: string;
       systemPrompt?: string;
-      cwd?: string;
     },
     onEvent: (event: CliStreamChunkEvent) => void
   ): void {
@@ -754,7 +753,6 @@ export class NativeBridgeClient {
       modelId: string;
       prompt: string;
       systemPrompt?: string;
-      cwd?: string;
     },
     onEvent: (event: CliStreamChunkEvent) => void
   ): void {
@@ -764,8 +762,7 @@ export class NativeBridgeClient {
       runId: req.runId,
       modelId: req.modelId,
       prompt: req.prompt,
-      systemPrompt: req.systemPrompt,
-      cwd: req.cwd
+      systemPrompt: req.systemPrompt
     });
     if (!sent) {
       this.cliRunListeners.delete(req.runId);

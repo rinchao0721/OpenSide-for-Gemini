@@ -117,7 +117,6 @@ export type BridgeToHostMessage =
       modelId: string;
       prompt: string;
       systemPrompt?: string;
-      cwd?: string;
     }
   | {
       type: 'CLI_RUN_ABORT';

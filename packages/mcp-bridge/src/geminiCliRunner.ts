@@ -36,7 +36,6 @@ export interface GeminiCliRunRequest {
   modelId: string;
   prompt: string;
   systemPrompt?: string;
-  cwd?: string;
 }
 
 export interface GeminiCliCommandSpec {
@@ -44,9 +43,32 @@ export interface GeminiCliCommandSpec {
   args: string[];
 }
 
+export interface CliWorkspaceEnv {
+  platform?: NodeJS.Platform;
+  env?: NodeJS.ProcessEnv;
+  homedir?: () => string;
+}
+
+/**
+ * 解析 Gemini CLI 独立隔离工作目录，防止提示词注入诱导读取宿主当前目录文件。
+ */
+export function resolveCliWorkspaceDir(options: CliWorkspaceEnv = {}): string {
+  const platform = options.platform ?? process.platform;
+  const env = options.env ?? process.env;
+  const homedir = options.homedir ?? os.homedir;
+
+  if (platform === 'win32') {
+    const localAppData =
+      env.LOCALAPPDATA?.trim() || path.join(homedir(), 'AppData', 'Local');
+    return path.join(localAppData, 'OpenSide', 'cli-workspace');
+  }
+  return path.join(homedir(), '.openside', 'cli-workspace');
+}
+
 export interface GeminiCliRunnerOptions {
   commandResolver?: () => Promise<string | null>;
   commandBuilder?: (cliPath: string, modelId: string) => GeminiCliCommandSpec;
+  workspaceDirResolver?: () => string;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -463,10 +485,12 @@ export class GeminiCliRunner {
     cliPath: string,
     modelId: string
   ) => GeminiCliCommandSpec;
+  private readonly workspaceDirResolver: () => string;
 
   constructor(options: GeminiCliRunnerOptions = {}) {
     this.commandResolver = options.commandResolver ?? resolveGeminiCliPath;
     this.customCommandBuilder = options.commandBuilder;
+    this.workspaceDirResolver = options.workspaceDirResolver ?? resolveCliWorkspaceDir;
   }
 
   get activeRunCount(): number {
@@ -477,7 +501,7 @@ export class GeminiCliRunner {
     request: GeminiCliRunRequest,
     onEvent: (event: CliStreamChunkEvent) => void
   ): Promise<void> {
-    const { runId, modelId, prompt, systemPrompt, cwd } = request;
+    const { runId, modelId, prompt, systemPrompt } = request;
 
     if (this.activeRuns.has(runId)) {
       this.abortRun(runId);
@@ -513,8 +537,24 @@ export class GeminiCliRunner {
       return;
     }
 
+    let workspaceDir: string;
+    try {
+      workspaceDir = this.workspaceDirResolver();
+      if (!workspaceDir || !workspaceDir.trim()) {
+        throw new Error('隔离工作目录路径为空');
+      }
+      fs.mkdirSync(workspaceDir, { recursive: true });
+    } catch (err) {
+      onEvent({
+        runId,
+        kind: 'error',
+        error: `创建 CLI 隔离工作目录失败: ${err instanceof Error ? err.message : String(err)}`
+      });
+      return;
+    }
+
     const child = spawn(spec.command, spec.args, {
-      cwd: cwd && cwd.trim() ? cwd.trim() : undefined,
+      cwd: workspaceDir,
       windowsHide: true,
       stdio: ['pipe', 'pipe', 'pipe']
     });

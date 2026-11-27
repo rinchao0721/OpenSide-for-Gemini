@@ -206,8 +206,7 @@ chrome.runtime.onConnect?.addListener((port) => {
           runId: msg.runId,
           modelId: msg.modelId,
           prompt: msg.prompt,
-          systemPrompt: msg.systemPrompt,
-          cwd: msg.cwd
+          systemPrompt: msg.systemPrompt
         },
         (event) => {
           postToPort({ type: 'CLI_STREAM_EVENT', event });
