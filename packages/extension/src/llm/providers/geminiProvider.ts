@@ -350,9 +350,6 @@ function processGeminiChunk(
   }
 }
 
-/**
- * 调用 Gemini API 或 Vertex AI 执行流式补全并统一产出标准 LlmStreamEvent。
- */
 export async function streamGeminiCompletion(
   req: LlmCompletionRequest,
   onEvent: (event: LlmStreamEvent) => void

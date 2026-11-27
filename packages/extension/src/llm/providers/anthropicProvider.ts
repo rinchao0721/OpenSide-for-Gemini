@@ -299,9 +299,6 @@ function mapAnthropicStopReason(
   return 'end_turn';
 }
 
-/**
- * 调用 Anthropic Messages API 兼容服务商执行流式补全并产出标准 LlmStreamEvent。
- */
 export async function streamAnthropicCompletion(
   req: LlmCompletionRequest,
   onEvent: (event: LlmStreamEvent) => void

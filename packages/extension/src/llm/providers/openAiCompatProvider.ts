@@ -422,9 +422,6 @@ function extractModalities(architecture?: {
   return undefined;
 }
 
-/**
- * 拉取 OpenAI 兼容服务商的 /models 列表。
- */
 export async function fetchOpenAiCompatModels(
   provider: ProviderConfig
 ): Promise<ProviderFetchModelsResult> {

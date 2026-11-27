@@ -177,9 +177,6 @@ async function callModelWithRetry(
   }
 }
 
-/**
- * 核心多轮浏览器 Agent 推理与工具执行闭环状态机。
- */
 export async function runAgentLoop(
   options: RunAgentLoopOptions
 ): Promise<AgentRunResult> {

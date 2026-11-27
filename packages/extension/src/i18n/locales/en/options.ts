@@ -86,8 +86,7 @@ export const options: WidenDict<typeof zhOptions> = {
       baseUrlLabel: 'API Host / Base URL',
       testConnection: 'Test connection',
       testing: 'Testing...',
-      endpointPreview: 'Endpoint: {url}',
-      lastPingLabel: 'Connection status'
+      endpointPreview: 'Endpoint: {url}'
     },
     vertex: {
       sectionTitle: 'Vertex AI Configuration',
@@ -106,7 +105,6 @@ export const options: WidenDict<typeof zhOptions> = {
       defaultHint: 'Reuse your signed-in local Gemini CLI quota via Native Messaging',
       retest: 'Retest',
       probing: 'Probing...',
-      hostStatusLabel: 'Host status',
       permissionHint: 'Native messaging permission is required once to connect local Gemini CLI.',
       grantPermission: 'Grant permission',
       granting: 'Granting...'

@@ -55,12 +55,6 @@ export interface SemanticSearchResult {
   rerankHookNote: string;
 }
 
-// 阶段 3 预留：由 Flash 模型对本地候选做二次语义重排
-export type SemanticReranker = (
-  query: string,
-  candidates: SemanticSearchMatch[]
-) => Promise<SemanticSearchMatch[]>;
-
 export interface FormSetResult {
   ok: boolean;
   refId: string;
@@ -693,7 +687,7 @@ export function localSemanticSearch(
       query,
       matches: [],
       rerankPending: false,
-      rerankHookNote: '阶段 3 可接入 smallFast 模型进行二次语义重排'
+      rerankHookNote: '本地关键词匹配结果，未经模型重排'
     };
   }
 
@@ -784,6 +778,6 @@ export function localSemanticSearch(
     query,
     matches: candidates.slice(0, Math.max(1, limit)),
     rerankPending: false,
-    rerankHookNote: '阶段 3 可接入 smallFast 模型进行二次语义重排'
+    rerankHookNote: '本地关键词匹配结果，未经模型重排'
   };
 }

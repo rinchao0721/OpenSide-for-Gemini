@@ -107,7 +107,7 @@ describe('shortcutWorkflow 纯函数测试', () => {
     expect(denied.reason).toContain('github.com');
   });
 
-  it('buildHybridShortcutPrompt 在存在录制步骤时应组装 C3 混合双轨提示词并保留脱敏占位', () => {
+  it('buildHybridShortcutPrompt 在存在录制步骤时应附加结构化操作参考并保留脱敏占位', () => {
     const plain = buildHybridShortcutPrompt(SAMPLE_SHORTCUTS[0], '限定 3 条');
     expect(plain).toContain('总结网页正文要点');
     expect(plain).toContain('限定 3 条');

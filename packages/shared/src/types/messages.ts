@@ -211,10 +211,6 @@ export type ExtensionRuntimeMessage =
       tabId?: number;
     }
   | {
-      type: 'TAB_GROUP_UPDATE_TITLES';
-      title: string;
-    }
-  | {
       type: 'TAB_GROUP_REMOVED_EVENT';
       groupId: number;
       sessionId?: string | null;

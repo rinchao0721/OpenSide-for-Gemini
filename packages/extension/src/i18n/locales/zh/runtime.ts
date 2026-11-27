@@ -35,7 +35,6 @@ export const runtime = {
     },
     bridge: {
       missingNativePermission: '尚未授予本机通信权限（nativeMessaging），请在配置中心授权后使用。',
-      connectNativeUnavailable: 'chrome.runtime.connectNative 不可用',
       connectFailed: '无法连接本地 Native Messaging 宿主',
       hostNotInstalled: '本地 Native Messaging 宿主未安装或连接已断开',
       hostNotConnected: '本地 Native Messaging 宿主未安装或未连接',

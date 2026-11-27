@@ -82,8 +82,7 @@ export const options = {
       baseUrlLabel: 'API Host / Base URL',
       testConnection: '测试连接',
       testing: '检测中...',
-      endpointPreview: '拼接端点：{url}',
-      lastPingLabel: '最近连通性状态'
+      endpointPreview: '拼接端点：{url}'
     },
     vertex: {
       sectionTitle: 'Vertex AI 企业配置',
@@ -102,7 +101,6 @@ export const options = {
       defaultHint: '通过 Native Messaging 复用本机已登录的 Gemini CLI 额度',
       retest: '重测连接',
       probing: '探测中...',
-      hostStatusLabel: '本地宿主状态',
       permissionHint: '连接本机 Gemini CLI 需一次性授予本机进程通信权限。',
       grantPermission: '授予本机通信权限',
       granting: '授权中...'

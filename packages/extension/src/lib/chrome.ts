@@ -44,15 +44,6 @@ export function isInjectableUrl(url?: string): boolean {
   return !RESTRICTED_PREFIXES.some((prefix) => url.startsWith(prefix));
 }
 
-export function extractDomainFromUrl(url?: string): string {
-  if (!url) return '';
-  try {
-    return new URL(url).hostname;
-  } catch {
-    return '';
-  }
-}
-
 // 安全发送运行时消息，无扩展上下文时优雅降级
 export async function sendRuntimeMessage<T = unknown>(
   message: ExtensionRuntimeMessage
@@ -127,14 +118,6 @@ export async function ensureTabGroupForActiveTab(
     tabId
   });
   return response ?? { ok: false, error: getT()('runtime.chrome.noSwResponse') };
-}
-
-export async function updateTabGroupTitles(title: string): Promise<boolean> {
-  const response = await sendRuntimeMessage<{ ok?: boolean }>({
-    type: 'TAB_GROUP_UPDATE_TITLES',
-    title
-  });
-  return Boolean(response?.ok);
 }
 
 export type OptionsTabId = 'models' | 'routing' | 'mcp' | 'security';

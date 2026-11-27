@@ -12,7 +12,6 @@ export const common: WidenDict<typeof zhCommon> = {
   theme: {
     dark: 'Dark mode',
     light: 'Light mode',
-    toggle: 'Toggle theme',
     label: 'Theme',
     system: 'System default',
     lightShort: 'Light',
@@ -22,14 +21,9 @@ export const common: WidenDict<typeof zhCommon> = {
     cancel: 'Cancel',
     confirm: 'Confirm',
     save: 'Save',
-    delete: 'Delete',
     close: 'Close',
     copy: 'Copy',
-    copied: 'Copied',
-    edit: 'Edit',
-    add: 'Add',
-    back: 'Back',
-    retry: 'Retry'
+    copied: 'Copied'
   },
   select: {
     placeholder: 'Select'

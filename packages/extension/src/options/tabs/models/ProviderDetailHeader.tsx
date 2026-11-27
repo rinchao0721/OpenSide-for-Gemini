@@ -32,16 +32,7 @@ export function ProviderDetailHeader({
   const renderStatusBadge = (prov: ProviderConfig) => {
     if (prov.protocol === 'gemini-cli') {
       const ready = Boolean(prov.cliHostReady);
-      const isCli = provider.protocol === 'gemini-cli';
-  const authReady = isCli
-    ? Boolean(provider.cliHostReady)
-    : provider.protocol === 'vertex-ai'
-      ? Boolean(provider.apiKey?.trim()) ||
-        (provider.vertexAuthMode === 'adc-proxy' && Boolean(provider.baseUrl?.trim()))
-      : Boolean(provider.apiKey?.trim()) || Boolean(provider.allowEmptyApiKey);
-  const switchDisabled = provider.models.length === 0 && !authReady;
-
-  return (
+      return (
         <span
           className="inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium"
           style={{
@@ -65,16 +56,7 @@ export function ProviderDetailHeader({
     }
 
     const status = prov.lastPingStatus;
-    const isCli = provider.protocol === 'gemini-cli';
-  const authReady = isCli
-    ? Boolean(provider.cliHostReady)
-    : provider.protocol === 'vertex-ai'
-      ? Boolean(provider.apiKey?.trim()) ||
-        (provider.vertexAuthMode === 'adc-proxy' && Boolean(provider.baseUrl?.trim()))
-      : Boolean(provider.apiKey?.trim()) || Boolean(provider.allowEmptyApiKey);
-  const switchDisabled = provider.models.length === 0 && !authReady;
-
-  return (
+    return (
       <span
         className="inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium"
         style={{

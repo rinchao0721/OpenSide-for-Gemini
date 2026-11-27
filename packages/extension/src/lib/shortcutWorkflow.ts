@@ -152,9 +152,7 @@ function formatRecordedStepLine(step: RecordedWorkflowStep, index: number): stri
   }
 }
 
-/**
- * 方案 C3 混合双轨提示词组装：存在录制步骤时附加结构化操作参考序列，引导 Agent 优先使用 browser_batch。
- */
+// 存在录制步骤时附加结构化操作参考，引导模型优先使用 browser_batch
 export function buildHybridShortcutPrompt(
   shortcut: ShortcutItem,
   extraArgs?: string

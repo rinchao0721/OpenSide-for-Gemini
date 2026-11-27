@@ -52,9 +52,6 @@ export {
   type NativeBridgeClientDeps
 };
 
-/**
- * Extension Service Worker 与本地 Native Messaging 宿主之间的双向通信客户端。
- */
 export class NativeBridgeClient {
   private readonly deps: Required<NativeBridgeClientDeps>;
   private readonly chunkAssembler = new BridgeChunkAssembler();

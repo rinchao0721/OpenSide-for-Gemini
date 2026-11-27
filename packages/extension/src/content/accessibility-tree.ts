@@ -34,6 +34,3 @@ if (!g.__geminiA11y) {
   };
 }
 
-export function getAccessibilityTreeBridge(): GeminiA11yApi {
-  return g.__geminiA11y as GeminiA11yApi;
-}

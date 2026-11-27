@@ -37,7 +37,6 @@ export const runtime: WidenDict<typeof zhRuntime> = {
     },
     bridge: {
       missingNativePermission: 'Native messaging permission is not granted yet; please authorize it in Settings.',
-      connectNativeUnavailable: 'chrome.runtime.connectNative is unavailable',
       connectFailed: 'Unable to connect to local Native Messaging host',
       hostNotInstalled: 'Local Native Messaging host is not installed or disconnected',
       hostNotConnected: 'Local Native Messaging host is not installed or not connected',

@@ -789,19 +789,6 @@ chrome.runtime.onMessage.addListener(
       return true;
     }
 
-    if (message.type === 'TAB_GROUP_UPDATE_TITLES') {
-      void tabGroupManager
-        .updateAllGroupTitles(message.title)
-        .then(() => sendResponse({ ok: true }))
-        .catch((err) =>
-          sendResponse({
-            ok: false,
-            error: err instanceof Error ? err.message : String(err)
-          })
-        );
-      return true;
-    }
-
     return false;
   }
 );

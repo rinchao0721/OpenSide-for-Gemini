@@ -67,7 +67,7 @@ describe('geminiWebBridgeProvider', () => {
   });
 
   it('未打开目标标签页、未登录或传入工具调用/图片时给出清晰中文错误', async () => {
-    // 1. 传入工具调用应直接拒绝
+    // 传入工具调用应直接拒绝
     await expect(
       streamGeminiWebBridgeCompletion(
         {
@@ -81,7 +81,7 @@ describe('geminiWebBridgeProvider', () => {
       )
     ).rejects.toThrow('仅支持轻量纯文本对话');
 
-    // 2. 未打开标签页
+    // 未打开标签页
     await expect(
       streamGeminiWebBridgeCompletion(
         {
@@ -94,7 +94,7 @@ describe('geminiWebBridgeProvider', () => {
       )
     ).rejects.toThrow('未检测到已打开的网页会话标签页');
 
-    // 3. 检测到页面未登录
+    // 检测到页面未登录
     await expect(
       streamGeminiWebBridgeCompletion(
         {

@@ -139,9 +139,6 @@ function cloneOpenAiProperty(raw: unknown): unknown {
   return cloned;
 }
 
-/**
- * 将浏览器工具定义转换为 Gemini REST API functionDeclarations 格式。
- */
 export function toGeminiFunctionDeclarations(
   tools: ToolDefinition[]
 ): GeminiFunctionDeclaration[] {
@@ -198,9 +195,6 @@ function buildJsonSchemaParameters(tool: ToolDefinition): {
   return parameters;
 }
 
-/**
- * 将浏览器工具定义转换为标准 OpenAI Function Calling tools 数组。
- */
 export function toOpenAiTools(tools: ToolDefinition[]): OpenAiFunctionTool[] {
   return tools.map((tool) => ({
     type: 'function',
@@ -212,9 +206,6 @@ export function toOpenAiTools(tools: ToolDefinition[]): OpenAiFunctionTool[] {
   }));
 }
 
-/**
- * 将浏览器工具定义转换为标准 Anthropic Messages API tools 数组。
- */
 export function toAnthropicTools(tools: ToolDefinition[]): AnthropicTool[] {
   return tools.map((tool) => ({
     name: tool.name,

@@ -171,7 +171,7 @@ describe('tabGroupManager 标签组绑定与模型标题', () => {
   it('未分组标签页与用户自建组标签页均创建扩展组并设置蓝色与模型标题', async () => {
     const mock = createChromeTabGroupMock();
 
-    // 1. 未分组标签页 -> 新建扩展组
+    // 未分组标签页 -> 新建扩展组
     const res1 = await tabGroupManager.ensureGroupForActiveTab(
       'sess-1',
       1,
@@ -186,7 +186,7 @@ describe('tabGroupManager 标签组绑定与模型标题', () => {
       color: 'blue'
     });
 
-    // 2. 用户自建组 (groupId=99) 标签页 -> 移出原组并放入新扩展组
+    // 用户自建组 (groupId=99) 标签页 -> 移出原组并放入新扩展组
     const res2 = await tabGroupManager.ensureGroupForActiveTab(
       'sess-2',
       2,
@@ -198,7 +198,7 @@ describe('tabGroupManager 标签组绑定与模型标题', () => {
     expect(tabGroupManager.isExtensionGroup(99)).toBe(false);
     expect(tabGroupManager.isExtensionGroup(201)).toBe(true);
 
-    // 3. 已在扩展组内的标签页 -> 复用会话与组
+    // 已在扩展组内的标签页 -> 复用会话与组
     const res3 = await tabGroupManager.ensureGroupForActiveTab(
       'sess-1',
       1,

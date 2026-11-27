@@ -159,9 +159,6 @@ export function checkProviderCredentials(
   };
 }
 
-/**
- * 根据 ModelRef 从已启用服务商列表中解析目标 ProviderConfig 与模型 ID。
- */
 export function resolveProviderAndModel(
   providers: ProviderConfig[],
   ref?: ModelRef | null
@@ -183,9 +180,6 @@ export function resolveProviderAndModel(
   return { provider, modelId };
 }
 
-/**
- * 统一流式补全入口，按协议路由到对应 Provider 实现。
- */
 export async function streamCompletion(
   req: LlmCompletionRequest,
   onEvent: (event: LlmStreamEvent) => void
@@ -238,9 +232,6 @@ export async function completeOnce(
   return streamCompletion(req, () => {});
 }
 
-/**
- * 统一服务商连通性测活入口。
- */
 export async function pingProvider(
   provider: ProviderConfig
 ): Promise<ProviderPingResult> {
@@ -285,9 +276,6 @@ export async function pingProvider(
   }
 }
 
-/**
- * 统一远程模型列表拉取入口。
- */
 export async function fetchProviderModels(
   provider: ProviderConfig
 ): Promise<ProviderFetchModelsResult> {

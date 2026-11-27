@@ -41,11 +41,7 @@ function truncateToolTextByLineBoundary(text: string, maxChars: number): string 
   return `${kept.join('\n')}${notice}`;
 }
 
-/**
- * 裁剪与治理多模态上下文：
- * 1. 仅保留最近 maxImages 张完整图片，较早轮次图片折叠为轻量化文本占位；
- * 2. 单条超长工具文本按行边界截断至 maxToolTextChars 以内。
- */
+// 只保留最近 maxImages 张完整图片，更早的折叠为文本占位；超长工具文本按行截断到 maxToolTextChars
 export function pruneMessagesForContext(
   messages: LlmMessage[],
   options: ContextPruneOptions = {}

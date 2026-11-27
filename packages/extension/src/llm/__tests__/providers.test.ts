@@ -330,7 +330,7 @@ describe('providers & providerHub', () => {
       'fetch',
       vi
         .fn()
-        // 1. Gemini 拉取模型列表
+        // Gemini 拉取模型列表
         .mockResolvedValueOnce(
           createJsonResponse({
             models: [
@@ -347,11 +347,11 @@ describe('providers & providerHub', () => {
             ]
           })
         )
-        // 2. Gemini ping 401
+        // Gemini ping 401
         .mockResolvedValueOnce(
           createJsonResponse({ error: { message: 'API key not valid' } }, 401)
         )
-        // 3. OpenAI ping 200
+        // OpenAI ping 200
         .mockResolvedValueOnce(createJsonResponse({ data: [{ id: 'gpt-4o' }] }, 200))
     );
 

@@ -194,8 +194,7 @@ function submitPromptInTab(promptArg: unknown): SubmitPromptResult {
 }
 
 // 注入目标页面执行：读取最新助手回复与生成中状态
-function pollResponseInTab(baselineArg: unknown): PollResponseResult {
-  const baselineCount = Number(baselineArg ?? 0);
+function pollResponseInTab(_baselineArg: unknown): PollResponseResult {
   const responseNodes = document.querySelectorAll(
     'model-response, [data-message-author-role="model"], .model-response-text, .response-container-content'
   );
