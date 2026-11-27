@@ -308,6 +308,22 @@ function buildSpawnInvocation(
   }
 
   if (process.platform === 'win32' && /\.(cmd|bat)$/i.test(cliPath)) {
+    // 优先直跑 npm bundle JS 入口，避免 cmd.exe 对空参数与引号的转义问题
+    const bundlePath = path.join(
+      path.dirname(cliPath),
+      'node_modules',
+      '@google',
+      'gemini-cli',
+      'bundle',
+      'gemini.js'
+    );
+    if (fs.existsSync(bundlePath)) {
+      return {
+        command: process.execPath,
+        args: [bundlePath, ...cliArgs]
+      };
+    }
+
     return {
       command: 'cmd.exe',
       args: ['/d', '/s', '/c', cliPath, ...cliArgs]

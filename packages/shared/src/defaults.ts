@@ -200,9 +200,9 @@ export const DEFAULT_PROFILES: AgentProfile[] = [
 
 export const DEFAULT_MCP_BRIDGE_STATUS: McpBridgeStatus = {
   localServerEnabled: true,
-  nativeMessagingReady: true,
+  nativeMessagingReady: false,
   wsPort: 39412,
-  connectedClients: ['Gemini CLI', 'Antigravity']
+  connectedClients: []
 };
 
 export const DEFAULT_MCP_SERVERS: McpServerEntry[] = [

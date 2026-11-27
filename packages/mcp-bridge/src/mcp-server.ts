@@ -305,10 +305,6 @@ export async function runMcpServer(
         ? { ...rawArgs }
         : {};
 
-    if (options.group && args.group === undefined) {
-      args.group = options.group;
-    }
-
     const result = await bridgeClient.callTool(toolName, args);
     const content: Array<
       | { type: 'text'; text: string }
