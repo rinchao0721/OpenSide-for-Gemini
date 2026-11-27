@@ -95,14 +95,14 @@ let bridgeConnectAttempted = false;
 function ensureBridgeConnectOnce(): void {
   if (bridgeConnectAttempted) return;
   bridgeConnectAttempted = true;
-  nativeBridgeClient.connect();
+  void nativeBridgeClient.syncPermissionAndConnect(true);
 }
 
 function initBackgroundEngine(): void {
   cdpManager.init();
   void offscreenManager.ensureOffscreenDocument();
   bridgeConnectAttempted = true;
-  nativeBridgeClient.connect();
+  void nativeBridgeClient.syncPermissionAndConnect(true);
   void schedulerManager.syncAllAlarms();
 }
 
@@ -121,8 +121,21 @@ registerLocalCliBridgeAdapter({
   }
 });
 
-// 顶层同步注册调试器、定时闹钟与系统通知监听，确保 MV3 冷启动唤醒首拍即捕获事件
+// 顶层同步注册调试器、可选权限变更、定时闹钟与系统通知监听，确保 MV3 冷启动唤醒首拍即捕获事件
 cdpManager.init();
+
+chrome.permissions?.onAdded?.addListener((permissions) => {
+  if (permissions.permissions?.includes('nativeMessaging')) {
+    bridgeConnectAttempted = true;
+    void nativeBridgeClient.syncPermissionAndConnect(true);
+  }
+});
+
+chrome.permissions?.onRemoved?.addListener((permissions) => {
+  if (permissions.permissions?.includes('nativeMessaging')) {
+    void nativeBridgeClient.syncPermissionAndConnect(false);
+  }
+});
 
 chrome.alarms?.onAlarm?.addListener((alarm) => {
   void schedulerManager.handleAlarm(alarm);
@@ -474,9 +487,12 @@ chrome.runtime.onMessage.addListener(
     }
 
     if (message.type === 'BRIDGE_GET_STATUS') {
-      ensureBridgeConnectOnce();
-      sendResponse(nativeBridgeClient.getRuntimeState());
-      return false;
+      bridgeConnectAttempted = true;
+      void nativeBridgeClient
+        .syncPermissionAndConnect(true)
+        .then((state) => sendResponse(state))
+        .catch(() => sendResponse(nativeBridgeClient.getRuntimeState()));
+      return true;
     }
 
     if (message.type === 'BRIDGE_RECONNECT') {

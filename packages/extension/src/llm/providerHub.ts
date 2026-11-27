@@ -23,6 +23,11 @@ import {
   streamGeminiCliCompletion
 } from './providers/geminiCliProvider';
 import {
+  fetchGeminiWebBridgeModels,
+  pingGeminiWebBridgeProvider,
+  streamGeminiWebBridgeCompletion
+} from './providers/geminiWebBridgeProvider';
+import {
   fetchOpenAiCompatModels,
   pingOpenAiCompatProvider,
   streamOpenAiCompatCompletion
@@ -39,12 +44,8 @@ export interface ResolvedModelTarget {
   modelId: string;
 }
 
-const UNACTIVATED_PROTOCOL_MESSAGES: Partial<
-  Record<ProviderConfig['protocol'], string>
-> = {
-  'gemini-web-experimental':
-    'Gemini 网页桥接为实验性通道，当前版本暂未激活，请切换至其他可用服务商。'
-};
+const EXPERIMENTAL_WEB_DISABLED_MESSAGE =
+  '网页桥接为实验性通道，当前构建版本暂未启用，请切换至其他可用服务商。';
 
 /**
  * 校验服务商是否已启用且具备可用凭证或代理配置。
@@ -59,9 +60,17 @@ export function checkProviderCredentials(
     };
   }
 
-  const unactivatedMsg = UNACTIVATED_PROTOCOL_MESSAGES[provider.protocol];
-  if (unactivatedMsg) {
-    return { ok: false, reason: unactivatedMsg };
+  if (provider.protocol === 'gemini-web-experimental') {
+    if (
+      typeof __ENABLE_EXPERIMENTAL_WEB_BRIDGE__ !== 'undefined' &&
+      __ENABLE_EXPERIMENTAL_WEB_BRIDGE__ === true
+    ) {
+      return { ok: true };
+    }
+    return {
+      ok: false,
+      reason: EXPERIMENTAL_WEB_DISABLED_MESSAGE
+    };
   }
 
   if (provider.protocol === 'gemini-cli') {
@@ -147,18 +156,10 @@ export async function streamCompletion(
   req: LlmCompletionRequest,
   onEvent: (event: LlmStreamEvent) => void
 ): Promise<LlmCompletionResponse> {
-  const unactivatedMsg = UNACTIVATED_PROTOCOL_MESSAGES[req.provider.protocol];
-  if (unactivatedMsg) {
-    throw new LlmProviderError(unactivatedMsg, {
-      statusCode: 501,
-      retryable: false
-    });
-  }
-
   const cred = checkProviderCredentials(req.provider);
   if (!cred.ok) {
     throw new LlmProviderError(cred.reason ?? '服务商凭证校验失败', {
-      statusCode: 401,
+      statusCode: req.provider.protocol === 'gemini-web-experimental' ? 501 : 401,
       retryable: false
     });
   }
@@ -173,6 +174,17 @@ export async function streamCompletion(
       return streamAnthropicCompletion(req, onEvent);
     case 'gemini-cli':
       return streamGeminiCliCompletion(req, onEvent);
+    case 'gemini-web-experimental':
+      if (
+        typeof __ENABLE_EXPERIMENTAL_WEB_BRIDGE__ !== 'undefined' &&
+        __ENABLE_EXPERIMENTAL_WEB_BRIDGE__ === true
+      ) {
+        return streamGeminiWebBridgeCompletion(req, onEvent);
+      }
+      throw new LlmProviderError(EXPERIMENTAL_WEB_DISABLED_MESSAGE, {
+        statusCode: 501,
+        retryable: false
+      });
     default:
       throw new LlmProviderError(
         `暂不支持的服务商协议: ${String(req.provider.protocol)}`,
@@ -196,16 +208,6 @@ export async function completeOnce(
 export async function pingProvider(
   provider: ProviderConfig
 ): Promise<ProviderPingResult> {
-  const unactivatedMsg = UNACTIVATED_PROTOCOL_MESSAGES[provider.protocol];
-  if (unactivatedMsg) {
-    return {
-      ok: false,
-      latencyMs: 0,
-      statusCode: 501,
-      error: unactivatedMsg
-    };
-  }
-
   switch (provider.protocol) {
     case 'gemini-api':
     case 'vertex-ai':
@@ -216,6 +218,26 @@ export async function pingProvider(
       return pingAnthropicProvider(provider);
     case 'gemini-cli':
       return pingGeminiCliProvider(provider);
+    case 'gemini-web-experimental':
+      if (
+        typeof __ENABLE_EXPERIMENTAL_WEB_BRIDGE__ !== 'undefined' &&
+        __ENABLE_EXPERIMENTAL_WEB_BRIDGE__ === true
+      ) {
+        if (!provider.enabled) {
+          return {
+            ok: false,
+            latencyMs: 0,
+            error: `服务商「${provider.name}」当前未启用`
+          };
+        }
+        return pingGeminiWebBridgeProvider(provider);
+      }
+      return {
+        ok: false,
+        latencyMs: 0,
+        statusCode: 501,
+        error: EXPERIMENTAL_WEB_DISABLED_MESSAGE
+      };
     default:
       return {
         ok: false,
@@ -231,16 +253,6 @@ export async function pingProvider(
 export async function fetchProviderModels(
   provider: ProviderConfig
 ): Promise<ProviderFetchModelsResult> {
-  const unactivatedMsg = UNACTIVATED_PROTOCOL_MESSAGES[provider.protocol];
-  if (unactivatedMsg) {
-    return {
-      ok: false,
-      models: [],
-      latencyMs: 0,
-      error: unactivatedMsg
-    };
-  }
-
   switch (provider.protocol) {
     case 'gemini-api':
     case 'vertex-ai':
@@ -251,6 +263,27 @@ export async function fetchProviderModels(
       return fetchAnthropicModels(provider);
     case 'gemini-cli':
       return fetchGeminiCliModels(provider);
+    case 'gemini-web-experimental':
+      if (
+        typeof __ENABLE_EXPERIMENTAL_WEB_BRIDGE__ !== 'undefined' &&
+        __ENABLE_EXPERIMENTAL_WEB_BRIDGE__ === true
+      ) {
+        if (!provider.enabled) {
+          return {
+            ok: false,
+            models: [],
+            latencyMs: 0,
+            error: `服务商「${provider.name}」当前未启用`
+          };
+        }
+        return fetchGeminiWebBridgeModels(provider);
+      }
+      return {
+        ok: false,
+        models: [],
+        latencyMs: 0,
+        error: EXPERIMENTAL_WEB_DISABLED_MESSAGE
+      };
     default:
       return {
         ok: false,
