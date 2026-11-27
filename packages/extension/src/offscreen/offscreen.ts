@@ -4,8 +4,11 @@ import type {
   NotificationTone,
   OffscreenGifFrameInput
 } from '@gemini-chrome/shared';
+import { getT, initBackgroundLocale } from '../i18n';
 import { encodeGif89a, type GifFrameInput } from './gifEncoder';
 import { playToneInOffscreen } from './soundPlayer';
+
+void initBackgroundLocale();
 
 const HEARTBEAT_INTERVAL_MS = 20000;
 const DEFAULT_MAX_WIDTH = 640;
@@ -48,7 +51,7 @@ async function encodeGifInOffscreen(
   defaultDelayMs = DEFAULT_FRAME_DELAY_MS
 ): Promise<{ ok: true; record: GifExportRecord } | { ok: false; error: string }> {
   if (!Array.isArray(frames) || frames.length === 0) {
-    return { ok: false, error: '没有可编码的截图帧' };
+    return { ok: false, error: getT()('runtime.offscreen.noFrames') };
   }
 
   const bitmaps: ImageBitmap[] = [];
@@ -68,7 +71,7 @@ async function encodeGifInOffscreen(
     canvas.height = height;
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
     if (!ctx) {
-      return { ok: false, error: 'Offscreen Canvas 2D 上下文初始化失败' };
+      return { ok: false, error: getT()('runtime.offscreen.canvas2dInitFailed') };
     }
 
     const gifFrames: GifFrameInput[] = [];

@@ -10,6 +10,7 @@ import {
   type ToolExecutionResult
 } from '@gemini-chrome/shared';
 import { SETTINGS_STORAGE_KEY } from '../../engine/securityGuard';
+import { getT } from '../../i18n';
 
 export const DEFAULT_RPC_TIMEOUT_MS = 15_000;
 export const EXTERNAL_TOOL_CALL_TIMEOUT_MS = 75_000;
@@ -21,8 +22,9 @@ export const DEFAULT_RECONNECT_BASE_MS = 1_000;
 export const DEFAULT_RECONNECT_MAX_MS = 16_000;
 export const DEFAULT_MAX_RECONNECT_ATTEMPTS = 5;
 export const DEFAULT_RECONNECT_WAIT_MS = 1_500;
-export const NATIVE_PERMISSION_REQUIRED_ERROR =
-  '尚未授予本机通信权限（nativeMessaging），请在配置中心授权后使用。';
+export function getNativePermissionRequiredError(): string {
+  return getT()('runtime.background.bridge.missingNativePermission');
+}
 
 export interface PendingRpcEntry<T> {
   resolve: (value: T) => void;

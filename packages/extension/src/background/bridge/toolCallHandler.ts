@@ -5,6 +5,7 @@ import type {
   ToolExecutionRequest,
   ToolExecutionResult
 } from '@gemini-chrome/shared';
+import { getT } from '../../i18n';
 import type { McpPermissionManager } from './mcpPermissionManager';
 
 export function handleBridgeToolListRequest(params: {
@@ -69,7 +70,7 @@ export async function handleBridgeToolCallRequest(params: {
             toolName: msg.toolName as BrowserToolName,
             durationMs: initialResult.durationMs,
             errorCode: 'PERMISSION_DENIED',
-            error: '用户拒绝了本次外部操作授权，或授权请求已超时'
+            error: getT()('runtime.background.bridge.permissionDeniedOrTimeout')
           }
         });
         return;

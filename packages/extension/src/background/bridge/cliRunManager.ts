@@ -3,7 +3,8 @@ import type {
   BridgeToHostMessage,
   CliStreamChunkEvent
 } from '@gemini-chrome/shared';
-import { NATIVE_PERMISSION_REQUIRED_ERROR } from './bridgeDefaults';
+import { getT } from '../../i18n';
+import { getNativePermissionRequiredError } from './bridgeDefaults';
 
 export interface CliRunStartRequest {
   runId: string;
@@ -51,7 +52,7 @@ export class CliRunManager {
           onEvent({
             runId: req.runId,
             kind: 'error',
-            error: NATIVE_PERMISSION_REQUIRED_ERROR
+            error: getNativePermissionRequiredError()
           });
           return;
         }
@@ -61,7 +62,7 @@ export class CliRunManager {
             kind: 'error',
             error:
               params.getLastError() ||
-              '本地 Native Messaging 宿主未连接，请先运行宿主安装脚本并重载扩展'
+              getT()('runtime.background.bridge.cliHostNotConnected')
           });
           return;
         }
@@ -75,7 +76,7 @@ export class CliRunManager {
         onEvent({
           runId: req.runId,
           kind: 'error',
-          error: NATIVE_PERMISSION_REQUIRED_ERROR
+          error: getNativePermissionRequiredError()
         });
       });
   }
@@ -115,7 +116,7 @@ export class CliRunManager {
         listener({
           runId,
           kind: 'error',
-          error: reason || '本地 Native Messaging 宿主意外断开，CLI 执行已终止'
+          error: reason || getT()('runtime.background.bridge.cliHostUnexpectedDisconnect')
         });
       } catch {
         // 忽略通知异常
@@ -141,7 +142,7 @@ export class CliRunManager {
       onEvent({
         runId: req.runId,
         kind: 'error',
-        error: '向本地宿主发送 CLI 启动指令失败'
+        error: getT()('runtime.background.bridge.cliStartFailed')
       });
     }
   }

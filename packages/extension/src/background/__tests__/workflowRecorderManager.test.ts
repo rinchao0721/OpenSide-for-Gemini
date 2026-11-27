@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { getT } from '../../i18n';
 import {
   DEFAULT_PROFILES,
   DEFAULT_SECURITY_CONFIG,
@@ -111,15 +112,20 @@ describe('workflowRecorderManager', () => {
   });
 
   it('拒绝在受限协议页或高危黑名单域名启动录制', async () => {
+    const t = getT();
     setupChromeStub('chrome://settings');
     const restrictedRes = await workflowRecorderManager.startRecording();
     expect(restrictedRes.ok).toBe(false);
-    expect(restrictedRes.error).toContain('受限');
+    expect(restrictedRes.error).toBe(
+      t('runtime.background.recorder.restrictedUrl', { url: 'chrome://settings' })
+    );
 
     setupChromeStub('https://ebank.bank.com/transfer');
     const blockedRes = await workflowRecorderManager.startRecording();
     expect(blockedRes.ok).toBe(false);
-    expect(blockedRes.error).toContain('黑名单');
+    expect(blockedRes.error).toBe(
+      t('runtime.background.recorder.blockedDomain', { rule: '*.bank.*' })
+    );
   });
 
   it('跨页导航自动记录 navigate 并维持录制，进入黑名单页时安全停止', async () => {
@@ -149,7 +155,9 @@ describe('workflowRecorderManager', () => {
       { status: 'complete', url: 'https://www.paypal.com/signin' },
       { id: 7, url: 'https://www.paypal.com/signin' } as chrome.tabs.Tab
     );
-    expect(stoppedRes.stoppedReason).toContain('黑名单');
+    expect(stoppedRes.stoppedReason).toBe(
+      getT()('runtime.background.recorder.stoppedBlocked', { rule: 'paypal.com' })
+    );
     expect(workflowRecorderManager.getState().recording).toBe(false);
   });
 

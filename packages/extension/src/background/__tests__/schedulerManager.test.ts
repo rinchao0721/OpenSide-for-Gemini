@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { getT } from '../../i18n';
 import {
   DEFAULT_PROFILES,
   DEFAULT_PROVIDERS,
@@ -285,20 +286,23 @@ describe('schedulerManager', () => {
     expect(capturedSignal?.aborted).toBe(true);
 
     const outcome = await runPromise;
+    const t = getT();
     expect(outcome.ok).toBe(false);
     expect(outcome.status).toBe('error');
-    expect(outcome.summary).toBe('已手动停止');
+    expect(outcome.summary).toBe(t('runtime.background.scheduler.stoppedSummary'));
 
     const updatedSettings = storageState[SETTINGS_STORAGE_KEY] as {
       scheduledTasks: ScheduledTaskItem[];
     };
     expect(updatedSettings.scheduledTasks[0].lastRunStatus).toBe('error');
-    expect(updatedSettings.scheduledTasks[0].lastRunSummary).toBe('已手动停止');
+    expect(updatedSettings.scheduledTasks[0].lastRunSummary).toBe(
+      t('runtime.background.scheduler.stoppedSummary')
+    );
     expect(notifCreate).toHaveBeenCalledWith(
       expect.any(String),
       expect.objectContaining({
-        title: '定时任务已停止：后台巡检',
-        message: '已手动停止'
+        title: t('runtime.notifications.schedulerStoppedTitle', { title: '后台巡检' }),
+        message: t('runtime.background.scheduler.stoppedSummary')
       })
     );
   });
@@ -342,20 +346,23 @@ describe('schedulerManager', () => {
     await vi.advanceTimersByTimeAsync(SCHEDULED_RUN_TIMEOUT_MS);
     const outcome = await runPromise;
 
+    const t = getT();
     expect(outcome.ok).toBe(false);
     expect(outcome.status).toBe('error');
-    expect(outcome.summary).toContain('执行超时');
+    expect(outcome.summary).toBe(t('runtime.background.scheduler.timedOutSummary'));
 
     const updatedSettings = storageState[SETTINGS_STORAGE_KEY] as {
       scheduledTasks: ScheduledTaskItem[];
     };
     expect(updatedSettings.scheduledTasks[0].lastRunStatus).toBe('error');
-    expect(updatedSettings.scheduledTasks[0].lastRunSummary).toContain('执行超时');
+    expect(updatedSettings.scheduledTasks[0].lastRunSummary).toBe(
+      t('runtime.background.scheduler.timedOutSummary')
+    );
     expect(notifCreate).toHaveBeenCalledWith(
       expect.any(String),
       expect.objectContaining({
-        title: '定时任务执行失败：长耗时任务',
-        message: expect.stringContaining('执行超时')
+        title: t('runtime.notifications.schedulerFailedTitle', { title: '长耗时任务' }),
+        message: t('runtime.background.scheduler.timedOutSummary')
       })
     );
 

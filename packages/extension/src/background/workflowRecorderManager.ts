@@ -8,6 +8,7 @@ import {
   isRestrictedBrowserUrl,
   loadSecurityAndProfile
 } from '../engine/securityGuard';
+import { getT } from '../i18n';
 
 const MAX_RECORDED_STEPS = 200;
 
@@ -77,13 +78,16 @@ export function suggestWorkflowMeta(
   const firstMeaningful = steps.find(
     (s) => s.type !== 'navigate' && Boolean(s.label)
   );
+  const t = getT();
   const title = cleanDomain
     ? firstMeaningful?.label
       ? `${cleanDomain} · ${firstMeaningful.label.slice(0, 18)}`
-      : `${cleanDomain} 自动化流程`
+      : t('runtime.background.recorder.titleWithDomain', { domain: cleanDomain })
     : firstMeaningful?.label
-      ? `录制流程 · ${firstMeaningful.label.slice(0, 18)}`
-      : '网页录制工作流';
+      ? t('runtime.background.recorder.titleWithLabel', {
+          label: firstMeaningful.label.slice(0, 18)
+        })
+      : t('runtime.background.recorder.titleFallback');
 
   return {
     title,
@@ -163,8 +167,9 @@ class WorkflowRecorderManager {
       }
     }
 
+    const t = getT();
     if (!tab || typeof tab.id !== 'number') {
-      return { ok: false, error: '未找到可录制的活动标签页' };
+      return { ok: false, error: t('runtime.background.recorder.noActiveTab') };
     }
 
     const { security } = await loadSecurityAndProfile();
@@ -189,7 +194,7 @@ class WorkflowRecorderManager {
       if (candidates.length === 0) {
         return {
           ok: false,
-          error: '未找到可录制的普通网页标签页，请先打开目标网页后再开始录制'
+          error: t('runtime.background.recorder.noNormalTab')
         };
       }
 
@@ -200,7 +205,7 @@ class WorkflowRecorderManager {
     }
 
     if (!tab || typeof tab.id !== 'number') {
-      return { ok: false, error: '未找到可录制的活动标签页' };
+      return { ok: false, error: t('runtime.background.recorder.noActiveTab') };
     }
 
     const url = tab.url ?? tab.pendingUrl ?? '';
@@ -208,7 +213,9 @@ class WorkflowRecorderManager {
     if (isRestrictedBrowserUrl(url, security)) {
       return {
         ok: false,
-        error: `受限浏览器页面不支持工作流录制: ${url || '空白页'}`
+        error: t('runtime.background.recorder.restrictedUrl', {
+          url: url || t('runtime.background.recorder.blankPage')
+        })
       };
     }
 
@@ -218,8 +225,10 @@ class WorkflowRecorderManager {
         ok: false,
         error:
           access.reason === 'blocked'
-            ? `当前站点命中本地高危黑名单 (${access.matchedRule ?? access.domain})，禁止录制`
-            : `受限页面禁止录制: ${url}`
+            ? t('runtime.background.recorder.blockedDomain', {
+                rule: access.matchedRule ?? access.domain ?? ''
+              })
+            : t('runtime.background.recorder.blockedPage', { url })
       };
     }
 
@@ -241,7 +250,9 @@ class WorkflowRecorderManager {
       this.state.tabId = null;
       return {
         ok: false,
-        error: `注入页面录制脚本失败：${err instanceof Error ? err.message : String(err)}`
+        error: t('runtime.background.recorder.injectFailed', {
+          error: err instanceof Error ? err.message : String(err)
+        })
       };
     }
 
@@ -311,11 +322,12 @@ class WorkflowRecorderManager {
     const url = tab.url ?? changeInfo.url ?? '';
     const { security } = await loadSecurityAndProfile();
 
+    const t = getT();
     if (isRestrictedBrowserUrl(url, security)) {
       this.state.recording = false;
       this.state.tabId = null;
       this.broadcastState();
-      return { stoppedReason: '页面已跳转至受限协议页，已安全停止录制' };
+      return { stoppedReason: t('runtime.background.recorder.stoppedRestricted') };
     }
 
     const access = checkUrlAccess(url, security);
@@ -324,7 +336,9 @@ class WorkflowRecorderManager {
       this.state.tabId = null;
       this.broadcastState();
       return {
-        stoppedReason: `页面进入高危黑名单 (${access.matchedRule ?? access.domain})，已安全停止录制`
+        stoppedReason: t('runtime.background.recorder.stoppedBlocked', {
+          rule: access.matchedRule ?? access.domain ?? ''
+        })
       };
     }
 

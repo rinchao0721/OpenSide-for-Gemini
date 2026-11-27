@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { getT } from '../../i18n';
 import {
   BRIDGE_CHUNK_THRESHOLD_BYTES,
   type BridgeChunkFrame,
@@ -231,7 +232,9 @@ describe('nativeBridgeClient', () => {
     expect(client.getPairingInfo('pair-reject')).toBeNull();
 
     // 测试 CLI_PING 超时
-    await expect(client.pingCli()).rejects.toThrow('超时');
+    await expect(client.pingCli()).rejects.toThrow(
+      getT()('runtime.background.bridge.rpcTimeout', { requestId: '' }).replace(' ()', '')
+    );
 
     // 测试活动中的 CLI 运行在宿主断连时收到 error 事件，不永久挂起
     const cliEvents: CliStreamChunkEvent[] = [];
@@ -397,9 +400,10 @@ describe('nativeBridgeClient', () => {
       expect(connectCount).toBe(0);
 
       await client.reconnect();
+      const expectedPermErr = getT()('runtime.background.bridge.missingNativePermission');
       const pingRes = await client.pingCli();
       expect(pingRes.installed).toBe(false);
-      expect(pingRes.error).toContain('尚未授予本机通信权限');
+      expect(pingRes.error).toBe(expectedPermErr);
 
       const mcpPingRes = await client.pingExternalMcp({
         id: 'fs',
@@ -410,11 +414,11 @@ describe('nativeBridgeClient', () => {
         status: 'disconnected'
       });
       expect(mcpPingRes.ok).toBe(false);
-      expect(mcpPingRes.error).toContain('尚未授予本机通信权限');
+      expect(mcpPingRes.error).toBe(expectedPermErr);
 
       const mcpListRes = await client.listExternalMcpTools([]);
       expect(mcpListRes.ok).toBe(false);
-      expect(mcpListRes.errors?.permission).toContain('尚未授予本机通信权限');
+      expect(mcpListRes.errors?.permission).toBe(expectedPermErr);
 
       const cliEvents: CliStreamChunkEvent[] = [];
       client.startCliRun(
@@ -425,7 +429,7 @@ describe('nativeBridgeClient', () => {
         expect(cliEvents).toHaveLength(1);
       });
       expect(cliEvents[0].kind).toBe('error');
-      expect(cliEvents[0].error).toContain('尚未授予本机通信权限');
+      expect(cliEvents[0].error).toBe(expectedPermErr);
 
       vi.advanceTimersByTime(5_000);
       expect(connectCount).toBe(0);
@@ -532,7 +536,7 @@ describe('nativeBridgeClient', () => {
         expect(notifCreate).toHaveBeenCalledWith(
           `${MCP_PERMISSION_NOTIFICATION_PREFIX}ext-req-1`,
           expect.objectContaining({
-            title: '外部客户端请求操作授权'
+            title: getT()('runtime.notifications.mcpPermissionTitle')
           })
         );
         expect(client.getPendingMcpPermissions()).toHaveLength(1);

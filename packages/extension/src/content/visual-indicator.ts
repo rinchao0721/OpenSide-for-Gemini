@@ -4,8 +4,44 @@ import type {
   IndicatorPhase,
   RecordedWorkflowStep
 } from '@gemini-chrome/shared';
+import { resolveLocale, translate, type TranslationKey, type UiLanguagePref } from '../i18n/core';
 import { animateCursorBezier, type CursorMotionHandle, type Point2D } from './cursor-motion';
 import { WorkflowDomRecorder } from './workflow-recorder';
+
+const SETTINGS_STORAGE_KEY = 'gemini_chrome_settings_v1';
+let cachedUiLanguagePref: UiLanguagePref = 'system';
+
+function syncContentUiLanguagePref(raw: unknown): void {
+  if (raw === 'system' || raw === 'zh' || raw === 'en') {
+    cachedUiLanguagePref = raw;
+  }
+}
+
+if (typeof chrome !== 'undefined' && chrome.storage?.local) {
+  void chrome.storage.local
+    .get(SETTINGS_STORAGE_KEY)
+    .then((data) => {
+      const settings = data?.[SETTINGS_STORAGE_KEY] as { uiLanguage?: unknown } | undefined;
+      if (settings && 'uiLanguage' in settings) {
+        syncContentUiLanguagePref(settings.uiLanguage);
+      }
+    })
+    .catch(() => {});
+
+  if (chrome.storage.onChanged) {
+    chrome.storage.onChanged.addListener((changes, areaName) => {
+      if (areaName !== 'local') return;
+      const next = changes[SETTINGS_STORAGE_KEY]?.newValue as { uiLanguage?: unknown } | undefined;
+      if (next && 'uiLanguage' in next) {
+        syncContentUiLanguagePref(next.uiLanguage);
+      }
+    });
+  }
+}
+
+function tContent(key: TranslationKey): string {
+  return translate(resolveLocale(cachedUiLanguagePref), key);
+}
 
 const HOST_ID = 'gemini-chrome-visual-indicator-root';
 
@@ -212,8 +248,8 @@ class VisualIndicatorController {
       </div>
       <div class="page-tag" role="status" aria-live="polite">
         <span class="tag-dot"></span>
-        <span class="tag-text">Gemini 正在操作此页面</span>
-        <button type="button" class="stop-btn">停止</button>
+        <span class="tag-text">${tContent('runtime.content.indicator.operating')}</span>
+        <button type="button" class="stop-btn">${tContent('runtime.content.indicator.stop')}</button>
       </div>
     `;
 
@@ -238,7 +274,7 @@ class VisualIndicatorController {
 
   start(statusText?: string): void {
     this.ensureMounted();
-    this.updateState('working', statusText || 'Gemini 正在操作此页面');
+    this.updateState('working', statusText || tContent('runtime.content.indicator.operating'));
     requestAnimationFrame(() => {
       this.overlayRoot?.classList.add('active');
     });
@@ -417,7 +453,7 @@ if (!globalFlags.__GEMINI_CHROME_VISUAL_INDICATOR_READY__) {
         break;
       case 'WORKFLOW_RECORD_START':
         workflowRecorder.start();
-        controller.start('正在录制工作流步骤...');
+        controller.start(tContent('runtime.content.indicator.recording'));
         break;
       case 'WORKFLOW_RECORD_STOP':
         workflowRecorder.stop();

@@ -19,17 +19,14 @@ import type { SecurityConfig } from '@gemini-chrome/shared';
 import { formatTabGroupTitle, tabGroupManager } from '../engine/tabGroupManager';
 import { toolRegistry } from '../engine/toolRegistry';
 import { registerLocalCliBridgeAdapter } from '../llm/providers/geminiCliProvider';
+import { getT, initBackgroundLocale } from '../i18n';
 import { authorizeRuntimeMessage } from './messageSecurity';
 import {
   MCP_PERMISSION_NOTIFICATION_PREFIX,
   nativeBridgeClient
 } from './nativeBridgeClient';
 import { schedulerManager } from './schedulerManager';
-import {
-  attachSidepanelLifecyclePort,
-  createDefaultLifecycleDeps,
-  trackSessionTabForLifecycle
-} from './sidepanelLifecycle';
+import { attachSidepanelLifecyclePort, createDefaultLifecycleDeps, trackSessionTabForLifecycle } from './sidepanelLifecycle';
 import { workflowRecorderManager } from './workflowRecorderManager';
 
 function isInjectableUrl(url?: string, security?: SecurityConfig): boolean {
@@ -129,6 +126,7 @@ function initBackgroundEngine(): void {
 }
 
 // 注册 Service Worker 本地 CLI 直连适配器，支持定时任务后台免 Port 运行 local-gemini-cli
+void initBackgroundLocale();
 registerLocalCliBridgeAdapter({
   startCliRun: (req, onEvent) => {
     ensureBridgeConnectOnce();
@@ -325,7 +323,7 @@ chrome.runtime.onMessage.addListener(
 
     const auth = authorizeRuntimeMessage(sender, message.type, chrome.runtime?.id);
     if (!auth.allowed) {
-      sendResponse({ ok: false, error: '非法消息来源' });
+      sendResponse({ ok: false, error: getT()('runtime.background.invalidSender') });
       return false;
     }
 
@@ -620,14 +618,14 @@ chrome.runtime.onMessage.addListener(
         sendResponse({
           ok: false,
           locked: true,
-          error: '配对码错误次数过多，本次配对已拒绝'
+          error: getT()('runtime.background.pairingLocked')
         });
       } else {
         sendResponse({
           ok: false,
           error: message.approved
-            ? '配对码校验失败或请求已失效，请核对终端显示的配对码'
-            : '未连接到本地桥接宿主或配对请求已失效'
+            ? getT()('runtime.background.pairingCodeInvalid')
+            : getT()('runtime.background.pairingHostDisconnected')
         });
       }
       return false;
@@ -733,7 +731,7 @@ chrome.runtime.onMessage.addListener(
             ? message.tabId
             : (await queryActiveTab())?.id;
         if (typeof targetTabId !== 'number') {
-          sendResponse({ ok: false, error: '未找到可用的活动标签页' });
+          sendResponse({ ok: false, error: getT()('runtime.background.noActiveTab') });
           return;
         }
         const result = await tabGroupManager.ensureGroupForActiveTab(

@@ -20,6 +20,7 @@ import {
   checkProviderCredentials,
   resolveProviderAndModel
 } from '../llm/providerHub';
+import { getT, initBackgroundLocale } from '../i18n';
 
 export const SCHEDULED_ALARM_PREFIX = 'gemini_task::';
 export const TASK_NOTIFICATION_PREFIX = 'gemini_task_notif::';
@@ -244,8 +245,9 @@ export class SchedulerManager {
   async playNotificationSound(
     tone: NotificationTone = 'chime'
   ): Promise<{ ok: boolean; error?: string }> {
+    await initBackgroundLocale();
     if (typeof chrome === 'undefined' || !chrome.runtime?.sendMessage) {
-      return { ok: false, error: '当前运行环境不支持音频播放通道' };
+      return { ok: false, error: getT()('runtime.background.scheduler.audioUnsupported') };
     }
 
     await offscreenManager.ensureOffscreenDocument();
@@ -276,7 +278,7 @@ export class SchedulerManager {
       if (second) {
         return { ok: Boolean(second.ok), error: second.error };
       }
-      return { ok: false, error: 'Offscreen 音频播放无响应' };
+      return { ok: false, error: getT()('runtime.background.scheduler.audioNoResponse') };
     } catch (err) {
       return {
         ok: false,
@@ -290,8 +292,9 @@ export class SchedulerManager {
     scheduledCount?: number;
     error?: string;
   }> {
+    await initBackgroundLocale();
     if (typeof chrome === 'undefined' || !chrome.alarms) {
-      return { ok: false, error: 'chrome.alarms API 不可用' };
+      return { ok: false, error: getT()('runtime.background.scheduler.alarmsUnavailable') };
     }
 
     try {
@@ -338,10 +341,12 @@ export class SchedulerManager {
     summary?: string;
     error?: string;
   }> {
+    await initBackgroundLocale();
+    const t = getT();
     const { providers, activeProfile, scheduledTasks } = await readSettingsSnapshot();
     const task = scheduledTasks.find((t) => t.id === taskId);
     if (!task) {
-      return { ok: false, error: `未找到定时任务: ${taskId}` };
+      return { ok: false, error: t('runtime.background.scheduler.taskNotFound', { taskId }) };
     }
 
     const now = Date.now();
@@ -362,7 +367,7 @@ export class SchedulerManager {
 
       await showDesktopNotification(
         `${TASK_NOTIFICATION_PREFIX}${task.id}::${now}`,
-        `定时任务提醒：${task.title}`,
+        t('runtime.notifications.schedulerReminderTitle', { title: task.title }),
         task.prompt
       );
 
@@ -370,7 +375,7 @@ export class SchedulerManager {
         await this.playNotificationSound('chime');
       }
 
-      const summary = '已触发到点提醒，点击系统通知可打开侧边栏预填执行';
+      const summary = t('runtime.background.scheduler.notifiedSummary');
       await persistTaskRunOutcome(task.id, {
         lastRunStatus: 'notified',
         lastRunSummary: summary,
@@ -388,7 +393,7 @@ export class SchedulerManager {
     if (!target || !credCheck?.ok) {
       const reason =
         credCheck?.reason ??
-        '未配置有效的模型服务商或 API Key，无法后台静默执行定时任务';
+        t('runtime.background.scheduler.missingCredentials');
       await persistTaskRunOutcome(task.id, {
         lastRunStatus: 'error',
         lastRunSummary: reason,
@@ -400,7 +405,7 @@ export class SchedulerManager {
       }
       await showDesktopNotification(
         `${TASK_NOTIFICATION_PREFIX}${task.id}::${now}`,
-        `定时任务执行失败：${task.title}`,
+        t('runtime.notifications.schedulerFailedTitle', { title: task.title }),
         reason
       );
       return { ok: false, status: 'error', summary: reason, error: reason };
@@ -480,21 +485,21 @@ export class SchedulerManager {
       let notifTitle: string;
 
       if (timedOut) {
-        summary = '执行超时（已超过 10 分钟限制并自动中止）';
+        summary = t('runtime.background.scheduler.timedOutSummary');
         status = 'error';
-        notifTitle = `定时任务执行失败：${task.title}`;
+        notifTitle = t('runtime.notifications.schedulerFailedTitle', { title: task.title });
       } else if (isAborted) {
-        summary = '已手动停止';
+        summary = t('runtime.background.scheduler.stoppedSummary');
         status = 'error';
-        notifTitle = `定时任务已停止：${task.title}`;
+        notifTitle = t('runtime.notifications.schedulerStoppedTitle', { title: task.title });
       } else {
         summary = result.ok
-          ? (result.finalText || '后台执行完成').slice(0, 260)
-          : result.error || result.finalText || '后台执行未完成';
+          ? (result.finalText || t('runtime.background.scheduler.completedFallback')).slice(0, 260)
+          : result.error || result.finalText || t('runtime.background.scheduler.incompleteFallback');
         status = result.ok ? 'ok' : 'error';
         notifTitle = result.ok
-          ? `定时任务已完成：${task.title}`
-          : `定时任务执行失败：${task.title}`;
+          ? t('runtime.notifications.schedulerCompletedTitle', { title: task.title })
+          : t('runtime.notifications.schedulerFailedTitle', { title: task.title });
       }
 
       await persistTaskRunOutcome(task.id, {
@@ -526,9 +531,9 @@ export class SchedulerManager {
     } catch (err) {
       const finishTs = Date.now();
       const reason = timedOut
-        ? '执行超时（已超过 10 分钟限制并自动中止）'
+        ? t('runtime.background.scheduler.timedOutSummary')
         : controller.signal.aborted
-          ? '已手动停止'
+          ? t('runtime.background.scheduler.stoppedSummary')
           : err instanceof Error
             ? err.message
             : String(err);

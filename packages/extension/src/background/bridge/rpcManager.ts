@@ -2,6 +2,7 @@ import type {
   BridgeToHostMessage,
   HostToBridgeMessage
 } from '@gemini-chrome/shared';
+import { getT } from '../../i18n';
 import type { PendingRpcEntry } from './bridgeDefaults';
 
 /**
@@ -19,7 +20,7 @@ export class BridgeRpcManager {
     return new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(params.requestId);
-        reject(new Error(`本地桥接请求超时 (${params.requestId})`));
+        reject(new Error(getT()('runtime.background.bridge.rpcTimeout', { requestId: params.requestId })));
       }, params.timeoutMs);
 
       this.pending.set(params.requestId, {
@@ -32,7 +33,7 @@ export class BridgeRpcManager {
       if (!sent) {
         clearTimeout(timer);
         this.pending.delete(params.requestId);
-        reject(new Error('本地 Native Messaging 宿主连接不可用'));
+        reject(new Error(getT()('runtime.background.bridge.rpcUnavailable')));
       }
     });
   }

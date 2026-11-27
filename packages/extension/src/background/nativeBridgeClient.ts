@@ -12,12 +12,13 @@ import {
   type ToolExecutionRequest,
   type ToolExecutionResult
 } from '@gemini-chrome/shared';
+import { getT } from '../i18n';
 import {
   createDisconnectedBridgeState,
+  getNativePermissionRequiredError,
   MAX_PAIRING_ATTEMPTS,
   MCP_PERMISSION_NOTIFICATION_PREFIX,
   MCP_PERMISSION_WAIT_TIMEOUT_MS,
-  NATIVE_PERMISSION_REQUIRED_ERROR,
   resolveBridgeClientDeps,
   type NativeBridgeClientDeps
 } from './bridge/bridgeDefaults';
@@ -136,7 +137,7 @@ export class NativeBridgeClient {
       nextPort = this.deps.connectNative(BRIDGE_HOST_NAME);
     } catch (err) {
       const message =
-        err instanceof Error ? err.message : '无法连接本地 Native Messaging 宿主';
+        err instanceof Error ? err.message : getT()('runtime.background.bridge.connectFailed');
       this.runtimeState = createDisconnectedBridgeState(
         message,
         this.runtimeState.wsPort,
@@ -165,7 +166,7 @@ export class NativeBridgeClient {
       const lastErr =
         typeof chrome !== 'undefined' ? chrome.runtime?.lastError?.message : undefined;
       this.handlePortDisconnected(
-        lastErr || '本地 Native Messaging 宿主未安装或连接已断开'
+        lastErr || getT()('runtime.background.bridge.hostNotInstalled')
       );
     });
 
@@ -327,8 +328,8 @@ export class NativeBridgeClient {
         latencyMs: 0,
         error:
           status === 'no_permission'
-            ? NATIVE_PERMISSION_REQUIRED_ERROR
-            : this.runtimeState.lastError || '本地 Native Messaging 宿主未安装或未连接'
+            ? getNativePermissionRequiredError()
+            : this.runtimeState.lastError || getT()('runtime.background.bridge.hostNotConnected')
       };
     }
 
@@ -417,7 +418,7 @@ export class NativeBridgeClient {
         toolName: request.toolName,
         durationMs: 0,
         errorCode: 'NOT_IMPLEMENTED',
-        error: '本地 MCP 桥接宿主未连接，无法执行外部 MCP 工具'
+        error: getT()('runtime.background.bridge.mcpHostDisconnected')
       };
     }
     return this.externalMcpManager.executeNamespacedTool({
@@ -465,7 +466,7 @@ export class NativeBridgeClient {
       return true;
     } catch (err) {
       this.handlePortDisconnected(
-        err instanceof Error ? err.message : '发送 Native Messaging 帧失败'
+        err instanceof Error ? err.message : getT()('runtime.background.bridge.sendFrameFailed')
       );
       return false;
     }
@@ -551,7 +552,7 @@ export class NativeBridgeClient {
       }
     }
     this.cleanupAfterDisconnect(
-      manual ? undefined : '本地 Native Messaging 宿主连接已断开'
+      manual ? undefined : getT()('runtime.background.bridge.hostDisconnected')
     );
   }
 
@@ -571,7 +572,7 @@ export class NativeBridgeClient {
     this.pairingManager.clear();
     this.externalMcpManager.clear();
 
-    const disconnectErr = new Error(reason || '本地 Native Messaging 宿主连接已断开');
+    const disconnectErr = new Error(reason || getT()('runtime.background.bridge.hostDisconnected'));
     this.rpcManager.rejectAll(disconnectErr);
     this.cliRunManager.clearOnDisconnect(reason);
     this.mcpPermissionManager.clearAll();

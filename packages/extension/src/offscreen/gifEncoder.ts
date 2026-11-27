@@ -1,3 +1,5 @@
+import { getT } from '../i18n';
+
 export interface GifFrameInput {
   rgba: Uint8ClampedArray | Uint8Array;
   delayCs: number;
@@ -206,10 +208,15 @@ export function encodeGif89a(options: EncodeGifOptions): Uint8Array {
   const width = Math.round(options.width);
   const height = Math.round(options.height);
   if (!Number.isInteger(width) || !Number.isInteger(height) || width <= 0 || height <= 0) {
-    throw new Error(`无效的 GIF 画布尺寸: ${options.width}x${options.height}`);
+    throw new Error(
+      getT()('runtime.offscreen.invalidGifSize', {
+        width: String(options.width),
+        height: String(options.height)
+      })
+    );
   }
   if (!Array.isArray(options.frames) || options.frames.length === 0) {
-    throw new Error('GIF 编码至少需要 1 帧图像数据');
+    throw new Error(getT()('runtime.offscreen.gifRequiresFrame'));
   }
 
   const pixelCount = width * height;
@@ -261,7 +268,11 @@ export function encodeGif89a(options: EncodeGifOptions): Uint8Array {
     const frame = options.frames[idx];
     if (!frame?.rgba || frame.rgba.length < expectedRgbaLen) {
       throw new Error(
-        `第 ${idx + 1} 帧 RGBA 缓冲区长度不足：期望至少 ${expectedRgbaLen}，实际 ${frame?.rgba?.length ?? 0}`
+        getT()('runtime.offscreen.gifBufferTooSmall', {
+          index: idx + 1,
+          expected: expectedRgbaLen,
+          actual: frame?.rgba?.length ?? 0
+        })
       );
     }
 

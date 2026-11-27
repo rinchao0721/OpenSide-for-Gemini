@@ -1,4 +1,5 @@
 import type { NotificationTone } from '@gemini-chrome/shared';
+import { getT } from '../i18n';
 
 interface ToneStep {
   freq: number;
@@ -35,7 +36,7 @@ export async function playToneInOffscreen(
         .webkitAudioContext;
 
     if (typeof AudioCtx !== 'function') {
-      return { ok: false, error: '当前运行环境不支持 AudioContext' };
+      return { ok: false, error: getT()('runtime.offscreen.audioContextUnsupported') };
     }
 
     const ctx = new AudioCtx();

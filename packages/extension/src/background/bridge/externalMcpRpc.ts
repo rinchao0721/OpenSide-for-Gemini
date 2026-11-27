@@ -3,9 +3,10 @@ import type {
   HostToBridgeMessage,
   McpServerEntry
 } from '@gemini-chrome/shared';
+import { getT } from '../../i18n';
 import {
   EXTERNAL_TOOL_CALL_TIMEOUT_MS,
-  NATIVE_PERMISSION_REQUIRED_ERROR
+  getNativePermissionRequiredError
 } from './bridgeDefaults';
 import { generateUniqueId } from './chunkAssembler';
 import type { ExternalMcpManager } from './externalMcpManager';
@@ -36,8 +37,8 @@ export async function pingExternalMcpRpc(
       toolCount: 0,
       error:
         status === 'no_permission'
-          ? NATIVE_PERMISSION_REQUIRED_ERROR
-          : ctx.getLastError() || '本地 MCP 桥接宿主未连接'
+          ? getNativePermissionRequiredError()
+          : ctx.getLastError() || getT()('runtime.background.bridge.mcpBridgeOffline')
     };
   }
 
@@ -62,8 +63,8 @@ export async function listExternalMcpToolsRpc(
       tools: [],
       errors:
         status === 'no_permission'
-          ? { permission: NATIVE_PERMISSION_REQUIRED_ERROR }
-          : { bridge: ctx.getLastError() || '本地 MCP 桥接宿主未连接' }
+          ? { permission: getNativePermissionRequiredError() }
+          : { bridge: ctx.getLastError() || getT()('runtime.background.bridge.mcpBridgeOffline') }
     };
   }
 
@@ -93,8 +94,8 @@ export async function callExternalMcpToolRpc(
       ok: false,
       error:
         status === 'no_permission'
-          ? NATIVE_PERMISSION_REQUIRED_ERROR
-          : ctx.getLastError() || '本地 MCP 桥接宿主未连接'
+          ? getNativePermissionRequiredError()
+          : ctx.getLastError() || getT()('runtime.background.bridge.mcpBridgeOffline')
     };
   }
 

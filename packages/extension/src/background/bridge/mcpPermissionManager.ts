@@ -5,6 +5,7 @@ import type {
   PermissionRequest
 } from '@gemini-chrome/shared';
 import { SETTINGS_STORAGE_KEY } from '../../engine/securityGuard';
+import { getT, initBackgroundLocale } from '../../i18n';
 import {
   MCP_PERMISSION_NOTIFICATION_PREFIX,
   MCP_PERMISSION_WAIT_TIMEOUT_MS
@@ -184,16 +185,26 @@ export class McpPermissionManager {
       return;
     }
     try {
+      await initBackgroundLocale();
+      const t = getT();
       const iconUrl = chrome.runtime?.getURL
         ? chrome.runtime.getURL('icons/icon-128.png')
         : 'icons/icon-128.png';
-      const body = `${clientName} 请求在 ${permissionRequest.domain} 执行「${permissionRequest.actionLabel}」（${permissionRequest.targetLabel}）`;
+      const body = t('runtime.notifications.mcpPermissionBody', {
+        clientName,
+        domain: permissionRequest.domain,
+        actionLabel: permissionRequest.actionLabel,
+        targetLabel: permissionRequest.targetLabel
+      });
       await chrome.notifications.create(notificationId, {
         type: 'basic',
         iconUrl,
-        title: '外部客户端请求操作授权',
+        title: t('runtime.notifications.mcpPermissionTitle'),
         message: body.slice(0, 200),
-        buttons: [{ title: '允许一次' }, { title: '拒绝' }]
+        buttons: [
+          { title: t('runtime.notifications.mcpPermissionAllowOnce') },
+          { title: t('runtime.notifications.mcpPermissionReject') }
+        ]
       });
     } catch {
       // 忽略通知权限或创建失败
