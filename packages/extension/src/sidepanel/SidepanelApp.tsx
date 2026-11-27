@@ -244,7 +244,11 @@ export function SidepanelApp() {
   const needsModelSetup = !credStatus.ok || cliNeedsPermission;
   const setupHint = cliNeedsPermission
     ? t('sidepanel.app.setupCliPermission')
-    : credStatus.reason;
+    : 'code' in credStatus && credStatus.code
+      ? t(`sidepanel.credential.${credStatus.code}`, {
+          name: credStatus.providerName ?? ''
+        })
+      : credStatus.reason;
 
   const isRestrictedPage =
     Boolean(activeTabInfo) && activeTabInfo?.injectable === false;

@@ -5,7 +5,8 @@ export const pages: WidenDict<typeof zhPages> = {
   pairing: {
     title: 'MCP client pairing request',
     subtitle: 'A local app wants to control the browser',
-    codePrompt: 'Verify the code shown in your client',
+    codePrompt: "Enter the pairing code shown in your MCP client's terminal",
+    codePlaceholder: 'e.g. GMC-1234',
     clientLabel: 'Client',
     unnamedClient: 'Unnamed client',
     endpointLabel: 'Endpoint',
@@ -19,7 +20,7 @@ export const pages: WidenDict<typeof zhPages> = {
     errors: {
       expiredOrMissing: 'Pairing request expired or not found. Please retry from your client.',
       missingRequestId: 'Missing pairing request ID.',
-      missingCode: 'Missing pairing verification code. Please retry from your client.',
+      missingCode: "Enter the pairing code shown in your MCP client's terminal.",
       submitFailed: 'Failed to submit pairing decision. Check host connection.'
     }
   },

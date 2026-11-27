@@ -178,6 +178,28 @@ function runCleanBuild() {
   }
 }
 
+// 解析 __MSG_key__ 占位，词条缺失时原样返回以便上层报错
+function resolveLocalizedField(manifest, value, locale = manifest.default_locale) {
+  if (typeof value !== 'string') return '';
+  const match = /^__MSG_(\w+)__$/.exec(value);
+  if (!match) return value;
+  if (typeof locale !== 'string' || !locale) {
+    throw new Error('manifest 使用 __MSG_ 占位但缺少 default_locale');
+  }
+  const messagesPath = resolve(extDistDir, '_locales', locale, 'messages.json');
+  if (!existsSync(messagesPath)) {
+    throw new Error(`缺少语言包: _locales/${locale}/messages.json`);
+  }
+  let messages;
+  try {
+    messages = JSON.parse(readFileSync(messagesPath, 'utf8'));
+  } catch (err) {
+    throw new Error(`语言包解析失败 _locales/${locale}: ${err instanceof Error ? err.message : err}`);
+  }
+  const entry = messages?.[match[1]];
+  return typeof entry?.message === 'string' ? entry.message : value;
+}
+
 function validateAndAuditDist() {
   if (!existsSync(extDistDir)) {
     throw new Error(`未找到构建产物目录: ${extDistDir}`);
@@ -193,8 +215,14 @@ function validateAndAuditDist() {
   const manifest = JSON.parse(
     readFileSync(resolve(extDistDir, 'manifest.json'), 'utf8')
   );
-  if (manifest.name !== 'OpenSide for Gemini') {
-    throw new Error(`manifest.name 不符合预期: ${String(manifest.name)}`);
+  const resolvedName = resolveLocalizedField(manifest, manifest.name);
+  if (resolvedName !== 'OpenSide for Gemini') {
+    throw new Error(`manifest.name 不符合预期: ${String(resolvedName)}`);
+  }
+  for (const locale of ['en', 'zh_CN']) {
+    if (resolveLocalizedField(manifest, manifest.description, locale).startsWith('__MSG_')) {
+      throw new Error(`_locales/${locale} 缺少 manifest.description 对应词条`);
+    }
   }
   if (!manifest.version || typeof manifest.version !== 'string') {
     throw new Error('manifest.version 缺失');

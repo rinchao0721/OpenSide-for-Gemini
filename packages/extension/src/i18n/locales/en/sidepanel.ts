@@ -203,5 +203,14 @@ export const sidepanel: WidenDict<typeof zhSidepanel> = {
     allowDomainRetry: 'Always allow site & retry',
     toastAllowedDomain: 'Added {domain} to site allowlist',
     screenshotAlt: 'Tool screenshot preview'
+  },
+  credential: {
+    disabled: '{name} is turned off',
+    experimentalDisabled: 'The web bridge is experimental and not enabled in this build. Choose another provider.',
+    missingApiKey: '{name} needs an API key',
+    missingGcpTarget: '{name} needs a GCP project ID and location',
+    missingVertexAuth: '{name} needs a bearer token or an ADC proxy URL',
+    missingBaseUrl: '{name} needs a base URL',
+    unsupportedProtocol: "{name} uses a protocol that isn't supported"
   }
 };

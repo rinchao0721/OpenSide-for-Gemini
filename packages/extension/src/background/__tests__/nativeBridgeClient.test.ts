@@ -195,6 +195,12 @@ describe('nativeBridgeClient', () => {
     expect(client.getPairingInfo()).toBeNull();
     expect(client.getPairingInfo('   ')).toBeNull();
 
+    // 对外广播的运行时状态不得携带配对码
+    const exposed = client.getRuntimeState().pendingPairings;
+    expect(exposed.map((p) => p.requestId)).toContain('pair-1');
+    expect(exposed.every((p) => p.pairCode === '')).toBe(true);
+    expect(JSON.stringify(broadcasts)).not.toContain('GMC-4829');
+
     // 错误配对码应拒绝批准且保留待审批请求
     expect(client.resolvePairingDecision('pair-1', true, 'GMC-0000')).toBe(false);
     expect(client.getPairingInfo('pair-1')).toEqual(pairing);

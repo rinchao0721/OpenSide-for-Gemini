@@ -2,7 +2,8 @@ export const pages = {
   pairing: {
     title: 'MCP 客户端请求配对',
     subtitle: '一个本地程序想要控制浏览器',
-    codePrompt: '核对客户端里显示的验证码',
+    codePrompt: '输入 MCP 客户端终端里显示的配对码',
+    codePlaceholder: '例如 GMC-1234',
     clientLabel: '客户端',
     unnamedClient: '未命名客户端',
     endpointLabel: '连接端点',
@@ -16,7 +17,7 @@ export const pages = {
     errors: {
       expiredOrMissing: '配对请求已过期或不存在，请在外部客户端重新发起连接。',
       missingRequestId: '缺少配对请求编号，无法提交决策。',
-      missingCode: '未检测到配对验证码，请在客户端重新发起配对。',
+      missingCode: '请输入 MCP 客户端终端里显示的配对码。',
       submitFailed: '提交配对决策失败，请确认宿主连接状态。'
     }
   },

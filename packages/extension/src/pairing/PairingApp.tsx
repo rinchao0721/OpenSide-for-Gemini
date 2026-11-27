@@ -16,13 +16,6 @@ import {
 } from '../lib/chrome';
 import { useSettingsStore } from '../stores/settingsStore';
 
-function formatPairCode(code: string): string {
-  const clean = code.trim();
-  if (!clean) return '------';
-  if (clean.length === 6) return `${clean.slice(0, 3)} ${clean.slice(3)}`;
-  return clean;
-}
-
 export function PairingApp() {
   useDocumentLocale('common.pageTitle.pairing');
   const { t } = useT();
@@ -34,10 +27,10 @@ export function PairingApp() {
   const requestId = params.get('requestId')?.trim() || '';
   const queryClientName = params.get('client')?.trim() || '';
   const queryOrigin = params.get('origin')?.trim() || '';
-  const queryCode = params.get('code')?.trim() || '';
 
   const [loading, setLoading] = useState(() => hasChromeRuntime());
   const [pairing, setPairing] = useState<BridgePairingRequest | null>(null);
+  const [pairCodeInput, setPairCodeInput] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [decision, setDecision] = useState<'pending' | 'approved' | 'rejected'>(
@@ -77,7 +70,6 @@ export function PairingApp() {
 
   const inExtension = hasChromeRuntime();
   const activeRequestId = pairing?.requestId || requestId;
-  const activePairCode = pairing?.pairCode?.trim() || queryCode;
   const clientName =
     pairing?.clientName || queryClientName || t('pages.pairing.unnamedClient');
   const originLabel =
@@ -91,7 +83,8 @@ export function PairingApp() {
       return;
     }
 
-    if (approved && !activePairCode) {
+    const trimmedCode = pairCodeInput.trim();
+    if (approved && !trimmedCode) {
       setErrorMessage(t('pages.pairing.errors.missingCode'));
       return;
     }
@@ -102,7 +95,7 @@ export function PairingApp() {
       const res = await submitPairingDecision(
         activeRequestId,
         approved,
-        approved ? activePairCode : undefined
+        approved ? trimmedCode : undefined
       );
       if (!res.ok) {
         if (res.locked) {
@@ -150,15 +143,30 @@ export function PairingApp() {
         </div>
 
         <div
-          className="mb-3 rounded-2xl px-3 py-3.5 text-center"
+          className="mb-3 flex flex-col gap-2 rounded-2xl px-3.5 py-3.5"
           style={{ backgroundColor: 'var(--m3-surface-low)' }}
         >
-          <div className="mb-1.5 text-[11px] text-[var(--m3-text-3)]">
+          <label
+            htmlFor="pairing-code-input"
+            className="text-center text-[11.5px] text-[var(--m3-text-2)]"
+          >
             {t('pages.pairing.codePrompt')}
-          </div>
-          <div className="font-mono text-[26px] font-semibold tracking-[6px] text-[var(--m3-text)]">
-            {formatPairCode(activePairCode)}
-          </div>
+          </label>
+          <input
+            id="pairing-code-input"
+            type="text"
+            value={pairCodeInput}
+            onChange={(e) => setPairCodeInput(e.target.value)}
+            disabled={loading || submitting || requestInvalid || decision !== 'pending'}
+            placeholder={t('pages.pairing.codePlaceholder')}
+            autoComplete="off"
+            spellCheck={false}
+            className="h-12 w-full rounded-xl border-2 border-transparent px-3 text-center font-mono text-[20px] font-semibold tracking-[4px] outline-none transition-colors focus:border-[var(--m3-primary)] disabled:opacity-60"
+            style={{
+              backgroundColor: 'var(--m3-bg)',
+              color: 'var(--m3-text)'
+            }}
+          />
         </div>
 
         <div className="flex flex-col">

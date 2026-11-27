@@ -34,9 +34,21 @@ import {
 } from './providers/openAiCompatProvider';
 import { isLocalhostUrl, LlmProviderError } from './providers/shared';
 
+export type CredentialIssueCode =
+  | 'disabled'
+  | 'experimentalDisabled'
+  | 'missingApiKey'
+  | 'missingGcpTarget'
+  | 'missingVertexAuth'
+  | 'missingBaseUrl'
+  | 'unsupportedProtocol';
+
+// reason 为中文原文供日志与模型侧使用，界面按 code 本地化
 export interface CredentialCheckResult {
   ok: boolean;
   reason?: string;
+  code?: CredentialIssueCode;
+  providerName?: string;
 }
 
 export interface ResolvedModelTarget {
@@ -56,7 +68,9 @@ export function checkProviderCredentials(
   if (!provider.enabled) {
     return {
       ok: false,
-      reason: `服务商「${provider.name}」当前未启用`
+      reason: `服务商「${provider.name}」当前未启用`,
+      code: 'disabled',
+      providerName: provider.name
     };
   }
 
@@ -69,7 +83,9 @@ export function checkProviderCredentials(
     }
     return {
       ok: false,
-      reason: EXPERIMENTAL_WEB_DISABLED_MESSAGE
+      reason: EXPERIMENTAL_WEB_DISABLED_MESSAGE,
+      code: 'experimentalDisabled',
+      providerName: provider.name
     };
   }
 
@@ -81,7 +97,9 @@ export function checkProviderCredentials(
     if (!provider.apiKey?.trim()) {
       return {
         ok: false,
-        reason: `服务商「${provider.name}」缺少 API Key`
+        reason: `服务商「${provider.name}」缺少 API Key`,
+        code: 'missingApiKey',
+        providerName: provider.name
       };
     }
     return { ok: true };
@@ -91,7 +109,9 @@ export function checkProviderCredentials(
     if (!provider.gcpProjectId?.trim() || !provider.gcpLocation?.trim()) {
       return {
         ok: false,
-        reason: `服务商「${provider.name}」缺少 GCP Project ID 或区域（Location）`
+        reason: `服务商「${provider.name}」缺少 GCP Project ID 或区域（Location）`,
+        code: 'missingGcpTarget',
+        providerName: provider.name
       };
     }
     const hasToken = Boolean(provider.apiKey?.trim());
@@ -100,7 +120,9 @@ export function checkProviderCredentials(
     if (!hasToken && !hasAdcProxy) {
       return {
         ok: false,
-        reason: `服务商「${provider.name}」缺少 Bearer Token，且未配置 ADC 本地代理 Base URL`
+        reason: `服务商「${provider.name}」缺少 Bearer Token，且未配置 ADC 本地代理 Base URL`,
+        code: 'missingVertexAuth',
+        providerName: provider.name
       };
     }
     return { ok: true };
@@ -110,7 +132,9 @@ export function checkProviderCredentials(
     if (!provider.baseUrl?.trim()) {
       return {
         ok: false,
-        reason: `服务商「${provider.name}」缺少 Base URL`
+        reason: `服务商「${provider.name}」缺少 Base URL`,
+        code: 'missingBaseUrl',
+        providerName: provider.name
       };
     }
     const allowEmpty =
@@ -118,13 +142,20 @@ export function checkProviderCredentials(
     if (!allowEmpty && !provider.apiKey?.trim()) {
       return {
         ok: false,
-        reason: `服务商「${provider.name}」缺少 API Key`
+        reason: `服务商「${provider.name}」缺少 API Key`,
+        code: 'missingApiKey',
+        providerName: provider.name
       };
     }
     return { ok: true };
   }
 
-  return { ok: false, reason: `不支持的服务商协议: ${String(provider.protocol)}` };
+  return {
+    ok: false,
+    reason: `不支持的服务商协议: ${String(provider.protocol)}`,
+    code: 'unsupportedProtocol',
+    providerName: provider.name
+  };
 }
 
 /**

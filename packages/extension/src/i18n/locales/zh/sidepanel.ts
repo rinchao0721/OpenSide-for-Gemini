@@ -200,5 +200,14 @@ export const sidepanel = {
     allowDomainRetry: '本站始终允许并重试',
     toastAllowedDomain: '已将 {domain} 写入站点白名单',
     screenshotAlt: '工具截屏预览'
+  },
+  credential: {
+    disabled: '服务商「{name}」未启用',
+    experimentalDisabled: '网页桥接是实验性通道，当前版本未启用，请换用其他服务商',
+    missingApiKey: '服务商「{name}」缺少 API Key',
+    missingGcpTarget: '服务商「{name}」缺少 GCP 项目 ID 或区域',
+    missingVertexAuth: '服务商「{name}」缺少 Bearer Token，也没有配置 ADC 本地代理',
+    missingBaseUrl: '服务商「{name}」缺少 Base URL',
+    unsupportedProtocol: '服务商「{name}」的协议暂不支持'
   }
 } as const;

@@ -542,9 +542,11 @@ chrome.runtime.onMessage.addListener(
     }
 
     if (message.type === 'BRIDGE_GET_PAIRING_INFO') {
+      const pairing = nativeBridgeClient.getPairingInfo(message.requestId);
+      // 配对码只能由用户从客户端终端手动转录，绝不下发给页面
       sendResponse({
         ok: true,
-        pairing: nativeBridgeClient.getPairingInfo(message.requestId)
+        pairing: pairing ? { ...pairing, pairCode: '' } : null
       });
       return false;
     }

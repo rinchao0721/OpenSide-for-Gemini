@@ -448,7 +448,8 @@ export class NativeBridgeClient {
     return {
       ...this.runtimeState,
       connectedClients: [...this.runtimeState.connectedClients],
-      pendingPairings: [...this.runtimeState.pendingPairings]
+      // 对外广播的状态不携带配对码，校验只走内部 pendingPairings
+      pendingPairings: this.runtimeState.pendingPairings.map((p) => ({ ...p, pairCode: '' }))
     };
   }
 
