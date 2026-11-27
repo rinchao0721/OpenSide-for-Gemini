@@ -15,6 +15,7 @@ import {
   type ScheduleType,
   type ShortcutItem
 } from '@gemini-chrome/shared';
+import { getT } from '../../i18n';
 import { hasChromeStorage } from '../../lib/chrome';
 import {
   formatScheduledTaskCronLabel,
@@ -148,13 +149,17 @@ export function sanitizeScheduledTaskItem(
   const cronLabel =
     !cleanedLabel || /chrome\.alarms/i.test(rawLabel) ? computedLabel : cleanedLabel;
 
+  const t = getT();
   return {
     id: typeof raw.id === 'string' && raw.id ? raw.id : `task-${idx + 1}`,
-    title: typeof raw.title === 'string' ? raw.title : '未命名定时任务',
+    title: typeof raw.title === 'string' ? raw.title : t('runtime.settings.unnamedTask'),
     cronLabel,
     prompt: typeof raw.prompt === 'string' ? raw.prompt : '',
     enabled: Boolean(raw.enabled),
-    lastRunAt: typeof raw.lastRunAt === 'string' ? raw.lastRunAt : '尚未执行',
+    lastRunAt:
+      typeof raw.lastRunAt === 'string'
+        ? raw.lastRunAt
+        : t('runtime.settings.taskNotRunYet'),
     scheduleType,
     intervalMinutes,
     timeOfDay,
@@ -331,14 +336,15 @@ export function buildBridgeStatePatch(
   prev: Pick<SettingsStoreState, 'providers' | 'mcpBridgeStatus'>,
   runtime: BridgeRuntimeState
 ): Pick<SettingsStoreState, 'bridgeRuntime' | 'mcpBridgeStatus' | 'providers'> {
+  const t = getT();
   const cliReady = Boolean(runtime.nativeMessagingReady && runtime.cliInstalled);
   const cliHint = cliReady
     ? runtime.cliVersion
-      ? `已检测到本机 Gemini CLI (${runtime.cliVersion})`
-      : '已检测到本机 Gemini CLI，可直接调用'
+      ? t('runtime.settings.cliDetectedWithVersion', { version: runtime.cliVersion })
+      : t('runtime.settings.cliDetectedReady')
     : runtime.nativeMessagingReady
-      ? '本地宿主已在线，未检测到本机 gemini 命令'
-      : '未连接本地宿主，请先安装并连接 Native Messaging Host';
+      ? t('runtime.settings.cliHostOnlineNoCmd')
+      : t('runtime.settings.cliHostOffline');
 
   return {
     bridgeRuntime: runtime,

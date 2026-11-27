@@ -3,14 +3,24 @@ import {
   type ChatMessage,
   type ChatSession
 } from '@gemini-chrome/shared';
+import { getT } from '../i18n';
 import { hasChromeStorage } from '../lib/chrome';
 
 export const MAX_PERSISTED_SESSIONS = 50;
 export const MAX_MESSAGES_PER_SESSION = 200;
 export const PERSIST_DEBOUNCE_MS = 500;
-export const INTERRUPTED_BY_CLOSE_NOTE = '任务因面板关闭而中断';
-export const SCREENSHOT_OMITTED_PLACEHOLDER = '[截图已省略]';
-export const ATTACHMENT_PREVIEW_OMITTED_PLACEHOLDER = '[预览图已省略]';
+
+export function getInterruptedByCloseNote(): string {
+  return getT()('runtime.session.interruptedByPanelClose');
+}
+
+export function getScreenshotOmittedPlaceholder(): string {
+  return getT()('runtime.session.screenshotOmitted');
+}
+
+export function getAttachmentPreviewOmittedPlaceholder(): string {
+  return getT()('runtime.session.previewOmitted');
+}
 
 export interface PersistedSessionsPayload {
   version: 1;
@@ -23,14 +33,16 @@ function isDataUrl(val?: string): boolean {
 }
 
 export function stripLargeDataFromMessage(msg: ChatMessage): ChatMessage {
+  const screenshotPlaceholder = getScreenshotOmittedPlaceholder();
+  const previewPlaceholder = getAttachmentPreviewOmittedPlaceholder();
   const nextToolCalls = msg.toolCalls?.map((tc) =>
     isDataUrl(tc.screenshotDataUrl)
-      ? { ...tc, screenshotDataUrl: SCREENSHOT_OMITTED_PLACEHOLDER }
+      ? { ...tc, screenshotDataUrl: screenshotPlaceholder }
       : tc
   );
   const nextAttachments = msg.attachments?.map((att) =>
     isDataUrl(att.previewUrl)
-      ? { ...att, previewUrl: ATTACHMENT_PREVIEW_OMITTED_PLACEHOLDER }
+      ? { ...att, previewUrl: previewPlaceholder }
       : att
   );
   if (!nextToolCalls && !nextAttachments) {
@@ -54,6 +66,7 @@ export function prepareSessionsForStorage(sessions: ChatSession[]): ChatSession[
 }
 
 export function markInterruptedMessages(sessions: ChatSession[]): ChatSession[] {
+  const note = getInterruptedByCloseNote();
   return sessions.map((sess) => {
     let changed = false;
     const nextMessages = sess.messages.map((msg) => {
@@ -62,10 +75,10 @@ export function markInterruptedMessages(sessions: ChatSession[]): ChatSession[] 
       }
       changed = true;
       const nextText = msg.text
-        ? msg.text.includes(INTERRUPTED_BY_CLOSE_NOTE)
+        ? msg.text.includes(note)
           ? msg.text
-          : `${msg.text}\n\n${INTERRUPTED_BY_CLOSE_NOTE}`
-        : INTERRUPTED_BY_CLOSE_NOTE;
+          : `${msg.text}\n\n${note}`
+        : note;
       return {
         ...msg,
         running: false,
@@ -80,7 +93,7 @@ function sanitizeLoadedSession(raw: Partial<ChatSession>, index: number): ChatSe
   const messages = Array.isArray(raw.messages) ? raw.messages : [];
   return {
     id: typeof raw.id === 'string' && raw.id ? raw.id : `session-restored-${index}`,
-    title: typeof raw.title === 'string' && raw.title ? raw.title : '新对话',
+    title: typeof raw.title === 'string' && raw.title ? raw.title : getT()('runtime.session.newChat'),
     updatedAt: typeof raw.updatedAt === 'number' ? raw.updatedAt : Date.now(),
     messages,
     groupId: typeof raw.groupId === 'number' ? raw.groupId : null,

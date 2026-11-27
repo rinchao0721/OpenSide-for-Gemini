@@ -12,6 +12,7 @@ import {
   revokeBridgeClient as revokeBridgeClientRuntime,
   updateBridgeConfig
 } from '../../lib/chrome';
+import { getT } from '../../i18n';
 import { buildBridgeStatePatch } from './settingsPersistence';
 import type {
   SettingsCommitFn,
@@ -64,7 +65,7 @@ export function createProfileAndBridgeActions(
       const created: AgentProfile = {
         ...structuredClone(base),
         id: newId,
-        name: name?.trim() || `自定义方案 ${count}`
+        name: name?.trim() || getT()('runtime.settings.customProfileName', { count })
       };
       void commit((s) => ({
         profiles: [...s.profiles, created],
@@ -81,7 +82,9 @@ export function createProfileAndBridgeActions(
       const cloned: AgentProfile = {
         ...structuredClone(base),
         id: newId,
-        name: customName?.trim() || `${base.name} (副本)`
+        name:
+          customName?.trim() ||
+          getT()('runtime.settings.profileCopyName', { name: base.name })
       };
       void commit((s) => ({
         profiles: [...s.profiles, cloned],
@@ -204,7 +207,7 @@ export function createProfileAndBridgeActions(
 
     setBridgeWsPort: async (wsPort) => {
       if (!Number.isInteger(wsPort) || wsPort < 1024 || wsPort > 65535) {
-        return { ok: false, error: '端口号须为 1024 至 65535 之间的整数' };
+        return { ok: false, error: getT()('runtime.settings.invalidWsPort') };
       }
       await commit((s) => ({
         mcpBridgeStatus: { ...s.mcpBridgeStatus, wsPort },
@@ -260,7 +263,11 @@ export function createProfileAndBridgeActions(
     pingMcpServer: async (serverId) => {
       const target = get().mcpServers.find((srv) => srv.id === serverId);
       if (!target) {
-        return { ok: false, latencyMs: 0, error: '未找到指定的 MCP 服务' };
+        return {
+          ok: false,
+          latencyMs: 0,
+          error: getT()('runtime.settings.mcpServerNotFound')
+        };
       }
 
       const res = await pingExternalMcpServer(target);
@@ -269,7 +276,7 @@ export function createProfileAndBridgeActions(
         if (res.ok) {
           delete nextErrors[serverId];
         } else {
-          nextErrors[serverId] = res.error || '连接失败';
+          nextErrors[serverId] = res.error || getT()('runtime.settings.mcpConnectFailed');
         }
         return {
           mcpServerErrors: nextErrors,

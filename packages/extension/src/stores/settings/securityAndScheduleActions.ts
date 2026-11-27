@@ -1,4 +1,5 @@
 import type { ScheduledTaskItem } from '@gemini-chrome/shared';
+import { getT } from '../../i18n';
 import { syncScheduledTasks } from '../../lib/chrome';
 import {
   formatScheduledTaskCronLabel,
@@ -150,7 +151,7 @@ export function createSecurityAndScheduleActions(
         {
           ...item,
           id,
-          lastRunAt: '尚未执行',
+          lastRunAt: getT()('runtime.settings.taskNotRunYet'),
           cronLabel: item.cronLabel?.trim() || formatScheduledTaskCronLabel(item)
         },
         get().scheduledTasks.length
@@ -194,7 +195,7 @@ export function createSecurityAndScheduleActions(
 
     recordScheduledTaskRun: (taskId, result) => {
       const ts = result.timestamp ?? Date.now();
-      let formattedTime = '刚刚';
+      let formattedTime = getT()('runtime.settings.justNow');
       try {
         formattedTime = new Date(ts).toLocaleString('zh-CN', { hour12: false });
       } catch {

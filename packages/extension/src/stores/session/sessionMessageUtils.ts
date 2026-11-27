@@ -6,13 +6,14 @@ import type {
   LlmMessage
 } from '@gemini-chrome/shared';
 import { formatTabGroupTitle } from '../../engine/tabGroupManager';
+import { getT } from '../../i18n';
 import { useSettingsStore } from '../settingsStore';
 
 export function createInitialSessions(): ChatSession[] {
   return [
     {
       id: 'session-default',
-      title: '新对话',
+      title: getT()('runtime.session.newChat'),
       updatedAt: Date.now(),
       messages: [],
       groupId: null,

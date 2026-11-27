@@ -114,7 +114,9 @@ export function SidepanelApp() {
     const onPageHide = () => {
       const store = useSessionStore.getState();
       if (store.agentRunning) {
-        store.stopAgentRun('任务因面板关闭而中断');
+        store.stopAgentRun(getT()('runtime.session.interruptedByPanelClose'), {
+          useReasonAsMessageText: true
+        });
       }
       void store.flushPersistence();
     };
@@ -299,13 +301,13 @@ export function SidepanelApp() {
     activeSessionId === DRAFT_SESSION_ID
       ? {
           id: DRAFT_SESSION_ID,
-          title: '新对话',
+          title: t('runtime.session.newChat'),
           updatedAt: 0,
           messages: []
         }
       : (sessions.find((s) => s.id === activeSessionId) ?? {
           id: DRAFT_SESSION_ID,
-          title: '新对话',
+          title: t('runtime.session.newChat'),
           updatedAt: 0,
           messages: []
         });

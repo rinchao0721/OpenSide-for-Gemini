@@ -22,6 +22,7 @@ import {
   resolveProviderAndModel,
   runAgentLoop
 } from '../../llm';
+import { getT } from '../../i18n';
 import { useSettingsStore } from '../settingsStore';
 import { buildAgentRunCallbacks } from './agentRunCallbacks';
 import { convertChatMessagesToLlmMessages } from './sessionMessageUtils';
@@ -75,7 +76,8 @@ export function createAgentExecutionActions(params: {
   } = params;
 
   return {
-    stopAgentRun: (reasonText) => {
+    stopAgentRun: (reasonText, options) => {
+      const t = getT();
       if (activeAgentAbortController) {
         activeAgentAbortController.abort();
         activeAgentAbortController = null;
@@ -121,9 +123,9 @@ export function createAgentExecutionActions(params: {
                             running: false,
                             text:
                               m.text ||
-                              (reasonText && reasonText.includes('关闭')
+                              (options?.useReasonAsMessageText && reasonText
                                 ? reasonText
-                                : '任务已停止。')
+                                : t('runtime.session.taskStopped'))
                           }
                         : m
                     )
@@ -139,11 +141,12 @@ export function createAgentExecutionActions(params: {
     },
 
     sendUserPrompt: async (rawText, options) => {
+      const t = getT();
       const text = rawText.trim();
       if (!text) return false;
       if (get().agentRunning || get().runningSessionId !== null) {
         if (get().runningSessionId !== get().activeSessionId) {
-          get().showToast('另一个标签组的任务正在运行，可先停止后再发起');
+          get().showToast(t('runtime.session.otherGroupRunning'));
         }
         return false;
       }
@@ -158,7 +161,9 @@ export function createAgentExecutionActions(params: {
           tabInfo.domain
         );
         if (!domainCheck.ok) {
-          get().showToast(domainCheck.reason || '当前站点与该快捷指令绑定域名不匹配');
+          get().showToast(
+            domainCheck.reason || t('runtime.session.shortcutDomainMismatch')
+          );
           return false;
         }
         settings.incrementShortcutRunCount(matchedShortcut.shortcut.id);
@@ -170,7 +175,7 @@ export function createAgentExecutionActions(params: {
         const createdId = `session-${Date.now().toString(36)}`;
         const created: ChatSession = {
           id: createdId,
-          title: '新对话',
+          title: t('runtime.session.newChat'),
           updatedAt: Date.now(),
           messages: [],
           groupId: null,
@@ -235,7 +240,9 @@ export function createAgentExecutionActions(params: {
         appendMessage(sessionId, {
           id: guideId,
           role: 'assistant',
-          text: `当前方案「${profile.name}」绑定的模型尚未启用或不可用。\n请在配置中心启用对应服务商与模型后再发起对话。`,
+          text: t('runtime.session.modelUnavailableGuide', {
+            profileName: profile.name
+          }),
           createdAt: Date.now()
         });
         set((s) => ({
@@ -250,7 +257,9 @@ export function createAgentExecutionActions(params: {
         appendMessage(sessionId, {
           id: guideId,
           role: 'assistant',
-          text: `${cred.reason ?? '服务商凭证未就绪'}。\n请先在配置中心填写有效 API Key 或代理地址后重试。`,
+          text: t('runtime.session.credentialsGuide', {
+            reason: cred.reason ?? t('runtime.session.credentialsNotReadyFallback')
+          }),
           createdAt: Date.now()
         });
         set((s) => ({
@@ -317,7 +326,7 @@ export function createAgentExecutionActions(params: {
       void sendRuntimeMessage({
         type: 'VISUAL_INDICATOR_START',
         tabId: targetTabId,
-        statusText: 'Gemini 正在思考与规划'
+        statusText: t('runtime.session.indicatorThinking')
       });
 
       try {
@@ -336,7 +345,7 @@ export function createAgentExecutionActions(params: {
           executeTool: (req) => executeEngineTool(req),
           onAllowDomain: async (domain) => {
             await useSettingsStore.getState().addAllowedDomain(domain);
-            get().showToast(`已将 ${domain} 写入站点白名单`);
+            get().showToast(t('runtime.session.domainWhitelisted', { domain }));
           },
           signal: controller.signal,
           callbacks: buildAgentRunCallbacks({
@@ -371,7 +380,7 @@ export function createAgentExecutionActions(params: {
         const elapsedSec = ((Date.now() - thinkingStartedAt) / 1000).toFixed(1);
         updateMessageById(sessionId, assistantMsgId, (msg) => {
           const nextThinking =
-            msg.thinking && msg.thinking.durationLabel === '思考中...'
+            msg.thinking && !/^\d+(\.\d+)?s$/.test(msg.thinking.durationLabel)
               ? { ...msg.thinking, durationLabel: `${elapsedSec}s` }
               : msg.thinking;
 
@@ -381,7 +390,7 @@ export function createAgentExecutionActions(params: {
                 ...msg,
                 running: false,
                 thinking: nextThinking,
-                text: msg.text || '任务已停止。'
+                text: msg.text || t('runtime.session.taskStopped')
               };
             }
             return {
@@ -389,8 +398,13 @@ export function createAgentExecutionActions(params: {
               running: false,
               thinking: nextThinking,
               text: msg.text
-                ? `${msg.text}\n\n执行中断：${runResult.error ?? '未知错误'}`
-                : `执行失败：${runResult.error ?? '请检查模型服务配置或网络连通性。'}`
+                ? t('runtime.session.executionInterrupted', {
+                    prefix: msg.text,
+                    error: runResult.error ?? t('runtime.session.unknownError')
+                  })
+                : t('runtime.session.executionFailed', {
+                    error: runResult.error ?? t('runtime.session.checkConfigOrNetwork')
+                  })
             };
           }
 
@@ -398,7 +412,7 @@ export function createAgentExecutionActions(params: {
             ...msg,
             running: false,
             thinking: nextThinking,
-            text: runResult.finalText || msg.text || '任务已执行完成。'
+            text: runResult.finalText || msg.text || t('runtime.session.taskCompleted')
           };
         });
 
@@ -406,7 +420,7 @@ export function createAgentExecutionActions(params: {
           !runResult.ok &&
           runResult.stopReason === 'error' &&
           runResult.error &&
-          /401|403|Key|凭证|Token/i.test(runResult.error)
+          /401|403|Key|凭证|credential|Token/i.test(runResult.error)
         ) {
           set((s) => ({
             credentialGuideMessageIds: [
@@ -420,7 +434,7 @@ export function createAgentExecutionActions(params: {
         updateMessageById(sessionId, assistantMsgId, (msg) => ({
           ...msg,
           running: false,
-          text: msg.text || `推理过程中发生异常：${message}`
+          text: msg.text || t('runtime.session.executionException', { message })
         }));
       } finally {
         if (activeAgentAbortController === controller) {
@@ -445,11 +459,12 @@ export function createAgentExecutionActions(params: {
     },
 
     compactActiveSession: async () => {
+      const t = getT();
       if (get().compactingSession || get().agentRunning) return;
       const sessionId = get().activeSessionId;
       const currentSession = get().sessions.find((s) => s.id === sessionId);
       if (!currentSession || currentSession.messages.length === 0) {
-        get().showToast('当前会话暂无可压缩的消息');
+        get().showToast(t('runtime.session.compactNoMessages'));
         return;
       }
 
@@ -462,7 +477,7 @@ export function createAgentExecutionActions(params: {
         profile.roles.navigator
       );
       if (!resolved) {
-        get().showToast('请先在配置中心启用主模型');
+        get().showToast(t('runtime.session.compactEnableModelFirst'));
         return;
       }
       const cred = checkProviderCredentials(resolved.provider);
@@ -471,7 +486,9 @@ export function createAgentExecutionActions(params: {
         appendMessage(sessionId, {
           id: guideId,
           role: 'assistant',
-          text: `无法压缩对话历史：${cred.reason ?? '服务商凭证未配置'}。\n请前往配置中心完成配置后重试。`,
+          text: t('runtime.session.compactCredentialsGuide', {
+            reason: cred.reason ?? t('runtime.session.compactCredentialsNotConfigured')
+          }),
           createdAt: Date.now()
         });
         set((s) => ({
@@ -485,7 +502,7 @@ export function createAgentExecutionActions(params: {
         new Set(get().credentialGuideMessageIds)
       );
       if (llmMessages.length === 0) {
-        get().showToast('当前会话暂无有效文本历史');
+        get().showToast(t('runtime.session.compactNoTextHistory'));
         return;
       }
 
@@ -508,7 +525,7 @@ export function createAgentExecutionActions(params: {
                     {
                       id: `msg-compact-${now}`,
                       role: 'assistant',
-                      text: `【会话上下文已压缩摘要】\n${summary}`,
+                      text: t('runtime.session.compactSummaryPrefix', { summary }),
                       createdAt: now
                     }
                   ]
@@ -516,16 +533,17 @@ export function createAgentExecutionActions(params: {
           )
         }));
         schedulePersist();
-        get().showToast('会话上下文已压缩为精炼摘要');
+        get().showToast(t('runtime.session.compactSuccess'));
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
-        get().showToast(`压缩摘要失败：${msg}`);
+        get().showToast(t('runtime.session.compactFailed', { message: msg }));
       } finally {
         set({ compactingSession: false });
       }
     },
 
     updatePlanState: (messageId, nextState) => {
+      const t = getT();
       const sessionId = get().runningSessionId ?? get().activeSessionId;
       updateMessageById(sessionId, messageId, (msg) =>
         msg.plan
@@ -545,9 +563,9 @@ export function createAgentExecutionActions(params: {
         });
       }
       if (nextState === 'approved') {
-        get().showToast('已批准执行计划');
+        get().showToast(t('runtime.session.planApprovedToast'));
       } else if (nextState === 'rejected') {
-        get().showToast('请在下方输入对计划的调整要求');
+        get().showToast(t('runtime.session.planRejectedToast'));
       }
     },
 
@@ -573,7 +591,7 @@ export function createAgentExecutionActions(params: {
 
     handleExternalUserStop: () => {
       if (get().agentRunning) {
-        get().stopAgentRun('已通过网页悬浮停止按钮中止当前推理');
+        get().stopAgentRun(getT()('runtime.session.abortedByFloatingStop'));
       }
     }
   };

@@ -5,6 +5,7 @@ import type {
   PlanStep,
   ToolCallRecord
 } from '@gemini-chrome/shared';
+import { getT } from '../../i18n';
 import { sendRuntimeMessage } from '../../lib/chrome';
 import { splitThinkingSteps } from './sessionMessageUtils';
 import type { SessionSetFn } from './sessionTypes';
@@ -54,7 +55,7 @@ export function buildAgentRunCallbacks(params: AgentRunCallbackParams) {
         type: 'VISUAL_INDICATOR_STATE',
         tabId: targetTabId,
         phase: 'working',
-        statusText: `Gemini 正在执行 (${step}/${maxSteps})`
+        statusText: getT()('runtime.session.indicatorStep', { step, maxSteps })
       });
     },
 
@@ -65,7 +66,7 @@ export function buildAgentRunCallbacks(params: AgentRunCallbackParams) {
         (msg) => ({
           ...msg,
           thinking: {
-            durationLabel: '思考中...',
+            durationLabel: getT()('runtime.session.thinking'),
             steps: splitThinkingSteps(fullText)
           }
         }),
@@ -82,7 +83,7 @@ export function buildAgentRunCallbacks(params: AgentRunCallbackParams) {
           ...msg,
           text: fullText,
           thinking:
-            msg.thinking && msg.thinking.durationLabel === '思考中...'
+            msg.thinking && !/^\d+(\.\d+)?s$/.test(msg.thinking.durationLabel)
               ? { ...msg.thinking, durationLabel: `${elapsedSec}s` }
               : msg.thinking
         }),
@@ -106,7 +107,7 @@ export function buildAgentRunCallbacks(params: AgentRunCallbackParams) {
         type: 'VISUAL_INDICATOR_STATE',
         tabId: targetTabId,
         phase: 'waiting_permission',
-        statusText: '等待批准执行计划'
+        statusText: getT()('runtime.session.indicatorWaitingPlan')
       });
 
       const decisionResult = await new Promise<{
@@ -128,7 +129,7 @@ export function buildAgentRunCallbacks(params: AgentRunCallbackParams) {
           type: 'VISUAL_INDICATOR_STATE',
           tabId: targetTabId,
           phase: 'working',
-          statusText: 'Gemini 正在操作此页面'
+          statusText: getT()('runtime.session.indicatorOperating')
         });
       }
       return decisionResult;
@@ -167,7 +168,7 @@ export function buildAgentRunCallbacks(params: AgentRunCallbackParams) {
         type: 'VISUAL_INDICATOR_STATE',
         tabId: targetTabId,
         phase: 'waiting_permission',
-        statusText: '等待您的确认'
+        statusText: getT()('runtime.session.indicatorWaitingConfirm')
       });
 
       const decision = await new Promise<PermissionDecision>((resolve) => {
@@ -186,7 +187,7 @@ export function buildAgentRunCallbacks(params: AgentRunCallbackParams) {
           type: 'VISUAL_INDICATOR_STATE',
           tabId: targetTabId,
           phase: 'working',
-          statusText: 'Gemini 正在操作此页面'
+          statusText: getT()('runtime.session.indicatorOperating')
         });
       }
       return decision;

@@ -5,6 +5,7 @@ import type {
   ChatSession,
   SidepanelLifecyclePortMessage
 } from '@gemini-chrome/shared';
+import { getT } from '../i18n';
 import { getActiveTabInfo } from '../lib/chrome';
 import { createAgentExecutionActions } from './session/agentExecutionActions';
 import {
@@ -203,7 +204,7 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
       if (!emptyDefault) {
         const newSession: ChatSession = {
           id: targetId,
-          title: '新对话',
+          title: getT()('runtime.session.newChat'),
           updatedAt: Date.now(),
           messages: [],
           groupId: null,
@@ -251,7 +252,9 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
       if (matchedIds.length === 0) return;
 
       if (state.runningSessionId && matchedIds.includes(state.runningSessionId)) {
-        get().stopAgentRun('标签组已关闭，当前任务已中止');
+        get().stopAgentRun(getT()('runtime.session.abortedByGroupClose'), {
+          useReasonAsMessageText: true
+        });
       }
 
       set((s) => ({
@@ -282,7 +285,7 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
       const newId = `session-${Date.now().toString(36)}`;
       const newSession: ChatSession = {
         id: newId,
-        title: '新对话',
+        title: getT()('runtime.session.newChat'),
         updatedAt: Date.now(),
         messages: [],
         groupId: null,
@@ -298,7 +301,7 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
 
     deleteSession: (sessionId) => {
       if (get().runningSessionId === sessionId) {
-        get().stopAgentRun('已删除当前会话，推理任务已中止');
+        get().stopAgentRun(getT()('runtime.session.abortedBySessionDelete'));
       }
       set((s) => {
         const remaining = s.sessions.filter((sess) => sess.id !== sessionId);

@@ -1,4 +1,5 @@
 import type { WorkflowRecordingState } from '@gemini-chrome/shared';
+import { getT } from '../../i18n';
 import {
   executeEngineTool,
   exportSessionGif,
@@ -32,7 +33,7 @@ export function createWorkflowAndMediaActions(
     capturePageAttachment: async () => {
       const tabInfo = await get().refreshActiveTab();
       if (!hasChromeRuntime() || !tabInfo.injectable) {
-        get().showToast('当前页面受限或暂不支持截屏，无法附加截图');
+        get().showToast(getT()('runtime.session.screenshotRestricted'));
         return;
       }
 
@@ -56,11 +57,11 @@ export function createWorkflowAndMediaActions(
             }
           ]
         }));
-        get().showToast('已捕获当前标签页真实截图');
+        get().showToast(getT()('runtime.session.screenshotCaptured'));
         return;
       }
 
-      get().showToast(res.error || '当前页面受限或暂不支持截屏，无法附加截图');
+      get().showToast(res.error || getT()('runtime.session.screenshotRestricted'));
     },
 
     removeAttachment: (attachmentId) => {
@@ -108,10 +109,10 @@ export function createWorkflowAndMediaActions(
           recordingWorkflow: true,
           pendingRecordedDraft: null
         });
-        get().showToast('已开始录制页面操作流程');
+        get().showToast(getT()('runtime.session.recordingStarted'));
         return { ok: true };
       }
-      const errMsg = res.error || '无法启动操作录制';
+      const errMsg = res.error || getT()('runtime.session.recordingStartFailed');
       get().showToast(errMsg);
       return { ok: false, error: errMsg };
     },
@@ -132,7 +133,7 @@ export function createWorkflowAndMediaActions(
       });
 
       if (!res.ok) {
-        get().showToast(res.error || '停止操作录制失败');
+        get().showToast(res.error || getT()('runtime.session.recordingStopFailed'));
         return res;
       }
 
@@ -148,7 +149,7 @@ export function createWorkflowAndMediaActions(
         });
       } else {
         set({ pendingRecordedDraft: null });
-        get().showToast('已停止录制，未捕获到可保存的操作步骤');
+        get().showToast(getT()('runtime.session.recordingNoSteps'));
       }
       return res;
     },
@@ -160,12 +161,10 @@ export function createWorkflowAndMediaActions(
     exportRecordedGif: async (sessionId) => {
       const res = await exportSessionGif(sessionId ?? get().activeSessionId);
       if (res.ok) {
-        get().showToast('已生成操作回放 GIF 并在新标签页打开');
+        get().showToast(getT()('runtime.session.gifExported'));
         return true;
       }
-      get().showToast(
-        res.error || '暂无可导出的录制帧，请先执行操作或使用 GIF 工具录制帧'
-      );
+      get().showToast(res.error || getT()('runtime.session.gifNoFrames'));
       return false;
     }
   };

@@ -138,7 +138,7 @@ export const ComposerBar = forwardRef<ComposerHandle>(function ComposerBar(
           const state = useSessionStore.getState();
           if (state.agentRunning || state.runningSessionId !== null) {
             if (state.runningSessionId !== state.activeSessionId) {
-              state.showToast('另一个标签组的任务正在运行，可先停止后再发起');
+              state.showToast(getT()('runtime.session.otherGroupRunning'));
             }
             return true;
           }

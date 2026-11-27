@@ -4,14 +4,15 @@ import {
   SESSIONS_STORAGE_KEY,
   type ChatSession
 } from '@gemini-chrome/shared';
+import { getT } from '../../i18n';
 import * as chromeLib from '../../lib/chrome';
 import * as llmModule from '../../llm';
 import {
-  ATTACHMENT_PREVIEW_OMITTED_PLACEHOLDER,
-  INTERRUPTED_BY_CLOSE_NOTE,
   MAX_MESSAGES_PER_SESSION,
   MAX_PERSISTED_SESSIONS,
-  SCREENSHOT_OMITTED_PLACEHOLDER,
+  getAttachmentPreviewOmittedPlaceholder,
+  getInterruptedByCloseNote,
+  getScreenshotOmittedPlaceholder,
   loadPersistedSessions,
   prepareSessionsForStorage,
   savePersistedSessions
@@ -84,7 +85,7 @@ describe('sessionStore 纯净会话、持久化与标签组绑定', () => {
     await useSessionStore.getState().capturePageAttachment();
     const state = useSessionStore.getState();
     expect(state.attachments).toEqual([]);
-    expect(state.toastMessage).toBe('当前页面受限或暂不支持截屏，无法附加截图');
+    expect(state.toastMessage).toBe(getT()('runtime.session.screenshotRestricted'));
   });
 
   it('持久化应剥离截图与附件 data URL、限制 50 会话与 200 消息', () => {
@@ -124,10 +125,10 @@ describe('sessionStore 纯净会话、持久化与标签组绑定', () => {
 
     const lastMsg = prepared[0].messages[prepared[0].messages.length - 1];
     expect(lastMsg.attachments?.[0].previewUrl).toBe(
-      ATTACHMENT_PREVIEW_OMITTED_PLACEHOLDER
+      getAttachmentPreviewOmittedPlaceholder()
     );
     expect(lastMsg.toolCalls?.[0].screenshotDataUrl).toBe(
-      SCREENSHOT_OMITTED_PLACEHOLDER
+      getScreenshotOmittedPlaceholder()
     );
   });
 
@@ -222,7 +223,7 @@ describe('sessionStore 纯净会话、持久化与标签组绑定', () => {
 
     const loaded = await loadPersistedSessions();
     expect(loaded?.sessions[0].messages[1].running).toBe(false);
-    expect(loaded?.sessions[0].messages[1].text).toContain(INTERRUPTED_BY_CLOSE_NOTE);
+    expect(loaded?.sessions[0].messages[1].text).toContain(getInterruptedByCloseNote());
 
     await useSessionStore.getState().hydrateSessions({ ensureGroupOnLoad: false });
     const sessions = useSessionStore.getState().sessions;
@@ -293,7 +294,7 @@ describe('sessionStore 纯净会话、持久化与标签组绑定', () => {
     expect(accepted).toBe(false);
     expect(runLoopSpy).not.toHaveBeenCalled();
     expect(useSessionStore.getState().toastMessage).toBe(
-      '另一个标签组的任务正在运行，可先停止后再发起'
+      getT()('runtime.session.otherGroupRunning')
     );
   });
 });

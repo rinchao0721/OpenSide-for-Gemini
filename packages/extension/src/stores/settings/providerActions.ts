@@ -8,6 +8,7 @@ import {
   fetchProviderModels as fetchProviderModelsRemote,
   pingProvider as pingProviderRemote
 } from '../../llm';
+import { getT } from '../../i18n';
 import { inferModelCapabilities } from '../../llm/providers/shared';
 import {
   buildInitialModelsForCustom,
@@ -65,7 +66,8 @@ export function createProviderActions(
         `custom-${protocol}`,
         existing.map((p) => p.id)
       );
-      const baseName = input?.name?.trim() || '自定义';
+      const baseName =
+        input?.name?.trim() || getT()('runtime.settings.customProviderName');
       const name = buildUniqueName(
         baseName,
         existing.map((p) => p.name)
@@ -180,7 +182,12 @@ export function createProviderActions(
     fetchProviderModels: async (providerId) => {
       const prov = get().providers.find((p) => p.id === providerId);
       if (!prov) {
-        return { ok: false, added: 0, total: 0, error: '未找到指定服务商' };
+        return {
+          ok: false,
+          added: 0,
+          total: 0,
+          error: getT()('runtime.settings.providerNotFound')
+        };
       }
 
       const res = await fetchProviderModelsRemote(prov);
@@ -189,7 +196,7 @@ export function createProviderActions(
           ok: false,
           added: 0,
           total: prov.models.length,
-          error: res.error || '拉取模型列表失败'
+          error: res.error || getT()('runtime.settings.fetchModelsFailed')
         };
       }
 
@@ -239,7 +246,11 @@ export function createProviderActions(
     pingProvider: async (providerId) => {
       const prov = get().providers.find((p) => p.id === providerId);
       if (!prov) {
-        return { ok: false, ms: 0, error: '未找到指定服务商' };
+        return {
+          ok: false,
+          ms: 0,
+          error: getT()('runtime.settings.providerNotFound')
+        };
       }
 
       const res = await pingProviderRemote(prov);

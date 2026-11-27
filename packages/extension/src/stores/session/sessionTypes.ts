@@ -74,7 +74,10 @@ export interface SessionStoreState {
     text: string,
     options?: { onAccepted?: () => void }
   ) => Promise<boolean>;
-  stopAgentRun: (reasonText?: string) => void;
+  stopAgentRun: (
+    reasonText?: string,
+    options?: { useReasonAsMessageText?: boolean }
+  ) => void;
   compactActiveSession: () => Promise<void>;
   updatePlanState: (messageId: string, state: PlanApprovalState) => void;
   resolvePermissionDecision: (messageId: string, decision: PermissionDecision) => void;
