@@ -16,7 +16,7 @@ export interface McpServerEntry {
   lastCheckedMs?: number;
 }
 
-// 标准 Cline/Claude 兼容的 mcpServers JSON 结构
+// 标准 MCP 客户端兼容的 mcpServers JSON 结构
 export interface McpServersJson {
   mcpServers: Record<
     string,

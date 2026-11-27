@@ -179,12 +179,40 @@ function parseImageAttachmentPart(att: ChatAttachment): LlmContentPart {
   };
 }
 
-function convertChatMessagesToLlmMessages(messages: ChatMessage[]): LlmMessage[] {
-  const firstUserIdx = messages.findIndex((m) => m.role === 'user');
+export function convertChatMessagesToLlmMessages(
+  messages: ChatMessage[],
+  excludedIds?: ReadonlySet<string>
+): LlmMessage[] {
+  const filtered = excludedIds
+    ? messages.filter((m) => !excludedIds.has(m.id))
+    : messages;
+
+  const firstUserIdx = filtered.findIndex((m) => m.role === 'user');
   if (firstUserIdx === -1) return [];
 
-  const sliced = messages.slice(firstUserIdx);
   const result: LlmMessage[] = [];
+
+  // 保留压缩摘要作为首条上下文，避免切片跳过前序 assistant 摘要消息
+  const compactText = filtered
+    .slice(0, firstUserIdx)
+    .filter((m) => m.id.startsWith('msg-compact-'))
+    .map((m) => m.text.trim())
+    .filter(Boolean)
+    .join('\n\n');
+
+  if (compactText) {
+    result.push({
+      role: 'user',
+      parts: [
+        {
+          type: 'text',
+          text: `以下是先前对话的压缩摘要，请在此上下文基础上继续协助：\n${compactText}`
+        }
+      ]
+    });
+  }
+
+  const sliced = filtered.slice(firstUserIdx);
 
   for (const msg of sliced) {
     const parts: LlmContentPart[] = [];
@@ -540,7 +568,8 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
       const currentSession =
         get().sessions.find((s) => s.id === sessionId) ?? get().sessions[0];
       const llmMessages = convertChatMessagesToLlmMessages(
-        currentSession.messages
+        currentSession.messages,
+        new Set(get().credentialGuideMessageIds)
       );
 
       const controller = new AbortController();
@@ -821,7 +850,10 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
         return;
       }
 
-      const llmMessages = convertChatMessagesToLlmMessages(currentSession.messages);
+      const llmMessages = convertChatMessagesToLlmMessages(
+        currentSession.messages,
+        new Set(get().credentialGuideMessageIds)
+      );
       if (llmMessages.length === 0) {
         get().showToast('当前会话暂无有效文本历史');
         return;
