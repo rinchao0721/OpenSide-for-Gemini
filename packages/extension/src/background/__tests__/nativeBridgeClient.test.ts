@@ -196,8 +196,11 @@ describe('nativeBridgeClient', () => {
     expect(client.resolvePairingDecision('pair-1', true, 'GMC-0000')).toBe(false);
     expect(client.getPairingInfo('pair-1')).toEqual(pairing);
 
-    // 正确配对码批准成功
-    const resolved = client.resolvePairingDecision('pair-1', true, 'GMC-4829');
+    expect(client.resolvePairingDecision('pair-1', true, '   ')).toBe(false);
+    expect(client.resolvePairingDecision('pair-1', true, '4828')).toBe(false);
+
+    // 小写与仅数字输入按同一配对码处理
+    const resolved = client.resolvePairingDecision('pair-1', true, ' gmc-4829 ');
     expect(resolved).toBe(true);
     expect(client.getPairingInfo('pair-1')).toBeNull();
     expect(mockPort.postedMessages).toContainEqual({

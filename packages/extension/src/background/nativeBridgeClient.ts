@@ -44,6 +44,12 @@ function constantTimeEqual(a: string, b: string): boolean {
   return diff === 0;
 }
 
+// 宿主配对码格式为 GMC-1234，兼容小写与仅输入数字
+function normalizePairCode(code: string): string {
+  const upper = code.trim().toUpperCase().replace(/\s+/g, '');
+  return /^\d+$/.test(upper) ? `GMC-${upper}` : upper;
+}
+
 function generateUniqueId(prefix: string): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return `${prefix}-${crypto.randomUUID()}`;
@@ -619,8 +625,12 @@ export class NativeBridgeClient {
     }
     if (approved) {
       const pending = this.getPairingInfo(normalizedId);
-      const inputCode = pairCode?.trim() ?? '';
-      if (!pending || !inputCode || !constantTimeEqual(pending.pairCode, inputCode)) {
+      const inputCode = normalizePairCode(pairCode ?? '');
+      if (
+        !pending ||
+        !inputCode ||
+        !constantTimeEqual(normalizePairCode(pending.pairCode), inputCode)
+      ) {
         return false;
       }
     }
