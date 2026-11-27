@@ -16,6 +16,7 @@ const PROTOCOL_LABELS: Record<ProviderConfig['protocol'], string> = {
   'gemini-api': 'Gemini REST',
   'vertex-ai': 'Vertex AI',
   'openai-compat': 'OpenAI Chat',
+  'anthropic-compat': 'Anthropic 兼容',
   'gemini-cli': 'Native Messaging',
   'gemini-web-experimental': 'Web Session'
 };
@@ -28,6 +29,8 @@ function getProviderShort(prov: ProviderConfig): string {
       return 'VX';
     case 'openai-compat':
       return prov.isBuiltin ? 'OA' : '自';
+    case 'anthropic-compat':
+      return 'AN';
     case 'gemini-cli':
       return 'CL';
     case 'gemini-web-experimental':
