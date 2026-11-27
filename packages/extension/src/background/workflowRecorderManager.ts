@@ -167,6 +167,8 @@ class WorkflowRecorderManager {
       return { ok: false, error: '未找到可录制的活动标签页' };
     }
 
+    const { security } = await loadSecurityAndProfile();
+
     // 若从配置中心等扩展自身页发起录制，自动切换到最近访问的普通网页标签页
     const initialUrl = tab.url ?? tab.pendingUrl ?? '';
     if (initialUrl.startsWith('chrome-extension://') && typeof chrome !== 'undefined' && chrome.tabs?.query) {
@@ -179,7 +181,7 @@ class WorkflowRecorderManager {
           return (
             typeof item.id === 'number' &&
             Boolean(candidateUrl) &&
-            !isRestrictedBrowserUrl(candidateUrl)
+            !isRestrictedBrowserUrl(candidateUrl, security)
           );
         })
         .sort((a, b) => (b.lastAccessed ?? 0) - (a.lastAccessed ?? 0));
@@ -202,9 +204,8 @@ class WorkflowRecorderManager {
     }
 
     const url = tab.url ?? tab.pendingUrl ?? '';
-    const { security } = await loadSecurityAndProfile();
 
-    if (isRestrictedBrowserUrl(url)) {
+    if (isRestrictedBrowserUrl(url, security)) {
       return {
         ok: false,
         error: `受限浏览器页面不支持工作流录制: ${url || '空白页'}`
@@ -310,7 +311,7 @@ class WorkflowRecorderManager {
     const url = tab.url ?? changeInfo.url ?? '';
     const { security } = await loadSecurityAndProfile();
 
-    if (isRestrictedBrowserUrl(url)) {
+    if (isRestrictedBrowserUrl(url, security)) {
       this.state.recording = false;
       this.state.tabId = null;
       this.broadcastState();

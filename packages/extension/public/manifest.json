@@ -65,11 +65,5 @@
     "stop-agent": {
       "description": "停止当前正在运行的任务"
     }
-  },
-  "web_accessible_resources": [
-    {
-      "resources": ["pairing.html", "blocked.html", "gif_viewer.html"],
-      "matches": ["<all_urls>"]
-    }
-  ]
+  }
 }

@@ -2,6 +2,7 @@ import type {
   AccessibilityTreeOptions,
   AccessibilityTreeResult
 } from '@gemini-chrome/shared';
+import { isSensitiveElement } from './sensitiveField';
 
 const VISUAL_INDICATOR_HOST_ID = 'gemini-chrome-visual-indicator-root';
 
@@ -37,12 +38,6 @@ const INTERACTIVE_ROLES = new Set([
   'file_input',
   'hidden_input'
 ]);
-
-const SENSITIVE_KEYWORD_RE =
-  /(?:password|passwd|pwd|secret|token|api[-_]?key|access[-_]?key|private[-_]?key|credit[-_]?card|card[-_]?number|cardnumber|cvv|cvc|otp|one[-_]?time[-_]?code|ssn|\bpin\b|密码|口令|密钥|信用卡|验证码)/i;
-
-const SENSITIVE_AUTOCOMPLETE_RE =
-  /(?:password|current-password|new-password|one-time-code|cc-)/i;
 
 export interface SemanticSearchMatch {
   refId: string;
@@ -216,33 +211,7 @@ function isInteractive(el: Element, role: string): boolean {
 }
 
 export function isSensitiveField(el: Element): boolean {
-  const tag = el.tagName.toLowerCase();
-  const isFormControl =
-    tag === 'input' ||
-    tag === 'textarea' ||
-    tag === 'select' ||
-    el.getAttribute('contenteditable') === 'true';
-  if (!isFormControl) return false;
-
-  const inputType = (el.getAttribute('type') ?? '').toLowerCase();
-  if (inputType === 'password' || inputType === 'hidden') {
-    return true;
-  }
-
-  const autocomplete = (el.getAttribute('autocomplete') ?? '').toLowerCase();
-  if (autocomplete && SENSITIVE_AUTOCOMPLETE_RE.test(autocomplete)) {
-    return true;
-  }
-
-  const hints = [
-    el.getAttribute('name') ?? '',
-    el.getAttribute('id') ?? '',
-    el.getAttribute('aria-label') ?? '',
-    el.getAttribute('placeholder') ?? '',
-    el.getAttribute('data-testid') ?? ''
-  ].join(' ');
-
-  return SENSITIVE_KEYWORD_RE.test(hints);
+  return isSensitiveElement(el);
 }
 
 function resolveLabelledBy(el: Element, doc: Document): string {

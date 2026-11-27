@@ -11,18 +11,21 @@ import { gifRecorder } from '../engine/gifRecorder';
 import { offscreenManager } from '../engine/offscreenManager';
 import {
   extractDomain,
-  isRestrictedBrowserUrl
+  isRestrictedBrowserUrl,
+  loadSecurityAndProfile
 } from '../engine/securityGuard';
+import type { SecurityConfig } from '@gemini-chrome/shared';
 import { tabGroupManager } from '../engine/tabGroupManager';
 import { toolRegistry } from '../engine/toolRegistry';
 import { registerLocalCliBridgeAdapter } from '../llm/providers/geminiCliProvider';
+import { authorizeRuntimeMessage } from './messageSecurity';
 import { nativeBridgeClient } from './nativeBridgeClient';
 import { schedulerManager } from './schedulerManager';
 import { workflowRecorderManager } from './workflowRecorderManager';
 
-function isInjectableUrl(url?: string): boolean {
+function isInjectableUrl(url?: string, security?: SecurityConfig): boolean {
   if (!url) return false;
-  return !isRestrictedBrowserUrl(url);
+  return !isRestrictedBrowserUrl(url, security);
 }
 
 async function queryActiveTab(): Promise<chrome.tabs.Tab | null> {
@@ -38,14 +41,17 @@ async function queryActiveTab(): Promise<chrome.tabs.Tab | null> {
 }
 
 async function buildActiveTabInfo(): Promise<ActiveTabInfo> {
-  const tab = await queryActiveTab();
+  const [tab, { security }] = await Promise.all([
+    queryActiveTab(),
+    loadSecurityAndProfile()
+  ]);
   const url = tab?.url ?? '';
   return {
     tabId: tab?.id ?? null,
     url,
     domain: extractDomain(url),
     title: tab?.title ?? '',
-    injectable: isInjectableUrl(url)
+    injectable: isInjectableUrl(url, security)
   };
 }
 
@@ -62,7 +68,8 @@ async function forwardToTargetTab(
       tab = await queryActiveTab();
     }
 
-    if (!tab?.id || !isInjectableUrl(tab.url)) {
+    const { security } = await loadSecurityAndProfile();
+    if (!tab?.id || !isInjectableUrl(tab.url, security)) {
       return;
     }
 
@@ -252,6 +259,12 @@ chrome.commands?.onCommand.addListener((command) => {
 chrome.runtime.onMessage.addListener(
   (message: ExtensionRuntimeMessage, sender, sendResponse) => {
     if (!message || typeof message !== 'object') {
+      return false;
+    }
+
+    const auth = authorizeRuntimeMessage(sender, message.type, chrome.runtime?.id);
+    if (!auth.allowed) {
+      sendResponse({ ok: false, error: '非法消息来源' });
       return false;
     }
 
@@ -525,12 +538,18 @@ chrome.runtime.onMessage.addListener(
     if (message.type === 'BRIDGE_PAIRING_DECISION') {
       const ok = nativeBridgeClient.resolvePairingDecision(
         message.requestId,
-        message.approved
+        message.approved,
+        message.pairCode
       );
       sendResponse(
         ok
           ? { ok: true }
-          : { ok: false, error: '未连接到本地桥接宿主或配对请求已失效' }
+          : {
+              ok: false,
+              error: message.approved
+                ? '配对码校验失败或请求已失效，请核对终端显示的配对码'
+                : '未连接到本地桥接宿主或配对请求已失效'
+            }
       );
       return false;
     }

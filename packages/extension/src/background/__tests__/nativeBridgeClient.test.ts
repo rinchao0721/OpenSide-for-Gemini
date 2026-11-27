@@ -189,9 +189,18 @@ describe('nativeBridgeClient', () => {
 
     expect(openPairingTab).toHaveBeenCalledWith(pairing);
     expect(client.getPairingInfo('pair-1')).toEqual(pairing);
-    expect(client.getPairingInfo()).toEqual(pairing);
+    expect(client.getPairingInfo()).toBeNull();
+    expect(client.getPairingInfo('   ')).toBeNull();
 
-    const resolved = client.resolvePairingDecision('pair-1', true);
+    // 错误配对码应拒绝批准且保留待审批请求
+    expect(client.resolvePairingDecision('pair-1', true, 'GMC-0000')).toBe(false);
+    expect(client.getPairingInfo('pair-1')).toEqual(pairing);
+
+    expect(client.resolvePairingDecision('pair-1', true, '   ')).toBe(false);
+    expect(client.resolvePairingDecision('pair-1', true, '4828')).toBe(false);
+
+    // 小写与仅数字输入按同一配对码处理
+    const resolved = client.resolvePairingDecision('pair-1', true, ' gmc-4829 ');
     expect(resolved).toBe(true);
     expect(client.getPairingInfo('pair-1')).toBeNull();
     expect(mockPort.postedMessages).toContainEqual({
@@ -199,6 +208,18 @@ describe('nativeBridgeClient', () => {
       requestId: 'pair-1',
       approved: true
     });
+
+    // 拒绝配对无需提供配对码
+    const pairingReject: BridgePairingRequest = {
+      requestId: 'pair-reject',
+      clientName: 'Untrusted',
+      pairCode: 'GMC-9999',
+      origin: 'stdio://local',
+      createdAt: Date.now()
+    };
+    mockPort.emitFromHost({ type: 'BRIDGE_PAIRING_REQUEST', pairing: pairingReject });
+    expect(client.resolvePairingDecision('pair-reject', false)).toBe(true);
+    expect(client.getPairingInfo('pair-reject')).toBeNull();
 
     // 测试 CLI_PING 超时
     await expect(client.pingCli()).rejects.toThrow('超时');

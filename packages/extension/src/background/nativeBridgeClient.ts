@@ -33,6 +33,23 @@ const NATIVE_PERMISSION_REQUIRED_ERROR =
 
 const utf8Encoder = new TextEncoder();
 
+function constantTimeEqual(a: string, b: string): boolean {
+  const maxLen = Math.max(a.length, b.length);
+  let diff = a.length ^ b.length;
+  for (let i = 0; i < maxLen; i += 1) {
+    const ca = i < a.length ? a.charCodeAt(i) : 0;
+    const cb = i < b.length ? b.charCodeAt(i) : 0;
+    diff |= ca ^ cb;
+  }
+  return diff === 0;
+}
+
+// 宿主配对码格式为 GMC-1234，兼容小写与仅输入数字
+function normalizePairCode(code: string): string {
+  const upper = code.trim().toUpperCase().replace(/\s+/g, '');
+  return /^\d+$/.test(upper) ? `GMC-${upper}` : upper;
+}
+
 function generateUniqueId(prefix: string): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return `${prefix}-${crypto.randomUUID()}`;
@@ -330,7 +347,6 @@ async function defaultOpenPairingTab(pairing: BridgePairingRequest): Promise<voi
   const params = new URLSearchParams({
     requestId: pairing.requestId,
     client: pairing.clientName,
-    code: pairing.pairCode,
     origin: pairing.origin
   });
   await chrome.tabs.create({
@@ -584,37 +600,51 @@ export class NativeBridgeClient {
   }
 
   getPairingInfo(requestId?: string): BridgePairingRequest | null {
-    if (requestId?.trim()) {
-      return (
-        this.pendingPairings.get(requestId.trim()) ??
-        this.runtimeState.pendingPairings.find((p) => p.requestId === requestId.trim()) ??
-        null
-      );
+    const normalizedId = requestId?.trim();
+    if (!normalizedId) {
+      return null;
     }
-
-    const fromMap = Array.from(this.pendingPairings.values());
-    if (fromMap.length > 0) {
-      return fromMap[fromMap.length - 1];
-    }
-    const fromState = this.runtimeState.pendingPairings;
-    return fromState.length > 0 ? fromState[fromState.length - 1] : null;
+    return (
+      this.pendingPairings.get(normalizedId) ??
+      this.runtimeState.pendingPairings.find((p) => p.requestId === normalizedId) ??
+      null
+    );
   }
 
-  resolvePairingDecision(requestId: string, approved: boolean): boolean {
+  resolvePairingDecision(
+    requestId: string,
+    approved: boolean,
+    pairCode?: string
+  ): boolean {
     if (!this.port) {
       return false;
     }
+    const normalizedId = requestId.trim();
+    if (!normalizedId) {
+      return false;
+    }
+    if (approved) {
+      const pending = this.getPairingInfo(normalizedId);
+      const inputCode = normalizePairCode(pairCode ?? '');
+      if (
+        !pending ||
+        !inputCode ||
+        !constantTimeEqual(normalizePairCode(pending.pairCode), inputCode)
+      ) {
+        return false;
+      }
+    }
     const sent = this.postToHost({
       type: 'BRIDGE_PAIRING_DECISION',
-      requestId,
+      requestId: normalizedId,
       approved
     });
     if (sent) {
-      this.pendingPairings.delete(requestId);
+      this.pendingPairings.delete(normalizedId);
       this.runtimeState = {
         ...this.runtimeState,
         pendingPairings: this.runtimeState.pendingPairings.filter(
-          (item) => item.requestId !== requestId
+          (item) => item.requestId !== normalizedId
         )
       };
       this.emitStateUpdate();
