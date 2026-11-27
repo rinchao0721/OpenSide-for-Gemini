@@ -22,6 +22,7 @@ export function QuickSettingsDrawer({ open, onClose }: QuickSettingsDrawerProps)
   const profiles = useSettingsStore((s) => s.profiles);
   const activeProfileId = useSettingsStore((s) => s.activeProfileId);
   const setActiveProfile = useSettingsStore((s) => s.setActiveProfile);
+  const createProfile = useSettingsStore((s) => s.createProfile);
   const cloneActiveProfile = useSettingsStore((s) => s.cloneActiveProfile);
   const updateActiveProfileRole = useSettingsStore((s) => s.updateActiveProfileRole);
   const updateActiveProfileAutoApprove = useSettingsStore(
@@ -86,16 +87,28 @@ export function QuickSettingsDrawer({ open, onClose }: QuickSettingsDrawerProps)
               <span className="text-[11.5px] font-semibold text-[var(--m3-text-2)]">
                 {t('sidepanel.quickSettings.currentProfile')}
               </span>
-              <button
-                type="button"
-                onClick={() => {
-                  cloneActiveProfile();
-                  showToast(t('sidepanel.quickSettings.toastCloned'));
-                }}
-                className="cursor-pointer border-0 bg-transparent p-0 text-[11.5px] font-semibold text-[var(--m3-primary)]"
-              >
-                {t('sidepanel.quickSettings.cloneProfile')}
-              </button>
+              <div className="flex items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    createProfile();
+                    showToast(t('sidepanel.quickSettings.toastCreated'));
+                  }}
+                  className="cursor-pointer border-0 bg-transparent p-0 text-[11.5px] font-semibold text-[var(--m3-primary)]"
+                >
+                  {t('sidepanel.quickSettings.newProfile')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    cloneActiveProfile();
+                    showToast(t('sidepanel.quickSettings.toastCloned'));
+                  }}
+                  className="cursor-pointer border-0 bg-transparent p-0 text-[11.5px] font-semibold text-[var(--m3-primary)]"
+                >
+                  {t('sidepanel.quickSettings.cloneProfile')}
+                </button>
+              </div>
             </div>
             <M3Select
               ariaLabel={t('sidepanel.quickSettings.selectProfileAria')}

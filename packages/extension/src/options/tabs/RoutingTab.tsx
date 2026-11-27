@@ -28,7 +28,12 @@ export function RoutingTab({ onNotify }: { onNotify: (msg: string) => void }) {
     (s) => s.setUseSeparateRoleModels
   );
   const updateActiveProfileRole = useSettingsStore((s) => s.updateActiveProfileRole);
-  const setPlannerThinking = useSettingsStore((s) => s.setPlannerThinking);
+  const setNavigatorThinkingLevel = useSettingsStore(
+    (s) => s.setNavigatorThinkingLevel
+  );
+  const setPlannerThinkingLevel = useSettingsStore(
+    (s) => s.setPlannerThinkingLevel
+  );
   const updateActiveProfileAutoApprove = useSettingsStore(
     (s) => s.updateActiveProfileAutoApprove
   );
@@ -176,17 +181,43 @@ export function RoutingTab({ onNotify }: { onNotify: (msg: string) => void }) {
         className="flex flex-col gap-3 rounded-[16px] p-4"
         style={{ backgroundColor: 'var(--m3-surface-low)' }}
       >
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="text-[14px] font-semibold text-[var(--m3-text)]">
             {t('options.routing.defaultModel.sectionTitle')}
           </div>
           <div className="flex items-center gap-2 text-[12px] text-[var(--m3-text-2)]">
             <span>{t('options.routing.defaultModel.thinkingLabel')}</span>
-            <M3Switch
-              ariaLabel={t('options.routing.defaultModel.thinkingAria')}
-              checked={activeProfile.roles.plannerThinking}
-              onCheckedChange={setPlannerThinking}
-            />
+            <div
+              role="group"
+              aria-label={t('options.routing.defaultModel.thinkingAria')}
+              className="inline-flex gap-0.5 rounded-full p-0.5"
+              style={{ backgroundColor: 'var(--m3-surface-high)' }}
+            >
+              {(['off', 'low', 'medium', 'high'] as const).map((level) => {
+                const currentLevel =
+                  activeProfile.roles.navigatorThinking ?? 'medium';
+                const isActive = currentLevel === level;
+                return (
+                  <button
+                    key={level}
+                    type="button"
+                    aria-pressed={isActive}
+                    onClick={() => setNavigatorThinkingLevel(level)}
+                    className="cursor-pointer rounded-full border-0 px-2.5 py-1 text-[11.5px] font-medium transition-colors"
+                    style={{
+                      backgroundColor: isActive
+                        ? 'var(--m3-primary-container)'
+                        : 'transparent',
+                      color: isActive
+                        ? 'var(--m3-on-primary-container)'
+                        : 'var(--m3-text-2)'
+                    }}
+                  >
+                    {t(`options.routing.defaultModel.thinkingLevels.${level}`)}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
 
@@ -260,6 +291,45 @@ export function RoutingTab({ onNotify }: { onNotify: (msg: string) => void }) {
                 options={modelOptions}
                 placeholder={t('options.routing.defaultModel.noModelsPlaceholder')}
               />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[11.5px] font-medium text-[var(--m3-text-2)]">
+                {t('options.routing.advanced.plannerThinkingLabel')}
+              </span>
+              <div
+                role="group"
+                aria-label={t('options.routing.advanced.plannerThinkingAria')}
+                className="inline-flex gap-0.5 rounded-full p-0.5"
+                style={{ backgroundColor: 'var(--m3-surface-high)' }}
+              >
+                {(['off', 'low', 'medium', 'high'] as const).map((level) => {
+                  const currentPlannerLevel =
+                    activeProfile.roles.plannerThinkingLevel ??
+                    (activeProfile.roles.plannerThinking ? 'medium' : 'off');
+                  const isActive = currentPlannerLevel === level;
+                  return (
+                    <button
+                      key={level}
+                      type="button"
+                      disabled={!useSeparate}
+                      aria-pressed={isActive}
+                      onClick={() => setPlannerThinkingLevel(level)}
+                      className="cursor-pointer rounded-full border-0 px-2.5 py-1 text-[11.5px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50"
+                      style={{
+                        backgroundColor: isActive
+                          ? 'var(--m3-primary-container)'
+                          : 'transparent',
+                        color: isActive
+                          ? 'var(--m3-on-primary-container)'
+                          : 'var(--m3-text-2)'
+                      }}
+                    >
+                      {t(`options.routing.defaultModel.thinkingLevels.${level}`)}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             <div>

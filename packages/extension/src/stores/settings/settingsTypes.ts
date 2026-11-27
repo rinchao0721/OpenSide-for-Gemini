@@ -12,7 +12,8 @@ import type {
   ScheduledRunStatus,
   ScheduledTaskItem,
   SecurityConfig,
-  ShortcutItem
+  ShortcutItem,
+  ThinkingLevel
 } from '@gemini-chrome/shared';
 
 export type ThemeMode = 'light' | 'dark';
@@ -114,7 +115,8 @@ export interface SettingsStoreState extends PersistedSettings {
     role: 'navigator' | 'planner' | 'smallFast',
     ref: ModelRef
   ) => void;
-  setPlannerThinking: (enabled: boolean) => void;
+  setNavigatorThinkingLevel: (level: ThinkingLevel) => void;
+  setPlannerThinkingLevel: (level: ThinkingLevel) => void;
   updateActiveProfileAutoApprove: (
     key: keyof AutoApprovePolicy,
     value: boolean

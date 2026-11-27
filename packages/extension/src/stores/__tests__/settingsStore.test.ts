@@ -654,4 +654,105 @@ describe('settingsStore 与旧配置迁移', () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it('sanitizeSnapshot 迁移旧版 plannerThinking 并校验思考强度非法值', () => {
+    const clean = sanitizeSnapshot({
+      profiles: [
+        {
+          id: 'p-true',
+          name: '旧版开启思考',
+          permissionMode: 'ask',
+          roles: {
+            navigator: { providerId: 'google-ai-studio', modelId: 'gemini-3.5-flash' },
+            planner: { providerId: 'google-ai-studio', modelId: 'gemini-3.5-flash' },
+            plannerThinking: true,
+            smallFast: { providerId: 'google-ai-studio', modelId: 'gemini-3.5-flash' }
+          },
+          autoApprove: {
+            readPage: true,
+            clickAndInput: false,
+            formSubmit: false,
+            executeJs: false
+          },
+          temperature: 0.2,
+          maxSteps: 20,
+          maxRetries: 2
+        },
+        {
+          id: 'p-false',
+          name: '旧版关闭思考',
+          permissionMode: 'ask',
+          roles: {
+            navigator: { providerId: 'google-ai-studio', modelId: 'gemini-3.5-flash' },
+            planner: { providerId: 'google-ai-studio', modelId: 'gemini-3.5-flash' },
+            plannerThinking: false,
+            smallFast: { providerId: 'google-ai-studio', modelId: 'gemini-3.5-flash' }
+          },
+          autoApprove: {
+            readPage: true,
+            clickAndInput: false,
+            formSubmit: false,
+            executeJs: false
+          },
+          temperature: 0.2,
+          maxSteps: 20,
+          maxRetries: 2
+        },
+        {
+          id: 'p-invalid',
+          name: '非法思考强度回落默认',
+          permissionMode: 'ask',
+          roles: {
+            navigator: { providerId: 'google-ai-studio', modelId: 'gemini-3.5-flash' },
+            navigatorThinking: 'ultra' as never,
+            planner: { providerId: 'google-ai-studio', modelId: 'gemini-3.5-flash' },
+            plannerThinking: false,
+            plannerThinkingLevel: 123 as never,
+            smallFast: { providerId: 'google-ai-studio', modelId: 'gemini-3.5-flash' }
+          },
+          autoApprove: {
+            readPage: true,
+            clickAndInput: false,
+            formSubmit: false,
+            executeJs: false
+          },
+          temperature: 0.2,
+          maxSteps: 20,
+          maxRetries: 2
+        }
+      ]
+    });
+
+    expect(clean.profiles[0].roles.navigatorThinking).toBe('medium');
+    expect(clean.profiles[0].roles.plannerThinkingLevel).toBe('medium');
+    expect(clean.profiles[0].roles.plannerThinking).toBe(true);
+
+    expect(clean.profiles[1].roles.navigatorThinking).toBe('medium');
+    expect(clean.profiles[1].roles.plannerThinkingLevel).toBe('off');
+    expect(clean.profiles[1].roles.plannerThinking).toBe(false);
+
+    expect(clean.profiles[2].roles.navigatorThinking).toBe('medium');
+    expect(clean.profiles[2].roles.plannerThinkingLevel).toBe('medium');
+    expect(clean.profiles[2].roles.plannerThinking).toBe(true);
+  });
+
+  it('setNavigatorThinkingLevel 与 setPlannerThinkingLevel 更新当前方案并同步布尔字段', () => {
+    const store = useSettingsStore.getState();
+    store.setNavigatorThinkingLevel('high');
+    store.setPlannerThinkingLevel('off');
+
+    const active = useSettingsStore
+      .getState()
+      .profiles.find((p) => p.id === useSettingsStore.getState().activeProfileId)!;
+    expect(active.roles.navigatorThinking).toBe('high');
+    expect(active.roles.plannerThinkingLevel).toBe('off');
+    expect(active.roles.plannerThinking).toBe(false);
+
+    store.setPlannerThinkingLevel('low');
+    const updated = useSettingsStore
+      .getState()
+      .profiles.find((p) => p.id === useSettingsStore.getState().activeProfileId)!;
+    expect(updated.roles.plannerThinkingLevel).toBe('low');
+    expect(updated.roles.plannerThinking).toBe(true);
+  });
 });

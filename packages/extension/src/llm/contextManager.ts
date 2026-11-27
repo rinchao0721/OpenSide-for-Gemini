@@ -176,7 +176,7 @@ export async function compactSessionHistory(
     modelId,
     temperature: 0.1,
     maxOutputTokens: 1024,
-    thinkingEnabled: false,
+    thinkingLevel: 'off',
     signal,
     systemPrompt:
       '你是会话上下文压缩助手。请将浏览器智能体的历史对话压缩为简洁、结构化的中文进度摘要，保留核心目标、已完成操作、关键页面 URL/ref_x 状态与待办事项。',

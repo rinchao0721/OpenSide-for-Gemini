@@ -277,4 +277,35 @@ describe('geminiCliProvider', () => {
     expect(res.toolCalls[0].name).toBe('read_page');
     expect(res.stopReason).toBe('tool_use');
   });
+
+  it('gemini-cli 忽略 thinkingLevel 参数且不向宿主透传思考配置', async () => {
+    const mockPort = createMockCliPort();
+
+    const runPromise = streamGeminiCliCompletion(
+      {
+        provider: CLI_PROVIDER,
+        modelId: 'gemini-3.5-flash',
+        thinkingLevel: 'high',
+        messages: [{ role: 'user', parts: [{ type: 'text', text: '测试' }] }]
+      },
+      () => {},
+      { portFactory: () => mockPort.port }
+    );
+
+    const startReq = mockPort.posted[0] as Record<string, unknown>;
+    expect(startReq).not.toHaveProperty('thinkingLevel');
+    expect(startReq).not.toHaveProperty('thinkingConfig');
+
+    mockPort.emitResponse({
+      type: 'CLI_STREAM_EVENT',
+      event: { runId: String(startReq.runId), kind: 'text_delta', text: 'ok' }
+    });
+    mockPort.emitResponse({
+      type: 'CLI_STREAM_EVENT',
+      event: { runId: String(startReq.runId), kind: 'done' }
+    });
+
+    const result = await runPromise;
+    expect(result.text).toBe('ok');
+  });
 });

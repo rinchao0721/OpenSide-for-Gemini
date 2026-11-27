@@ -138,8 +138,10 @@ export const DEFAULT_PROFILES: AgentProfile[] = [
     roles: {
       useSeparateRoleModels: false,
       navigator: { providerId: 'google-ai-studio', modelId: 'gemini-3.5-flash' },
+      navigatorThinking: 'medium',
       planner: { providerId: 'google-ai-studio', modelId: 'gemini-3.1-pro-preview' },
       plannerThinking: true,
+      plannerThinkingLevel: 'medium',
       smallFast: { providerId: 'google-ai-studio', modelId: 'gemini-3.5-flash-lite' }
     },
     autoApprove: {
@@ -160,8 +162,10 @@ export const DEFAULT_PROFILES: AgentProfile[] = [
     roles: {
       useSeparateRoleModels: false,
       navigator: { providerId: 'local-gemini-cli', modelId: 'gemini-3.5-flash' },
+      navigatorThinking: 'medium',
       planner: { providerId: 'local-gemini-cli', modelId: 'gemini-3.5-flash' },
       plannerThinking: true,
+      plannerThinkingLevel: 'medium',
       smallFast: { providerId: 'local-gemini-cli', modelId: 'gemini-3.5-flash' }
     },
     autoApprove: {
@@ -182,8 +186,10 @@ export const DEFAULT_PROFILES: AgentProfile[] = [
     roles: {
       useSeparateRoleModels: false,
       navigator: { providerId: 'openai-compat-relay', modelId: 'gemini-3.5-flash' },
+      navigatorThinking: 'medium',
       planner: { providerId: 'openai-compat-relay', modelId: 'gemini-3.5-flash' },
       plannerThinking: false,
+      plannerThinkingLevel: 'off',
       smallFast: { providerId: 'openai-compat-relay', modelId: 'gemini-3.5-flash' }
     },
     autoApprove: {

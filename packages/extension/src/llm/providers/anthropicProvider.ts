@@ -21,13 +21,14 @@ import {
   isLocalhostUrl,
   isRetryableHttpStatus,
   LlmProviderError,
-  normalizeBaseUrl
+  normalizeBaseUrl,
+  resolveEffectiveThinkingLevel,
+  THINKING_BUDGET_BY_LEVEL
 } from './shared';
 
 const DEFAULT_ANTHROPIC_BASE = 'https://api.anthropic.com/v1';
 const ANTHROPIC_VERSION = '2023-06-01';
 const DEFAULT_MAX_TOKENS = 4096;
-const THINKING_BUDGET_TOKENS = 2048;
 
 type AnthropicContentBlockPayload =
   | { type: 'text'; text: string }
@@ -233,13 +234,19 @@ function buildAnthropicPayload(req: LlmCompletionRequest): Record<string, unknow
       ? req.maxOutputTokens
       : DEFAULT_MAX_TOKENS;
 
+  const effectiveThinkingLevel = resolveEffectiveThinkingLevel(req);
+  const thinkingBudget =
+    effectiveThinkingLevel === 'off'
+      ? 0
+      : Math.max(1024, THINKING_BUDGET_BY_LEVEL[effectiveThinkingLevel]);
+
   const body: Record<string, unknown> = {
     model: req.modelId,
     messages,
     stream: true,
     max_tokens:
-      req.thinkingEnabled === true
-        ? Math.max(baseMaxTokens, 6144)
+      thinkingBudget > 0
+        ? Math.max(baseMaxTokens, thinkingBudget + 4096)
         : baseMaxTokens
   };
 
@@ -247,11 +254,11 @@ function buildAnthropicPayload(req: LlmCompletionRequest): Record<string, unknow
     body.system = systemChunks.join('\n\n');
   }
 
-  if (req.thinkingEnabled === true) {
+  if (thinkingBudget > 0) {
     // 启用思考模式时不可传 temperature，否则 Anthropic 返回 400
     body.thinking = {
       type: 'enabled',
-      budget_tokens: THINKING_BUDGET_TOKENS
+      budget_tokens: thinkingBudget
     };
   } else if (typeof req.temperature === 'number') {
     body.temperature = req.temperature;

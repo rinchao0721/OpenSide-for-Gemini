@@ -1,5 +1,5 @@
 import type { ToolDefinition, ToolExecutionResult } from './engine';
-import type { ModelDescriptor, ProviderConfig } from './provider';
+import type { ModelDescriptor, ProviderConfig, ThinkingLevel } from './provider';
 import type {
   BrowserToolName,
   PermissionDecision,
@@ -65,7 +65,7 @@ export interface LlmCompletionRequest {
   tools?: ToolDefinition[];
   temperature?: number;
   maxOutputTokens?: number;
-  thinkingEnabled?: boolean;
+  thinkingLevel?: ThinkingLevel;
   signal?: AbortSignal;
 }
 

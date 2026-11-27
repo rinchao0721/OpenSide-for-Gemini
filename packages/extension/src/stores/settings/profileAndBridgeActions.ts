@@ -35,7 +35,8 @@ export function createProfileAndBridgeActions(
   | 'setActiveProfilePermissionMode'
   | 'setUseSeparateRoleModels'
   | 'updateActiveProfileRole'
-  | 'setPlannerThinking'
+  | 'setNavigatorThinkingLevel'
+  | 'setPlannerThinkingLevel'
   | 'updateActiveProfileAutoApprove'
   | 'refreshBridgeStatus'
   | 'reconnectBridge'
@@ -144,11 +145,27 @@ export function createProfileAndBridgeActions(
         )
       })),
 
-    setPlannerThinking: (enabled) =>
+    setNavigatorThinkingLevel: (level) =>
       commit((s) => ({
         profiles: s.profiles.map((p) =>
           p.id === s.activeProfileId
-            ? { ...p, roles: { ...p.roles, plannerThinking: enabled } }
+            ? { ...p, roles: { ...p.roles, navigatorThinking: level } }
+            : p
+        )
+      })),
+
+    setPlannerThinkingLevel: (level) =>
+      commit((s) => ({
+        profiles: s.profiles.map((p) =>
+          p.id === s.activeProfileId
+            ? {
+                ...p,
+                roles: {
+                  ...p.roles,
+                  plannerThinking: level !== 'off',
+                  plannerThinkingLevel: level
+                }
+              }
             : p
         )
       })),

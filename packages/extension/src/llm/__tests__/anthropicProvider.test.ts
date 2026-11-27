@@ -135,7 +135,7 @@ describe('anthropicProvider', () => {
         provider: ANTHROPIC_PROVIDER,
         modelId: 'claude-sonnet-4-20250514',
         systemPrompt: '主系统指令',
-        thinkingEnabled: true,
+        thinkingLevel: 'low',
         temperature: 0.2,
         tools: ALL_ENGINE_TOOLS.slice(0, 2).map((t) => t.definition),
         messages: [
@@ -183,8 +183,8 @@ describe('anthropicProvider', () => {
     expect(capturedBody.system).toBe('主系统指令\n\n补充约束');
     // 启用 thinking 时应省略 temperature 并保证 max_tokens > budget_tokens
     expect(capturedBody.temperature).toBeUndefined();
-    expect(capturedBody.thinking).toEqual({ type: 'enabled', budget_tokens: 2048 });
-    expect(Number(capturedBody.max_tokens)).toBeGreaterThan(2048);
+    expect(capturedBody.thinking).toEqual({ type: 'enabled', budget_tokens: 1024 });
+    expect(Number(capturedBody.max_tokens)).toBeGreaterThan(1024);
 
     const sentTools = capturedBody.tools as Array<{ input_schema?: unknown }>;
     expect(sentTools).toHaveLength(2);
@@ -264,5 +264,90 @@ describe('anthropicProvider', () => {
     expect(
       checkProviderCredentials({ ...ANTHROPIC_PROVIDER, apiKey: '' }).ok
     ).toBe(false);
+  });
+
+  it('anthropic-compat 按 thinkingLevel 映射 thinking.budget_tokens 与 max_tokens，off 与不支持思考的模型不传 thinking', async () => {
+    const captureAnthropicBody = async (
+      provider: ProviderConfig,
+      modelId: string,
+      thinkingLevel?: 'off' | 'low' | 'medium' | 'high'
+    ) => {
+      let capturedBody: Record<string, unknown> = {};
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+          capturedBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
+          return createSseResponse([
+            `event: message_delta\ndata: ${JSON.stringify({
+              type: 'message_delta',
+              delta: { stop_reason: 'end_turn' }
+            })}\n\n`,
+            `event: message_stop\ndata: ${JSON.stringify({ type: 'message_stop' })}\n\n`
+          ]);
+        })
+      );
+      await streamCompletion(
+        {
+          provider,
+          modelId,
+          thinkingLevel,
+          temperature: 0.3,
+          messages: [{ role: 'user', parts: [{ type: 'text', text: 'hi' }] }]
+        },
+        () => {}
+      );
+      return capturedBody;
+    };
+
+    const offBody = await captureAnthropicBody(
+      ANTHROPIC_PROVIDER,
+      'claude-sonnet-4-20250514',
+      'off'
+    );
+    expect(offBody).not.toHaveProperty('thinking');
+    expect(offBody.temperature).toBe(0.3);
+
+    const lowBody = await captureAnthropicBody(
+      ANTHROPIC_PROVIDER,
+      'claude-sonnet-4-20250514',
+      'low'
+    );
+    expect(lowBody.thinking).toEqual({ type: 'enabled', budget_tokens: 1024 });
+    expect(Number(lowBody.max_tokens)).toBeGreaterThan(1024);
+
+    const medBody = await captureAnthropicBody(
+      ANTHROPIC_PROVIDER,
+      'claude-sonnet-4-20250514',
+      'medium'
+    );
+    expect(medBody.thinking).toEqual({ type: 'enabled', budget_tokens: 8192 });
+    expect(Number(medBody.max_tokens)).toBeGreaterThan(8192);
+
+    const highBody = await captureAnthropicBody(
+      ANTHROPIC_PROVIDER,
+      'claude-sonnet-4-20250514',
+      'high'
+    );
+    expect(highBody.thinking).toEqual({ type: 'enabled', budget_tokens: 24576 });
+    expect(Number(highBody.max_tokens)).toBeGreaterThan(24576);
+
+    const noThinkAnthropic: ProviderConfig = {
+      ...ANTHROPIC_PROVIDER,
+      models: [
+        {
+          id: 'claude-3-5-haiku-20241022',
+          label: 'claude-3-5-haiku-20241022',
+          enabled: true,
+          capabilities: ['vision', 'tools']
+        }
+      ]
+    };
+    const unsupportedBody = await captureAnthropicBody(
+      noThinkAnthropic,
+      'claude-3-5-haiku-20241022',
+      'high'
+    );
+    expect(unsupportedBody).not.toHaveProperty('thinking');
+    expect(unsupportedBody.temperature).toBe(0.3);
   });
 });

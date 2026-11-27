@@ -60,12 +60,13 @@ export const ComposerBar = forwardRef<ComposerHandle>(function ComposerBar(
   const profiles = useSettingsStore((s) => s.profiles);
   const activeProfileId = useSettingsStore((s) => s.activeProfileId);
   const shortcuts = useSettingsStore((s) => s.shortcuts);
-  const setActiveProfile = useSettingsStore((s) => s.setActiveProfile);
-  const createProfile = useSettingsStore((s) => s.createProfile);
   const setActiveProfilePermissionMode = useSettingsStore(
     (s) => s.setActiveProfilePermissionMode
   );
   const updateActiveProfileRole = useSettingsStore((s) => s.updateActiveProfileRole);
+  const setNavigatorThinkingLevel = useSettingsStore(
+    (s) => s.setNavigatorThinkingLevel
+  );
 
   const agentRunning = useSessionStore((s) => s.agentRunning);
   const activeSessionId = useSessionStore((s) => s.activeSessionId);
@@ -104,6 +105,10 @@ export const ComposerBar = forwardRef<ComposerHandle>(function ComposerBar(
 
   const currentModelKey = modelRefToKey(activeProfile.roles.navigator);
   const currentModelOption = modelOptions.find((m) => m.key === currentModelKey);
+  const currentModelSupportsThinking = Boolean(
+    currentModelOption?.capabilities.includes('thinking')
+  );
+  const currentThinkingLevel = activeProfile.roles.navigatorThinking ?? 'medium';
   const currentProviderName =
     currentModelOption?.providerName ??
     providers.find((p) => p.id === activeProfile.roles.navigator.providerId)?.name ??
@@ -522,58 +527,48 @@ export const ComposerBar = forwardRef<ComposerHandle>(function ComposerBar(
                         )}
                       </div>
 
-                      {/* 底部场景方案切换 */}
-                      <div
-                        className="mt-1.5 shrink-0 pt-2"
-                        style={{ borderTop: '1px solid var(--m3-outline)' }}
-                      >
-                        <div className="mb-1.5 flex items-center justify-between px-1">
-                          <span className="text-[11px] font-semibold text-[var(--m3-text-3)]">
-                            {t('sidepanel.composer.profilesTitle')}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              createProfile();
-                              setModelPopoverOpen(false);
-                              showToast(t('sidepanel.composer.toastProfileCreated'));
-                            }}
-                            className="cursor-pointer border-0 bg-transparent p-0 text-[11px] font-semibold text-[var(--m3-primary)]"
+                      {/* 底部思考强度分段控件（仅支持 thinking 的模型显示） */}
+                      {currentModelSupportsThinking ? (
+                        <div
+                          className="mt-1.5 shrink-0 pt-2"
+                          style={{ borderTop: '1px solid var(--m3-outline)' }}
+                        >
+                          <div className="mb-1.5 px-1 text-[11px] font-semibold text-[var(--m3-text-3)]">
+                            {t('sidepanel.composer.thinkingLevelTitle')}
+                          </div>
+                          <div
+                            role="group"
+                            aria-label={t('sidepanel.composer.thinkingLevelAria')}
+                            className="grid grid-cols-4 gap-1 rounded-full p-1"
+                            style={{ backgroundColor: 'var(--m3-surface)' }}
                           >
-                            {t('sidepanel.composer.newProfile')}
-                          </button>
+                            {(['off', 'low', 'medium', 'high'] as const).map(
+                              (level) => {
+                                const isActive = currentThinkingLevel === level;
+                                return (
+                                  <button
+                                    key={level}
+                                    type="button"
+                                    aria-pressed={isActive}
+                                    onClick={() => setNavigatorThinkingLevel(level)}
+                                    className="h-7 cursor-pointer rounded-full border-0 text-[11px] font-medium transition-colors"
+                                    style={{
+                                      backgroundColor: isActive
+                                        ? 'var(--m3-primary-container)'
+                                        : 'transparent',
+                                      color: isActive
+                                        ? 'var(--m3-on-primary-container)'
+                                        : 'var(--m3-text-2)'
+                                    }}
+                                  >
+                                    {t(`sidepanel.composer.thinkingLevels.${level}`)}
+                                  </button>
+                                );
+                              }
+                            )}
+                          </div>
                         </div>
-                        <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
-                          {profiles.map((p) => {
-                            const isActive = p.id === activeProfile.id;
-                            return (
-                              <button
-                                key={p.id}
-                                type="button"
-                                onClick={() => {
-                                  setActiveProfile(p.id);
-                                  showToast(
-                                    t('sidepanel.composer.toastProfileSwitched', {
-                                      name: p.name
-                                    })
-                                  );
-                                }}
-                                className="inline-flex h-7 shrink-0 cursor-pointer items-center rounded-full border-0 px-2.5 text-[11px] font-medium whitespace-nowrap"
-                                style={{
-                                  backgroundColor: isActive
-                                    ? 'var(--m3-primary-container)'
-                                    : 'var(--m3-surface)',
-                                  color: isActive
-                                    ? 'var(--m3-on-primary-container)'
-                                    : 'var(--m3-text-2)'
-                                }}
-                              >
-                                {p.name}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
+                      ) : null}
                     </Popover.Content>
                   </Popover.Portal>
                 </Popover.Root>

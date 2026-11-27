@@ -21,7 +21,10 @@ import {
   inferModelCapabilities,
   isRetryableHttpStatus,
   LlmProviderError,
-  normalizeBaseUrl
+  modelSupportsThinking,
+  normalizeBaseUrl,
+  resolveEffectiveThinkingLevel,
+  THINKING_BUDGET_BY_LEVEL
 } from './shared';
 
 const DEFAULT_GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta';
@@ -250,8 +253,16 @@ function buildGeminiRequestBody(req: LlmCompletionRequest): Record<string, unkno
   if (typeof req.maxOutputTokens === 'number') {
     generationConfig.maxOutputTokens = req.maxOutputTokens;
   }
-  if (req.thinkingEnabled === true) {
-    generationConfig.thinkingConfig = { includeThoughts: true };
+  if (
+    req.thinkingLevel !== undefined &&
+    modelSupportsThinking(req.provider, req.modelId)
+  ) {
+    const effectiveLevel = resolveEffectiveThinkingLevel(req);
+    const budget = THINKING_BUDGET_BY_LEVEL[effectiveLevel];
+    generationConfig.thinkingConfig =
+      effectiveLevel === 'off'
+        ? { thinkingBudget: 0 }
+        : { includeThoughts: true, thinkingBudget: budget };
   }
 
   const body: Record<string, unknown> = {
