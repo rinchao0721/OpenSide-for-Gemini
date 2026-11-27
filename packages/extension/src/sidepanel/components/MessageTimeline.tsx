@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Check,
   ChevronDown,
   Copy,
+  FileText,
   Settings,
   ShieldAlert,
   Sparkles,
+  Table,
   Wrench
 } from 'lucide-react';
 import type {
@@ -15,27 +18,11 @@ import type {
   ToolCallRecord
 } from '@gemini-chrome/shared';
 import { GeminiLogo } from '../../components/GeminiLogo';
-
-const EMPTY_STATE_SUGGESTIONS = [
-  {
-    label: '总结当前网页重点',
-    prompt: '请读取当前网页主体内容，并提炼 3-5 条核心结论。'
-  },
-  {
-    label: '提取结构化数据表',
-    prompt: '请提取当前页面中的核心列表或表格字段，并以 Markdown 表格输出。'
-  },
-  {
-    label: '检查页面报错与异常',
-    prompt: '请读取当前标签页的控制台日志与异常请求，分析可能原因。'
-  }
-];
+import { useT, type TFunction } from '../../i18n';
 
 interface MessageTimelineProps {
   messages: ChatMessage[];
   credentialGuideMessageIds?: string[];
-  activeModelLabel?: string;
-  activeProviderName?: string;
   needsModelSetup?: boolean;
   setupHint?: string;
   onPlanDecision: (messageId: string, state: PlanApprovalState) => void;
@@ -65,7 +52,7 @@ function StatusTag({
 
   return (
     <span
-      className="shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-medium"
+      className="shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-medium"
       style={{ backgroundColor: styles[tone].bg, color: styles[tone].color }}
     >
       {children}
@@ -77,27 +64,28 @@ function ThinkingBlock({
   durationLabel,
   steps
 }: NonNullable<ChatMessage['thinking']>) {
+  const { t } = useT();
   const [open, setOpen] = useState(false);
 
   return (
     <div
-      className="overflow-hidden rounded-xl"
+      className="overflow-hidden rounded-[16px]"
       style={{ backgroundColor: 'var(--m3-surface)' }}
     >
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="flex w-full cursor-pointer items-center justify-between gap-2 border-0 bg-transparent px-2.5 py-2 text-left text-[11.5px] transition-colors hover:bg-[var(--m3-surface-high)]"
+        className="flex w-full cursor-pointer items-center justify-between gap-2 border-0 bg-transparent px-3 py-2.5 text-left text-[12.5px] transition-colors hover:bg-[var(--m3-surface-high)]"
       >
-        <span className="flex min-w-0 items-center gap-1.5">
-          <Sparkles size={13} className="shrink-0 text-[var(--m3-primary)]" />
+        <span className="flex min-w-0 items-center gap-2">
+          <Sparkles size={16} className="shrink-0 text-[var(--m3-primary)]" />
           <span className="truncate font-medium text-[var(--m3-text)]">
-            Thinking · 内部推理过程
+            {t('sidepanel.timeline.thinkingTitle')}
           </span>
           <StatusTag tone="neutral">{durationLabel}</StatusTag>
         </span>
         <ChevronDown
-          size={13}
+          size={16}
           className="shrink-0 text-[var(--m3-text-2)] transition-transform duration-200"
           style={{ transform: open ? 'rotate(180deg)' : 'rotate(0deg)' }}
         />
@@ -105,7 +93,7 @@ function ThinkingBlock({
       <div className="tl-body-wrap" data-open={open}>
         <div className="tl-body-inner">
           <div
-            className="space-y-1 px-2.5 py-2 text-[11px] leading-relaxed text-[var(--m3-text-2)]"
+            className="space-y-1.5 px-3 py-2.5 text-[11.5px] leading-relaxed text-[var(--m3-text-2)]"
             style={{ borderTop: '1px solid var(--m3-outline)' }}
           >
             {steps.map((step, index) => (
@@ -120,28 +108,36 @@ function ThinkingBlock({
   );
 }
 
-function getToolStatusMeta(status: ToolCallRecord['status']): {
+function getToolStatusMeta(
+  status: ToolCallRecord['status'],
+  t: TFunction
+): {
   tone: 'primary' | 'ok' | 'warn' | 'err' | 'neutral';
   label: string;
 } {
   switch (status) {
     case 'success':
-      return { tone: 'ok', label: '已完成' };
+      return { tone: 'ok', label: t('sidepanel.timeline.toolStatus.success') };
     case 'running':
-      return { tone: 'primary', label: '执行中' };
+      return { tone: 'primary', label: t('sidepanel.timeline.toolStatus.running') };
     case 'waiting_permission':
-      return { tone: 'warn', label: '等待授权' };
+      return {
+        tone: 'warn',
+        label: t('sidepanel.timeline.toolStatus.waitingPermission')
+      };
     case 'denied':
+      return { tone: 'err', label: t('sidepanel.timeline.toolStatus.denied') };
     case 'error':
-      return { tone: 'err', label: status === 'denied' ? '已中止' : '失败' };
+      return { tone: 'err', label: t('sidepanel.timeline.toolStatus.error') };
     default:
-      return { tone: 'neutral', label: '排队中' };
+      return { tone: 'neutral', label: t('sidepanel.timeline.toolStatus.pending') };
   }
 }
 
 function ToolTimelineBlock({ toolCalls }: { toolCalls: ToolCallRecord[] }) {
+  const { t } = useT();
   const hasActive = toolCalls.some(
-    (t) => t.status === 'running' || t.status === 'waiting_permission'
+    (tc) => tc.status === 'running' || tc.status === 'waiting_permission'
   );
   const [open, setOpen] = useState(hasActive);
 
@@ -151,33 +147,37 @@ function ToolTimelineBlock({ toolCalls }: { toolCalls: ToolCallRecord[] }) {
     }
   }, [hasActive]);
 
-  const anyDenied = toolCalls.some((t) => t.status === 'denied' || t.status === 'error');
+  const anyDenied = toolCalls.some(
+    (tc) => tc.status === 'denied' || tc.status === 'error'
+  );
   const summaryTone = hasActive ? 'primary' : anyDenied ? 'err' : 'ok';
   const summaryLabel = hasActive
-    ? '执行中'
+    ? t('sidepanel.timeline.toolSummaryRunning')
     : anyDenied
-      ? '已中止'
-      : '全部完成';
+      ? t('sidepanel.timeline.toolSummaryDenied')
+      : t('sidepanel.timeline.toolSummaryDone');
 
   return (
     <div
-      className="overflow-hidden rounded-xl"
+      className="overflow-hidden rounded-[16px]"
       style={{ backgroundColor: 'var(--m3-surface)' }}
     >
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="flex w-full cursor-pointer items-center justify-between gap-2 border-0 bg-transparent px-2.5 py-2 text-left text-[11.5px] transition-colors hover:bg-[var(--m3-surface-high)]"
+        className="flex w-full cursor-pointer items-center justify-between gap-2 border-0 bg-transparent px-3 py-2.5 text-left text-[12.5px] transition-colors hover:bg-[var(--m3-surface-high)]"
       >
-        <span className="flex min-w-0 items-center gap-1.5">
-          <Wrench size={13} className="shrink-0 text-[var(--m3-primary)]" />
+        <span className="flex min-w-0 items-center gap-2">
+          <Wrench size={16} className="shrink-0 text-[var(--m3-primary)]" />
           <span className="truncate font-medium text-[var(--m3-text)]">
-            工具时间线 · {toolCalls.length} 项调用
+            {t('sidepanel.timeline.toolTimelineTitle', {
+              count: toolCalls.length
+            })}
           </span>
           <StatusTag tone={summaryTone}>{summaryLabel}</StatusTag>
         </span>
         <ChevronDown
-          size={13}
+          size={16}
           className="shrink-0 text-[var(--m3-text-2)] transition-transform duration-200"
           style={{ transform: open ? 'rotate(180deg)' : 'rotate(0deg)' }}
         />
@@ -186,20 +186,20 @@ function ToolTimelineBlock({ toolCalls }: { toolCalls: ToolCallRecord[] }) {
       <div className="tl-body-wrap" data-open={open}>
         <div className="tl-body-inner">
           <div
-            className="divide-y px-2.5 py-2"
+            className="divide-y px-3 py-2.5"
             style={{
               borderTop: '1px solid var(--m3-outline)',
               borderColor: 'var(--m3-outline)'
             }}
           >
             {toolCalls.map((tc) => {
-              const meta = getToolStatusMeta(tc.status);
+              const meta = getToolStatusMeta(tc.status, t);
               return (
                 <div
                   key={tc.id}
-                  className="flex flex-col gap-1.5 py-1.5 first:pt-0 last:pb-0"
+                  className="flex flex-col gap-1.5 py-2 first:pt-0 last:pb-0"
                 >
-                  <div className="flex items-center justify-between gap-2 font-mono text-[10.5px] text-[var(--m3-text)]">
+                  <div className="flex items-center justify-between gap-2 font-mono text-[11.5px] text-[var(--m3-text)]">
                     <span className="truncate font-medium">
                       {tc.label}
                       {tc.modelTag ? ` · ${tc.modelTag}` : ''}
@@ -208,20 +208,21 @@ function ToolTimelineBlock({ toolCalls }: { toolCalls: ToolCallRecord[] }) {
                       {tc.durationMs ? `${tc.durationMs}ms` : meta.label}
                     </StatusTag>
                   </div>
-                  <div className="text-[11px] text-[var(--m3-text-2)]">
+                  <div className="text-[11.5px] text-[var(--m3-text-2)]">
                     {tc.summary}
                   </div>
                   {tc.inputPreview ? (
                     <div
-                      className="rounded-lg px-2 py-1 font-mono text-[10px] break-words text-[var(--m3-text-3)]"
+                      className="rounded-[10px] px-2.5 py-1.5 font-mono text-[11px] break-words text-[var(--m3-text-3)]"
                       style={{ backgroundColor: 'var(--m3-surface-low)' }}
                     >
-                      参数：{tc.inputPreview}
+                      {t('sidepanel.timeline.toolParamsPrefix')}
+                      {tc.inputPreview}
                     </div>
                   ) : null}
                   {tc.outputPreview ? (
                     <div
-                      className="rounded-lg px-2 py-1.5 font-mono text-[10.5px] break-words text-[var(--m3-text-2)]"
+                      className="rounded-[10px] px-2.5 py-1.5 font-mono text-[11px] break-words text-[var(--m3-text-2)]"
                       style={{ backgroundColor: 'var(--m3-bg)' }}
                     >
                       {tc.outputPreview}
@@ -229,7 +230,7 @@ function ToolTimelineBlock({ toolCalls }: { toolCalls: ToolCallRecord[] }) {
                   ) : null}
                   {tc.batchSteps && tc.batchSteps.length > 0 ? (
                     <div
-                      className="rounded-lg px-2 py-1.5 font-mono text-[10.5px] text-[var(--m3-text-2)]"
+                      className="rounded-[10px] px-2.5 py-1.5 font-mono text-[11px] text-[var(--m3-text-2)]"
                       style={{ backgroundColor: 'var(--m3-bg)' }}
                     >
                       {tc.batchSteps.join(' → ')}
@@ -237,12 +238,12 @@ function ToolTimelineBlock({ toolCalls }: { toolCalls: ToolCallRecord[] }) {
                   ) : null}
                   {tc.screenshotDataUrl ? (
                     <div
-                      className="overflow-hidden rounded-lg p-1"
+                      className="overflow-hidden rounded-[10px] p-1"
                       style={{ backgroundColor: 'var(--m3-bg)' }}
                     >
                       <img
                         src={tc.screenshotDataUrl}
-                        alt="页面采样缩略图"
+                        alt={t('sidepanel.timeline.screenshotAlt')}
                         className="block max-h-28 w-full rounded object-contain"
                       />
                     </div>
@@ -258,6 +259,7 @@ function ToolTimelineBlock({ toolCalls }: { toolCalls: ToolCallRecord[] }) {
 }
 
 function CodeBlockView({ lang, code }: { lang: string; code: string }) {
+  const { t } = useT();
   const [copied, setCopied] = useState(false);
 
   const handleCopy = () => {
@@ -268,24 +270,24 @@ function CodeBlockView({ lang, code }: { lang: string; code: string }) {
 
   return (
     <div
-      className="overflow-hidden rounded-[10px]"
+      className="overflow-hidden rounded-[12px]"
       style={{ backgroundColor: 'var(--m3-surface-low)' }}
     >
       <div
-        className="flex items-center justify-between px-2.5 py-1.5 font-mono text-[10px] text-[var(--m3-text-3)]"
+        className="flex items-center justify-between px-3 py-1.5 font-mono text-[11px] text-[var(--m3-text-3)]"
         style={{ backgroundColor: 'var(--m3-surface)' }}
       >
         <span>{lang}</span>
         <button
           type="button"
           onClick={handleCopy}
-          className="inline-flex cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-[10.5px] font-medium text-[var(--m3-primary)]"
+          className="inline-flex cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-[11px] font-medium text-[var(--m3-primary)]"
         >
-          {copied ? <Check size={11} /> : <Copy size={11} />}
-          <span>{copied ? '已复制' : '复制'}</span>
+          {copied ? <Check size={12} /> : <Copy size={12} />}
+          <span>{copied ? t('common.action.copied') : t('common.action.copy')}</span>
         </button>
       </div>
-      <pre className="m-0 overflow-x-auto px-2.5 py-2 font-mono text-[10.5px] leading-relaxed text-[var(--m3-text)]">
+      <pre className="m-0 overflow-x-auto px-3 py-2 font-mono text-[11.5px] leading-relaxed text-[var(--m3-text)]">
         <code>{code}</code>
       </pre>
     </div>
@@ -295,8 +297,6 @@ function CodeBlockView({ lang, code }: { lang: string; code: string }) {
 export function MessageTimeline({
   messages,
   credentialGuideMessageIds = [],
-  activeModelLabel,
-  activeProviderName,
   needsModelSetup = false,
   setupHint,
   onPlanDecision,
@@ -305,102 +305,98 @@ export function MessageTimeline({
   onApplySuggestion,
   onOpenOptions
 }: MessageTimelineProps) {
+  const { t } = useT();
   const endRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
   }, [messages]);
 
+  const emptySuggestions = [
+    {
+      key: 'summarize',
+      icon: FileText,
+      label: t('sidepanel.empty.suggestions.summarizeLabel'),
+      prompt: t('sidepanel.empty.suggestions.summarizePrompt')
+    },
+    {
+      key: 'extract',
+      icon: Table,
+      label: t('sidepanel.empty.suggestions.extractLabel'),
+      prompt: t('sidepanel.empty.suggestions.extractPrompt')
+    },
+    {
+      key: 'errors',
+      icon: AlertTriangle,
+      label: t('sidepanel.empty.suggestions.errorsLabel'),
+      prompt: t('sidepanel.empty.suggestions.errorsPrompt')
+    }
+  ];
+
   if (messages.length === 0) {
     return (
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto px-4 py-6">
-        <div className="flex w-full max-w-[340px] flex-col items-center gap-3 text-center">
-          <div
-            className="flex h-12 w-12 items-center justify-center rounded-2xl"
-            style={{ backgroundColor: 'var(--m3-surface)' }}
-          >
-            <GeminiLogo size={26} />
-          </div>
+        <div className="flex w-full max-w-[340px] flex-col items-center gap-2.5 text-center">
+          <GeminiLogo variant="tile" size={48} />
 
-          <div>
-            <h2 className="m-0 text-[15px] font-semibold text-[var(--m3-text)]">
-              OpenSide 浏览器助手
+          <div className="mt-0.5">
+            <h2 className="m-0 text-[16px] font-semibold text-[var(--m3-text)]">
+              {t('sidepanel.empty.title')}
             </h2>
-            <p className="mt-1 mb-0 text-[11.5px] leading-relaxed text-[var(--m3-text-2)]">
-              结合当前网页上下文直接问答、提取数据或分步协作操作。
+            <p className="mt-1 mb-0 text-[12.5px] leading-relaxed text-[var(--m3-text-2)]">
+              {t('sidepanel.empty.subtitle')}
             </p>
           </div>
 
-          {activeModelLabel ? (
-            <div
-              className="inline-flex max-w-full items-center gap-1.5 rounded-full px-3 py-1 text-[11px]"
-              style={{
-                backgroundColor: 'var(--m3-surface)',
-                color: 'var(--m3-text-2)'
-              }}
-            >
-              <span
-                className="h-1.5 w-1.5 shrink-0 rounded-full"
-                style={{
-                  backgroundColor: needsModelSetup
-                    ? 'var(--m3-warn)'
-                    : 'var(--m3-ok)'
-                }}
-              />
-              <span className="truncate">
-                {activeProviderName ? `${activeProviderName} · ` : ''}
-                <span className="font-mono font-medium text-[var(--m3-text)]">
-                  {activeModelLabel}
-                </span>
-              </span>
-            </div>
-          ) : null}
-
           {needsModelSetup && onOpenOptions ? (
             <div
-              className="flex w-full items-center justify-between gap-2.5 rounded-2xl px-3.5 py-2.5 text-left"
+              className="mt-1 flex w-full items-center justify-between gap-2.5 rounded-[16px] px-3.5 py-2.5 text-left"
               style={{
                 backgroundColor: 'var(--m3-warn-bg)',
                 color: 'var(--m3-warn)'
               }}
             >
-              <span className="min-w-0 flex-1 text-[11px] leading-relaxed">
-                {setupHint || '当前主模型尚未完成密钥或本地权限配置'}
+              <span className="min-w-0 flex-1 text-[11.5px] leading-relaxed">
+                {setupHint || t('sidepanel.empty.setupHintFallback')}
               </span>
               <button
                 type="button"
                 onClick={onOpenOptions}
-                className="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-full border-0 px-3 text-[11px] font-medium"
+                className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border-0 px-3.5 text-[12px] font-medium"
                 style={{
                   backgroundColor: 'var(--m3-primary)',
                   color: 'var(--m3-on-primary)'
                 }}
               >
-                <Settings size={11} />
-                <span>前往配置模型</span>
+                <Settings size={14} />
+                <span>{t('sidepanel.empty.goToSetup')}</span>
               </button>
             </div>
           ) : null}
 
           {onApplySuggestion ? (
-            <div className="mt-1 flex w-full flex-col gap-1.5 text-left">
-              {EMPTY_STATE_SUGGESTIONS.map((item) => (
-                <button
-                  key={item.label}
-                  type="button"
-                  onClick={() => onApplySuggestion(item.prompt)}
-                  className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl border-0 px-3 py-2.5 text-left transition-colors hover:bg-[var(--m3-surface-high)]"
-                  style={{
-                    backgroundColor: 'var(--m3-surface)',
-                    color: 'var(--m3-text)'
-                  }}
-                >
-                  <span className="text-[11.5px] font-medium">{item.label}</span>
-                  <span className="shrink-0 text-[10.5px] text-[var(--m3-primary)]">
-                    填入
-                  </span>
-                </button>
-              ))}
+            <div className="mt-1.5 flex w-full flex-col gap-1.5 text-left">
+              {emptySuggestions.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={() => onApplySuggestion(item.prompt)}
+                    className="flex w-full cursor-pointer items-center gap-2.5 rounded-[14px] border-0 px-3 py-2.5 text-left transition-colors hover:bg-[var(--m3-surface)]"
+                    style={{
+                      backgroundColor: 'var(--m3-surface-low)',
+                      color: 'var(--m3-text)'
+                    }}
+                  >
+                    <Icon
+                      size={18}
+                      className="shrink-0 text-[var(--m3-primary)]"
+                    />
+                    <span className="text-[12.5px] font-medium">{item.label}</span>
+                  </button>
+                );
+              })}
             </div>
           ) : null}
         </div>
@@ -419,7 +415,7 @@ export function MessageTimeline({
                   {msg.attachments.map((att) => (
                     <span
                       key={att.id}
-                      className="rounded-full px-2 py-0.5 text-[10px] text-[var(--m3-text-2)]"
+                      className="rounded-full px-2.5 py-0.5 text-[11px] text-[var(--m3-text-2)]"
                       style={{ backgroundColor: 'var(--m3-surface-high)' }}
                     >
                       {att.name}
@@ -428,7 +424,7 @@ export function MessageTimeline({
                 </div>
               ) : null}
               <div
-                className="max-w-[88%] break-words rounded-2xl rounded-br-sm px-3 py-2 text-[12px] leading-relaxed text-[var(--m3-text)]"
+                className="max-w-[88%] break-words rounded-[18px] rounded-br-sm px-3.5 py-2 text-[12.5px] leading-relaxed text-[var(--m3-text)]"
                 style={{ backgroundColor: 'var(--m3-surface)' }}
               >
                 {msg.text}
@@ -453,12 +449,12 @@ export function MessageTimeline({
 
             {msg.plan ? (
               <div
-                className="flex flex-col gap-2 rounded-xl p-2.5"
+                className="flex flex-col gap-2.5 rounded-[16px] p-3"
                 style={{ backgroundColor: 'var(--m3-surface-low)' }}
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11.5px] font-semibold text-[var(--m3-text)]">
-                    执行计划 (Plan)
+                  <span className="text-[12.5px] font-semibold text-[var(--m3-text)]">
+                    {t('sidepanel.timeline.planTitle')}
                   </span>
                   <StatusTag
                     tone={
@@ -470,13 +466,13 @@ export function MessageTimeline({
                     }
                   >
                     {msg.plan.state === 'approved'
-                      ? '已批准执行'
+                      ? t('sidepanel.timeline.planApproved')
                       : msg.plan.state === 'rejected'
-                        ? '待补充调整'
-                        : '待确认'}
+                        ? t('sidepanel.timeline.planRejected')
+                        : t('sidepanel.timeline.planPending')}
                   </StatusTag>
                 </div>
-                <ol className="m-0 list-decimal space-y-1 pl-4 text-[11px] leading-relaxed text-[var(--m3-text-2)]">
+                <ol className="m-0 list-decimal space-y-1 pl-4 text-[12px] leading-relaxed text-[var(--m3-text-2)]">
                   {msg.plan.steps.map((step) => (
                     <li
                       key={step.id}
@@ -493,17 +489,17 @@ export function MessageTimeline({
                   ))}
                 </ol>
                 {msg.plan.state === 'pending' ? (
-                  <div className="flex flex-wrap items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
                       onClick={() => onPlanDecision(msg.id, 'approved')}
-                      className="inline-flex h-7 cursor-pointer items-center rounded-full border-0 px-3 text-[11px] font-medium transition-opacity hover:opacity-90"
+                      className="inline-flex h-9 cursor-pointer items-center rounded-full border-0 px-4 text-[12px] font-medium transition-opacity hover:opacity-90"
                       style={{
                         backgroundColor: 'var(--m3-primary)',
                         color: 'var(--m3-on-primary)'
                       }}
                     >
-                      批准执行
+                      {t('sidepanel.timeline.planApproveBtn')}
                     </button>
                     <button
                       type="button"
@@ -511,13 +507,13 @@ export function MessageTimeline({
                         onPlanDecision(msg.id, 'rejected');
                         onFocusComposerForAdjust();
                       }}
-                      className="inline-flex h-7 cursor-pointer items-center rounded-full border-0 px-3 text-[11px] font-medium transition-colors hover:bg-[var(--m3-surface-highest)]"
+                      className="inline-flex h-9 cursor-pointer items-center rounded-full border-0 px-4 text-[12px] font-medium transition-colors hover:bg-[var(--m3-surface-highest)]"
                       style={{
                         backgroundColor: 'var(--m3-surface-high)',
                         color: 'var(--m3-text)'
                       }}
                     >
-                      调整计划
+                      {t('sidepanel.timeline.planAdjustBtn')}
                     </button>
                   </div>
                 ) : null}
@@ -530,22 +526,23 @@ export function MessageTimeline({
 
             {msg.permissionRequest ? (
               <div
-                className="flex flex-col gap-2 rounded-xl p-2.5"
+                className="flex flex-col gap-2.5 rounded-[16px] p-3"
                 style={{ backgroundColor: 'var(--m3-warn-bg)' }}
               >
                 <div
-                  className="flex items-center gap-1.5 text-[11.5px] font-semibold"
+                  className="flex items-center gap-1.5 text-[12.5px] font-semibold"
                   style={{ color: 'var(--m3-warn)' }}
                 >
-                  <ShieldAlert size={14} />
+                  <ShieldAlert size={16} className="shrink-0" />
                   <span>
-                    {msg.permissionRequest.actionLabel}：{msg.permissionRequest.domain}
+                    {msg.permissionRequest.actionLabel}：
+                    {msg.permissionRequest.domain}
                   </span>
                 </div>
-                <div className="text-[11px] leading-relaxed text-[var(--m3-text)]">
-                  Gemini 申请操作{' '}
+                <div className="text-[12px] leading-relaxed text-[var(--m3-text)]">
+                  {t('common.appName')} {t('sidepanel.timeline.permissionPromptPrefix')}
                   <span
-                    className="rounded px-1.5 py-0.5 font-mono text-[10.5px]"
+                    className="rounded px-1.5 py-0.5 font-mono text-[11.5px]"
                     style={{
                       backgroundColor: 'var(--m3-bg)',
                       color: 'var(--m3-primary)'
@@ -553,42 +550,42 @@ export function MessageTimeline({
                   >
                     {msg.permissionRequest.targetLabel}
                   </span>
-                  ，请确认是否放行。
+                  {t('sidepanel.timeline.permissionPromptSuffix')}
                 </div>
                 {msg.permissionRequest.status === 'pending' ? (
-                  <div className="flex flex-wrap items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
                       onClick={() => onPermissionDecision(msg.id, 'allow_once')}
-                      className="inline-flex h-7 cursor-pointer items-center rounded-full border-0 px-3 text-[11px] font-medium"
+                      className="inline-flex h-9 cursor-pointer items-center rounded-full border-0 px-3.5 text-[12px] font-medium"
                       style={{
                         backgroundColor: 'var(--m3-primary)',
                         color: 'var(--m3-on-primary)'
                       }}
                     >
-                      允许一次
+                      {t('sidepanel.timeline.permissionAllowOnce')}
                     </button>
                     <button
                       type="button"
                       onClick={() => onPermissionDecision(msg.id, 'allow_domain')}
-                      className="inline-flex h-7 cursor-pointer items-center rounded-full border-0 px-3 text-[11px] font-medium"
+                      className="inline-flex h-9 cursor-pointer items-center rounded-full border-0 px-3.5 text-[12px] font-medium"
                       style={{
                         backgroundColor: 'var(--m3-primary-container)',
                         color: 'var(--m3-on-primary-container)'
                       }}
                     >
-                      本站始终允许
+                      {t('sidepanel.timeline.permissionAllowDomain')}
                     </button>
                     <button
                       type="button"
                       onClick={() => onPermissionDecision(msg.id, 'deny')}
-                      className="inline-flex h-7 cursor-pointer items-center rounded-full border-0 px-3 text-[11px] font-medium"
+                      className="inline-flex h-9 cursor-pointer items-center rounded-full border-0 px-3.5 text-[12px] font-medium"
                       style={{
                         backgroundColor: 'var(--m3-err-bg)',
                         color: 'var(--m3-err)'
                       }}
                     >
-                      拒绝
+                      {t('sidepanel.timeline.permissionDeny')}
                     </button>
                   </div>
                 ) : (
@@ -597,10 +594,10 @@ export function MessageTimeline({
                       tone={msg.permissionRequest.status === 'deny' ? 'err' : 'ok'}
                     >
                       {msg.permissionRequest.status === 'allow_once'
-                        ? '已允许本次操作'
+                        ? t('sidepanel.timeline.permissionDoneOnce')
                         : msg.permissionRequest.status === 'allow_domain'
-                          ? '已写入本站白名单并放行'
-                          : '已拒绝该操作'}
+                          ? t('sidepanel.timeline.permissionDoneDomain')
+                          : t('sidepanel.timeline.permissionDoneDeny')}
                     </StatusTag>
                   </div>
                 )}
@@ -608,7 +605,7 @@ export function MessageTimeline({
             ) : null}
 
             {lines.length > 0 ? (
-              <div className="flex flex-col gap-1.5 text-[12px] leading-relaxed text-[var(--m3-text)]">
+              <div className="flex flex-col gap-1.5 text-[12.5px] leading-relaxed text-[var(--m3-text)]">
                 {lines.map((line, idx) =>
                   line.startsWith('- ') ? (
                     <div key={idx} className="flex gap-1.5 pl-1">
@@ -629,14 +626,14 @@ export function MessageTimeline({
                 <button
                   type="button"
                   onClick={onOpenOptions}
-                  className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-full border-0 px-3 text-[11px] font-medium transition-opacity hover:opacity-90"
+                  className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full border-0 px-4 text-[12px] font-medium transition-opacity hover:opacity-90"
                   style={{
                     backgroundColor: 'var(--m3-primary-container)',
                     color: 'var(--m3-on-primary-container)'
                   }}
                 >
-                  <Settings size={12} />
-                  <span>打开配置中心</span>
+                  <Settings size={14} />
+                  <span>{t('sidepanel.timeline.openOptions')}</span>
                 </button>
               </div>
             ) : null}

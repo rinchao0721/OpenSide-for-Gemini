@@ -17,6 +17,7 @@ import type {
   ToolExecutionResult
 } from '@gemini-chrome/shared';
 import { M3Select } from '../../components/M3Select';
+import { useT, type TFunction } from '../../i18n';
 import {
   detachAllEngineTabs,
   executeEngineTool,
@@ -33,21 +34,28 @@ interface EngineToolsDrawerProps {
 }
 
 interface QuickPreset {
-  label: string;
+  labelKey:
+    | 'readPage'
+    | 'screenshot'
+    | 'getPageText'
+    | 'newTab'
+    | 'console'
+    | 'network'
+    | 'blacklistTest';
   toolName: BrowserToolName;
   input: Record<string, unknown>;
   tone?: 'default' | 'warn';
 }
 
 const QUICK_PRESETS: QuickPreset[] = [
-  { label: '读取无障碍树', toolName: 'read_page', input: { filter: 'interactive' } },
-  { label: '真实截屏', toolName: 'computer', input: { action: 'screenshot' } },
-  { label: '提取正文', toolName: 'get_page_text', input: {} },
-  { label: '新建蓝组标签', toolName: 'tabs_create', input: { url: 'https://example.com' } },
-  { label: '读取 Console', toolName: 'read_console_messages', input: {} },
-  { label: '读取 Network', toolName: 'read_network_requests', input: {} },
+  { labelKey: 'readPage', toolName: 'read_page', input: { filter: 'interactive' } },
+  { labelKey: 'screenshot', toolName: 'computer', input: { action: 'screenshot' } },
+  { labelKey: 'getPageText', toolName: 'get_page_text', input: {} },
+  { labelKey: 'newTab', toolName: 'tabs_create', input: { url: 'https://example.com' } },
+  { labelKey: 'console', toolName: 'read_console_messages', input: {} },
+  { labelKey: 'network', toolName: 'read_network_requests', input: {} },
   {
-    label: '黑名单拦截测试',
+    labelKey: 'blacklistTest',
     toolName: 'navigate',
     input: { url: 'https://paypal.com' },
     tone: 'warn'
@@ -58,7 +66,7 @@ const CURATED_TOOL_DEFAULTS: Partial<Record<BrowserToolName, Record<string, unkn
   read_page: { filter: 'interactive' },
   computer: { action: 'screenshot' },
   get_page_text: {},
-  find: { query: '搜索框或按钮' },
+  find: { query: 'search' },
   form_input: { ref: 'ref_1', value: 'gemini' },
   navigate: { url: 'https://example.com' },
   javascript_tool: { code: 'document.title' },
@@ -75,9 +83,9 @@ const CURATED_TOOL_DEFAULTS: Partial<Record<BrowserToolName, Record<string, unkn
   shortcuts_list: {},
   shortcuts_execute: { command: '/summarize' },
   update_plan: {
-    steps: [{ title: '读取当前页面交互树', status: 'active' }]
+    steps: [{ title: 'Read interactive tree', status: 'active' }]
   },
-  turn_answer_start: { summary: '准备汇总操作结果' },
+  turn_answer_start: { summary: 'Summary ready' },
   gif_creator: { action: 'start_recording' },
   browser_batch: {
     steps: [{ toolName: 'read_page', input: { filter: 'interactive' } }]
@@ -116,10 +124,14 @@ function buildDefaultParamsForTool(tool?: ToolDefinition): Record<string, unknow
   return output;
 }
 
-function formatHeartbeatTime(timestamp: number | null): string {
-  if (!timestamp) return '暂无心跳';
+function formatHeartbeatTime(
+  timestamp: number | null,
+  locale: 'zh' | 'en',
+  fallback: string
+): string {
+  if (!timestamp) return fallback;
   try {
-    return new Date(timestamp).toLocaleTimeString('zh-CN', {
+    return new Date(timestamp).toLocaleTimeString(locale === 'zh' ? 'zh-CN' : 'en-US', {
       hour12: false,
       hour: '2-digit',
       minute: '2-digit',
@@ -130,7 +142,10 @@ function formatHeartbeatTime(timestamp: number | null): string {
   }
 }
 
-function getRiskLabel(risk: ToolDefinition['riskLevel']): {
+function getRiskLabel(
+  risk: ToolDefinition['riskLevel'],
+  t: TFunction
+): {
   label: string;
   bg: string;
   color: string;
@@ -138,19 +153,19 @@ function getRiskLabel(risk: ToolDefinition['riskLevel']): {
   switch (risk) {
     case 'high':
       return {
-        label: '高风险',
+        label: t('sidepanel.engineTools.riskHigh'),
         bg: 'var(--m3-err-bg)',
         color: 'var(--m3-err)'
       };
     case 'interact':
       return {
-        label: '交互',
+        label: t('sidepanel.engineTools.riskInteract'),
         bg: 'var(--m3-warn-bg)',
         color: 'var(--m3-warn)'
       };
     default:
       return {
-        label: '只读',
+        label: t('sidepanel.engineTools.riskReadonly'),
         bg: 'var(--m3-ok-bg)',
         color: 'var(--m3-ok)'
       };
@@ -158,6 +173,7 @@ function getRiskLabel(risk: ToolDefinition['riskLevel']): {
 }
 
 export function EngineToolsDrawer({ open, onClose }: EngineToolsDrawerProps) {
+  const { t, locale } = useT();
   const activeSessionId = useSessionStore((s) => s.activeSessionId);
   const activeTabInfo = useSessionStore((s) => s.activeTabInfo);
   const refreshActiveTab = useSessionStore((s) => s.refreshActiveTab);
@@ -199,12 +215,12 @@ export function EngineToolsDrawer({ open, onClose }: EngineToolsDrawerProps) {
     void refreshActiveTab();
   }, [open, refreshEngineState, refreshActiveTab]);
 
-  const selectedToolDef = tools.find((t) => t.name === selectedTool);
+  const selectedToolDef = tools.find((item) => item.name === selectedTool);
 
   const handleSelectTool = (toolName: string) => {
     const typedName = toolName as BrowserToolName;
     setSelectedTool(typedName);
-    const def = tools.find((t) => t.name === typedName);
+    const def = tools.find((item) => item.name === typedName);
     setParamsText(JSON.stringify(buildDefaultParamsForTool(def), null, 2));
     setJsonError(null);
   };
@@ -228,12 +244,12 @@ export function EngineToolsDrawer({ open, onClose }: EngineToolsDrawerProps) {
       const trimmed = paramsText.trim();
       parsedInput = trimmed ? JSON.parse(trimmed) : {};
     } catch {
-      setJsonError('参数 JSON 语法有误，请检查引号或括号');
+      setJsonError(t('sidepanel.engineTools.jsonSyntaxError'));
       return;
     }
 
     if (!parsedInput || typeof parsedInput !== 'object' || Array.isArray(parsedInput)) {
-      setJsonError('参数根节点必须为 JSON 对象（例如 {}）');
+      setJsonError(t('sidepanel.engineTools.jsonObjectError'));
       return;
     }
 
@@ -262,10 +278,10 @@ export function EngineToolsDrawer({ open, onClose }: EngineToolsDrawerProps) {
   const handleDetachAll = async () => {
     const res = await detachAllEngineTabs();
     if (res.ok) {
-      showToast('已释放全部 CDP Debugger 会话');
+      showToast(t('sidepanel.engineTools.toastDetached'));
       void refreshEngineState();
     } else {
-      showToast(res.error || '释放 Debugger 失败');
+      showToast(res.error || t('sidepanel.engineTools.toastDetachFailed'));
     }
   };
 
@@ -285,7 +301,7 @@ export function EngineToolsDrawer({ open, onClose }: EngineToolsDrawerProps) {
       '';
     if (domain) {
       await useSettingsStore.getState().addAllowedDomain(domain);
-      showToast(`已将 ${domain} 写入站点白名单`);
+      showToast(t('sidepanel.engineTools.toastAllowedDomain', { domain }));
       await runToolRequest({ ...lastRequest });
     } else {
       await runToolRequest({
@@ -301,17 +317,17 @@ export function EngineToolsDrawer({ open, onClose }: EngineToolsDrawerProps) {
     setTimeout(() => setCopiedText(false), 1400);
   };
 
-  const riskMeta = selectedToolDef ? getRiskLabel(selectedToolDef.riskLevel) : null;
-  const toolSelectOptions = tools.map((t) => ({
-    value: t.name,
-    label: `${t.name} · ${t.category}`
+  const riskMeta = selectedToolDef ? getRiskLabel(selectedToolDef.riskLevel, t) : null;
+  const toolSelectOptions = tools.map((item) => ({
+    value: item.name,
+    label: `${item.name} · ${item.category}`
   }));
 
   return (
     <>
       <div
         onClick={onClose}
-        className="fixed inset-x-0 bottom-0 top-[47px] z-30 transition-opacity duration-200"
+        className="fixed inset-x-0 bottom-0 top-[52px] z-30 transition-opacity duration-200"
         style={{
           backgroundColor: 'var(--m3-scrim)',
           opacity: open ? 1 : 0,
@@ -320,134 +336,150 @@ export function EngineToolsDrawer({ open, onClose }: EngineToolsDrawerProps) {
       />
 
       <aside
-        aria-label="引擎工具调试台"
-        className="fixed bottom-0 right-0 top-[47px] z-35 flex w-[92%] max-w-[360px] flex-col transition-transform duration-200"
+        aria-label={t('sidepanel.engineTools.ariaLabel')}
+        className="fixed bottom-0 right-0 top-[52px] z-35 flex w-[92%] max-w-[360px] flex-col rounded-tl-[16px] transition-transform duration-200"
         style={{
           backgroundColor: 'var(--m3-bg)',
-          borderLeft: '1px solid var(--m3-outline)',
           boxShadow: 'var(--m3-shadow-pop)',
           transform: open ? 'translateX(0)' : 'translateX(102%)'
         }}
       >
         {/* 抽屉顶栏 */}
-        <div
-          className="flex shrink-0 items-center justify-between gap-2 px-3 py-2.5"
-          style={{ borderBottom: '1px solid var(--m3-outline)' }}
-        >
+        <div className="flex shrink-0 items-center justify-between gap-2 px-3.5 py-2.5">
           <div className="flex min-w-0 items-center gap-2">
-            <span className="truncate text-[12.5px] font-semibold text-[var(--m3-text)]">
-              实机工具调试台
+            <span className="truncate text-[14px] font-semibold text-[var(--m3-text)]">
+              {t('sidepanel.engineTools.title')}
             </span>
             <span
-              className="shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium"
+              className="shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium"
               style={{
                 backgroundColor: 'var(--m3-primary-container)',
                 color: 'var(--m3-on-primary-container)'
               }}
             >
-              {status?.registeredToolCount ?? (tools.length || 23)} 工具
+              {t('sidepanel.engineTools.toolCount', {
+                count: status?.registeredToolCount ?? (tools.length || 23)
+              })}
             </span>
           </div>
 
-          <div className="flex shrink-0 items-center gap-1">
+          <div className="flex shrink-0 items-center gap-0.5">
             <button
               type="button"
               onClick={() => void refreshEngineState()}
               disabled={loadingStatus}
-              aria-label="刷新引擎状态"
-              title="刷新引擎状态"
-              className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-[var(--m3-text-2)] hover:bg-[var(--m3-surface-high)] disabled:opacity-50"
+              aria-label={t('sidepanel.engineTools.refreshAria')}
+              title={t('sidepanel.engineTools.refreshAria')}
+              className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-[var(--m3-text-2)] hover:bg-[var(--m3-surface-high)] disabled:opacity-50"
             >
-              <RefreshCw size={13} className={loadingStatus ? 'animate-spin' : ''} />
+              <RefreshCw size={16} className={loadingStatus ? 'animate-spin' : ''} />
             </button>
             <button
               type="button"
               onClick={onClose}
-              aria-label="关闭工具调试台"
-              className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-[var(--m3-text-2)] hover:bg-[var(--m3-surface-high)]"
+              aria-label={t('sidepanel.engineTools.closeAria')}
+              className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-[var(--m3-text-2)] hover:bg-[var(--m3-surface-high)]"
             >
-              <X size={14} />
+              <X size={18} />
             </button>
           </div>
         </div>
 
         {/* 主体滚动区 */}
-        <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto p-3">
+        <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto px-3 pb-3">
           {!isExtensionEnv ? (
             <div
-              className="rounded-xl px-3 py-2 text-[11px] leading-relaxed"
+              className="rounded-[14px] px-3 py-2.5 text-[11.5px] leading-relaxed"
               style={{
                 backgroundColor: 'var(--m3-warn-bg)',
                 color: 'var(--m3-warn)'
               }}
             >
-              当前处于普通网页预览环境，未连接到 Chrome MV3 Service Worker。加载扩展后即可实机调用全部 23 个引擎工具。
+              {t('sidepanel.engineTools.previewWarning')}
             </div>
           ) : null}
 
-          {/* 顶部引擎运行状态条 */}
+          {/* 引擎运行状态条 */}
           <div
-            className="flex flex-col gap-2 rounded-xl p-2.5"
-            style={{ backgroundColor: 'var(--m3-surface)' }}
+            className="flex flex-col gap-2.5 rounded-[16px] p-3"
+            style={{ backgroundColor: 'var(--m3-surface-low)' }}
           >
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 text-[11px] font-medium text-[var(--m3-text)]">
+              <div className="flex min-w-0 items-center gap-1.5 text-[11.5px] font-medium text-[var(--m3-text)]">
                 <span
-                  className="h-2 w-2 rounded-full"
+                  className="h-2 w-2 shrink-0 rounded-full"
                   style={{
                     backgroundColor: status?.offscreenAlive
                       ? 'var(--m3-ok)'
                       : 'var(--m3-text-3)'
                   }}
                 />
-                <span>
-                  Offscreen：{status?.offscreenAlive ? '存活' : '未唤醒'}
+                <span className="truncate">
+                  {t('sidepanel.engineTools.offscreenLabel', {
+                    state: status?.offscreenAlive
+                      ? t('sidepanel.engineTools.offscreenAlive')
+                      : t('sidepanel.engineTools.offscreenIdle')
+                  })}
                 </span>
-                <span className="font-mono text-[10px] text-[var(--m3-text-3)]">
-                  {formatHeartbeatTime(status?.lastHeartbeatAt ?? null)}
+                <span className="shrink-0 font-mono text-[11px] text-[var(--m3-text-3)]">
+                  {formatHeartbeatTime(
+                    status?.lastHeartbeatAt ?? null,
+                    locale,
+                    t('sidepanel.engineTools.noHeartbeat')
+                  )}
                 </span>
               </div>
 
               <button
                 type="button"
                 onClick={() => void handleDetachAll()}
-                className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-full border-0 px-2.5 text-[10.5px] font-medium transition-colors hover:opacity-90"
+                className="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-full border-0 px-2.5 text-[11px] font-medium transition-opacity hover:opacity-90"
                 style={{
                   backgroundColor: 'var(--m3-surface-high)',
                   color: 'var(--m3-text)'
                 }}
               >
-                <Unplug size={11} />
-                <span>释放 Debugger</span>
+                <Unplug size={12} />
+                <span>{t('sidepanel.engineTools.detachAll')}</span>
               </button>
             </div>
 
-            <div className="grid grid-cols-3 gap-1.5 text-center text-[10.5px]">
+            <div className="grid grid-cols-3 gap-1.5 text-center text-[11px]">
               <div
-                className="rounded-lg px-2 py-1"
-                style={{ backgroundColor: 'var(--m3-surface-low)' }}
+                className="rounded-[10px] px-2 py-1.5"
+                style={{ backgroundColor: 'var(--m3-bg)' }}
               >
-                <div className="text-[var(--m3-text-3)]">CDP 挂载</div>
+                <div className="text-[var(--m3-text-3)]">
+                  {t('sidepanel.engineTools.statAttached')}
+                </div>
                 <div className="font-mono font-semibold text-[var(--m3-text)]">
-                  {status?.attachedTabIds.length ?? 0} 页
+                  {t('sidepanel.engineTools.statAttachedValue', {
+                    count: status?.attachedTabIds.length ?? 0
+                  })}
                 </div>
               </div>
               <div
-                className="rounded-lg px-2 py-1"
-                style={{ backgroundColor: 'var(--m3-surface-low)' }}
+                className="rounded-[10px] px-2 py-1.5"
+                style={{ backgroundColor: 'var(--m3-bg)' }}
               >
-                <div className="text-[var(--m3-text-3)]">已注册工具</div>
+                <div className="text-[var(--m3-text-3)]">
+                  {t('sidepanel.engineTools.statRegistered')}
+                </div>
                 <div className="font-mono font-semibold text-[var(--m3-text)]">
                   {status?.registeredToolCount ?? (tools.length || 23)}
                 </div>
               </div>
               <div
-                className="rounded-lg px-2 py-1"
-                style={{ backgroundColor: 'var(--m3-surface-low)' }}
+                className="rounded-[10px] px-2 py-1.5"
+                style={{ backgroundColor: 'var(--m3-bg)' }}
               >
-                <div className="text-[var(--m3-text-3)]">受控分组</div>
+                <div className="text-[var(--m3-text-3)]">
+                  {t('sidepanel.engineTools.statManagedGroups')}
+                </div>
                 <div className="font-mono font-semibold text-[var(--m3-text)]">
-                  {status?.managedGroupCount ?? 0} 组
+                  {t('sidepanel.engineTools.statManagedGroupsValue', {
+                    count: status?.managedGroupCount ?? 0
+                  })}
                 </div>
               </div>
             </div>
@@ -455,20 +487,20 @@ export function EngineToolsDrawer({ open, onClose }: EngineToolsDrawerProps) {
 
           {/* 快捷实机验证按钮组 */}
           <div
-            className="flex flex-col gap-2 rounded-xl p-2.5"
-            style={{ backgroundColor: 'var(--m3-surface)' }}
+            className="flex flex-col gap-2 rounded-[16px] p-3"
+            style={{ backgroundColor: 'var(--m3-surface-low)' }}
           >
-            <div className="text-[10.5px] font-semibold text-[var(--m3-text-2)]">
-              快捷实机验证（点击即填参执行）
+            <div className="text-[11.5px] font-semibold text-[var(--m3-text-2)]">
+              {t('sidepanel.engineTools.presetsTitle')}
             </div>
             <div className="flex flex-wrap gap-1.5">
               {QUICK_PRESETS.map((preset) => (
                 <button
-                  key={preset.label}
+                  key={preset.labelKey}
                   type="button"
                   disabled={executing}
                   onClick={() => void handleRunPreset(preset)}
-                  className="inline-flex h-6.5 cursor-pointer items-center rounded-full border-0 px-2.5 text-[10.5px] font-medium transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+                  className="inline-flex h-7 cursor-pointer items-center rounded-full border-0 px-2.5 text-[11px] font-medium transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
                   style={{
                     backgroundColor:
                       preset.tone === 'warn'
@@ -480,24 +512,24 @@ export function EngineToolsDrawer({ open, onClose }: EngineToolsDrawerProps) {
                         : 'var(--m3-text)'
                   }}
                 >
-                  {preset.label}
+                  {t(`sidepanel.engineTools.presets.${preset.labelKey}`)}
                 </button>
               ))}
             </div>
           </div>
 
-          {/* 通用 23 工具调试器 */}
+          {/* 通用工具调试器 */}
           <div
-            className="flex flex-col gap-2 rounded-xl p-2.5"
-            style={{ backgroundColor: 'var(--m3-surface)' }}
+            className="flex flex-col gap-2 rounded-[16px] p-3"
+            style={{ backgroundColor: 'var(--m3-surface-low)' }}
           >
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[10.5px] font-semibold text-[var(--m3-text-2)]">
-                选择引擎工具
+              <span className="text-[11.5px] font-semibold text-[var(--m3-text-2)]">
+                {t('sidepanel.engineTools.selectToolTitle')}
               </span>
               {riskMeta ? (
                 <span
-                  className="rounded-full px-2 py-0.5 text-[10px] font-medium"
+                  className="rounded-full px-2 py-0.5 text-[11px] font-medium"
                   style={{ backgroundColor: riskMeta.bg, color: riskMeta.color }}
                 >
                   {riskMeta.label}
@@ -506,7 +538,7 @@ export function EngineToolsDrawer({ open, onClose }: EngineToolsDrawerProps) {
             </div>
 
             <M3Select
-              ariaLabel="选择待调试的引擎工具"
+              ariaLabel={t('sidepanel.engineTools.selectToolAria')}
               value={selectedTool}
               onValueChange={handleSelectTool}
               options={
@@ -514,20 +546,20 @@ export function EngineToolsDrawer({ open, onClose }: EngineToolsDrawerProps) {
                   ? toolSelectOptions
                   : [{ value: selectedTool, label: selectedTool }]
               }
-              placeholder="加载工具列表中..."
+              placeholder={t('sidepanel.engineTools.loadingTools')}
             />
 
             {selectedToolDef ? (
-              <div className="text-[10.5px] leading-relaxed text-[var(--m3-text-2)]">
+              <div className="text-[11.5px] leading-relaxed text-[var(--m3-text-2)]">
                 {selectedToolDef.description}
               </div>
             ) : null}
 
             <label
               htmlFor="engine-tool-params"
-              className="text-[10.5px] font-semibold text-[var(--m3-text-2)]"
+              className="text-[11.5px] font-semibold text-[var(--m3-text-2)]"
             >
-              调用参数 (JSON)
+              {t('sidepanel.engineTools.paramsLabel')}
             </label>
             <textarea
               id="engine-tool-params"
@@ -538,7 +570,7 @@ export function EngineToolsDrawer({ open, onClose }: EngineToolsDrawerProps) {
               }}
               rows={5}
               spellCheck={false}
-              className="w-full resize-y rounded-[10px] border border-transparent p-2 font-mono text-[11px] leading-relaxed outline-none focus:border-[var(--m3-primary)]"
+              className="w-full resize-y rounded-[10px] border border-transparent p-2.5 font-mono text-[11.5px] leading-relaxed outline-none focus:border-[var(--m3-primary)]"
               style={{
                 backgroundColor: 'var(--m3-bg)',
                 color: 'var(--m3-text)'
@@ -547,7 +579,7 @@ export function EngineToolsDrawer({ open, onClose }: EngineToolsDrawerProps) {
 
             {jsonError ? (
               <div
-                className="rounded-lg px-2 py-1 text-[10.5px]"
+                className="rounded-[10px] px-2.5 py-1.5 text-[11.5px]"
                 style={{
                   backgroundColor: 'var(--m3-err-bg)',
                   color: 'var(--m3-err)'
@@ -561,7 +593,7 @@ export function EngineToolsDrawer({ open, onClose }: EngineToolsDrawerProps) {
               type="button"
               disabled={executing}
               onClick={() => void handleExecuteCurrent()}
-              className="inline-flex h-8 w-full cursor-pointer items-center justify-center gap-1.5 rounded-full border-0 text-[11.5px] font-medium transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+              className="inline-flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 rounded-full border-0 text-[12.5px] font-medium transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
               style={{
                 backgroundColor: 'var(--m3-primary)',
                 color: 'var(--m3-on-primary)'
@@ -569,13 +601,17 @@ export function EngineToolsDrawer({ open, onClose }: EngineToolsDrawerProps) {
             >
               {executing ? (
                 <>
-                  <Loader2 size={13} className="animate-spin" />
-                  <span>正在执行 {selectedTool}...</span>
+                  <Loader2 size={14} className="animate-spin" />
+                  <span>
+                    {t('sidepanel.engineTools.executingTool', {
+                      tool: selectedTool
+                    })}
+                  </span>
                 </>
               ) : (
                 <>
-                  <Play size={12} fill="currentColor" />
-                  <span>执行工具</span>
+                  <Play size={14} fill="currentColor" />
+                  <span>{t('sidepanel.engineTools.executeBtn')}</span>
                 </>
               )}
             </button>
@@ -584,13 +620,13 @@ export function EngineToolsDrawer({ open, onClose }: EngineToolsDrawerProps) {
           {/* 结构化结果展示区 */}
           {result ? (
             <div
-              className="flex flex-col gap-2 rounded-xl p-2.5"
-              style={{ backgroundColor: 'var(--m3-surface)' }}
+              className="flex flex-col gap-2 rounded-[16px] p-3"
+              style={{ backgroundColor: 'var(--m3-surface-low)' }}
             >
               <div className="flex flex-wrap items-center justify-between gap-1.5">
                 <div className="flex items-center gap-1.5">
                   <span
-                    className="rounded-full px-2 py-0.5 font-mono text-[10px] font-semibold"
+                    className="rounded-full px-2 py-0.5 font-mono text-[11px] font-semibold"
                     style={{
                       backgroundColor: result.ok
                         ? 'var(--m3-ok-bg)'
@@ -606,12 +642,12 @@ export function EngineToolsDrawer({ open, onClose }: EngineToolsDrawerProps) {
                   >
                     {result.ok ? 'OK' : result.errorCode || 'ERROR'}
                   </span>
-                  <span className="font-mono text-[10.5px] text-[var(--m3-text-2)]">
+                  <span className="font-mono text-[11px] text-[var(--m3-text-2)]">
                     {result.durationMs} ms
                   </span>
                   {typeof result.tabId === 'number' ? (
                     <span
-                      className="rounded-full px-1.5 py-0.5 font-mono text-[10px]"
+                      className="rounded-full px-2 py-0.5 font-mono text-[11px]"
                       style={{
                         backgroundColor: 'var(--m3-surface-high)',
                         color: 'var(--m3-text-2)'
@@ -630,10 +666,14 @@ export function EngineToolsDrawer({ open, onClose }: EngineToolsDrawerProps) {
                         result.text || JSON.stringify(result.data, null, 2)
                       )
                     }
-                    className="inline-flex cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-[10.5px] font-medium text-[var(--m3-primary)]"
+                    className="inline-flex cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-[11px] font-medium text-[var(--m3-primary)]"
                   >
-                    {copiedText ? <Check size={11} /> : <Copy size={11} />}
-                    <span>{copiedText ? '已复制' : '复制输出'}</span>
+                    {copiedText ? <Check size={12} /> : <Copy size={12} />}
+                    <span>
+                      {copiedText
+                        ? t('common.action.copied')
+                        : t('sidepanel.engineTools.copyOutput')}
+                    </span>
                   </button>
                 ) : null}
               </div>
@@ -641,22 +681,23 @@ export function EngineToolsDrawer({ open, onClose }: EngineToolsDrawerProps) {
               {/* 内联权限审批联动卡片 */}
               {!result.ok && result.errorCode === 'PERMISSION_REQUIRED' ? (
                 <div
-                  className="flex flex-col gap-2 rounded-xl p-2.5"
+                  className="flex flex-col gap-2 rounded-[14px] p-2.5"
                   style={{ backgroundColor: 'var(--m3-warn-bg)' }}
                 >
                   <div
-                    className="flex items-center gap-1.5 text-[11px] font-semibold"
+                    className="flex items-center gap-1.5 text-[12px] font-semibold"
                     style={{ color: 'var(--m3-warn)' }}
                   >
-                    <ShieldAlert size={13} />
+                    <ShieldAlert size={14} className="shrink-0" />
                     <span>
-                      {result.permissionRequest?.actionLabel || '需要站点操作授权'}
+                      {result.permissionRequest?.actionLabel ||
+                        t('sidepanel.engineTools.permissionRequiredTitle')}
                       {result.permissionRequest?.domain
                         ? `：${result.permissionRequest.domain}`
                         : ''}
                     </span>
                   </div>
-                  <div className="text-[11px] leading-relaxed text-[var(--m3-text)]">
+                  <div className="text-[11.5px] leading-relaxed text-[var(--m3-text)]">
                     {result.permissionRequest?.targetLabel || result.error}
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5">
@@ -664,25 +705,25 @@ export function EngineToolsDrawer({ open, onClose }: EngineToolsDrawerProps) {
                       type="button"
                       disabled={executing}
                       onClick={() => void handleAllowOnceAndRetry()}
-                      className="inline-flex h-7 cursor-pointer items-center rounded-full border-0 px-3 text-[10.5px] font-medium disabled:opacity-50"
+                      className="inline-flex h-8 cursor-pointer items-center rounded-full border-0 px-3 text-[11.5px] font-medium disabled:opacity-50"
                       style={{
                         backgroundColor: 'var(--m3-primary)',
                         color: 'var(--m3-on-primary)'
                       }}
                     >
-                      允许本次并重试
+                      {t('sidepanel.engineTools.allowOnceRetry')}
                     </button>
                     <button
                       type="button"
                       disabled={executing}
                       onClick={() => void handleAllowDomainAndRetry()}
-                      className="inline-flex h-7 cursor-pointer items-center rounded-full border-0 px-3 text-[10.5px] font-medium disabled:opacity-50"
+                      className="inline-flex h-8 cursor-pointer items-center rounded-full border-0 px-3 text-[11.5px] font-medium disabled:opacity-50"
                       style={{
                         backgroundColor: 'var(--m3-primary-container)',
                         color: 'var(--m3-on-primary-container)'
                       }}
                     >
-                      本站始终允许并重试
+                      {t('sidepanel.engineTools.allowDomainRetry')}
                     </button>
                   </div>
                 </div>
@@ -690,7 +731,7 @@ export function EngineToolsDrawer({ open, onClose }: EngineToolsDrawerProps) {
 
               {result.error && result.errorCode !== 'PERMISSION_REQUIRED' ? (
                 <div
-                  className="rounded-lg px-2.5 py-2 text-[11px] leading-relaxed break-words"
+                  className="rounded-[10px] px-2.5 py-2 text-[11.5px] leading-relaxed break-words"
                   style={{
                     backgroundColor: 'var(--m3-err-bg)',
                     color: 'var(--m3-err)'
@@ -702,12 +743,12 @@ export function EngineToolsDrawer({ open, onClose }: EngineToolsDrawerProps) {
 
               {result.imageBase64 ? (
                 <div
-                  className="overflow-hidden rounded-lg p-1"
+                  className="overflow-hidden rounded-[10px] p-1"
                   style={{ backgroundColor: 'var(--m3-bg)' }}
                 >
                   <img
                     src={`data:${result.imageMimeType ?? 'image/png'};base64,${result.imageBase64}`}
-                    alt="引擎真实截屏预览"
+                    alt={t('sidepanel.engineTools.screenshotAlt')}
                     className="block max-h-48 w-full rounded object-contain"
                   />
                 </div>
@@ -715,7 +756,7 @@ export function EngineToolsDrawer({ open, onClose }: EngineToolsDrawerProps) {
 
               {result.text ? (
                 <div
-                  className="max-h-44 overflow-auto rounded-lg p-2 font-mono text-[10.5px] leading-relaxed whitespace-pre-wrap break-words text-[var(--m3-text)]"
+                  className="max-h-44 overflow-auto rounded-[10px] p-2.5 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-words text-[var(--m3-text)]"
                   style={{ backgroundColor: 'var(--m3-bg)' }}
                 >
                   {result.text}
@@ -724,7 +765,7 @@ export function EngineToolsDrawer({ open, onClose }: EngineToolsDrawerProps) {
 
               {result.data !== undefined ? (
                 <pre
-                  className="m-0 max-h-48 overflow-auto rounded-lg p-2 font-mono text-[10.5px] leading-relaxed text-[var(--m3-text-2)]"
+                  className="m-0 max-h-48 overflow-auto rounded-[10px] p-2.5 font-mono text-[11px] leading-relaxed text-[var(--m3-text-2)]"
                   style={{ backgroundColor: 'var(--m3-bg)' }}
                 >
                   <code>{JSON.stringify(result.data, null, 2)}</code>
