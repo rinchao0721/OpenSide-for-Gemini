@@ -19,7 +19,10 @@ import { tabGroupManager } from '../engine/tabGroupManager';
 import { toolRegistry } from '../engine/toolRegistry';
 import { registerLocalCliBridgeAdapter } from '../llm/providers/geminiCliProvider';
 import { authorizeRuntimeMessage } from './messageSecurity';
-import { nativeBridgeClient } from './nativeBridgeClient';
+import {
+  MCP_PERMISSION_NOTIFICATION_PREFIX,
+  nativeBridgeClient
+} from './nativeBridgeClient';
 import { schedulerManager } from './schedulerManager';
 import { workflowRecorderManager } from './workflowRecorderManager';
 
@@ -149,8 +152,18 @@ chrome.alarms?.onAlarm?.addListener((alarm) => {
 });
 
 chrome.notifications?.onClicked?.addListener((notificationId) => {
+  if (notificationId.startsWith(MCP_PERMISSION_NOTIFICATION_PREFIX)) {
+    void nativeBridgeClient.handleNotificationClicked(notificationId);
+    return;
+  }
   void schedulerManager.handleNotificationClicked(notificationId);
 });
+
+chrome.notifications?.onButtonClicked?.addListener(
+  (notificationId, buttonIndex) => {
+    nativeBridgeClient.handleNotificationButtonClicked(notificationId, buttonIndex);
+  }
+);
 
 chrome.runtime.onInstalled.addListener(() => {
   chrome.sidePanel?.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
@@ -613,6 +626,23 @@ chrome.runtime.onMessage.addListener(
           })
         );
       return true;
+    }
+
+    if (message.type === 'MCP_PERMISSION_DECISION') {
+      const handled = nativeBridgeClient.resolveMcpPermissionDecision(
+        message.requestId,
+        message.decision
+      );
+      sendResponse({ ok: handled });
+      return false;
+    }
+
+    if (message.type === 'GET_PENDING_MCP_PERMISSIONS') {
+      sendResponse({
+        ok: true,
+        items: nativeBridgeClient.getPendingMcpPermissions()
+      });
+      return false;
     }
 
     if (message.type === 'BRIDGE_EXTERNAL_MCP_CALL_TOOL') {

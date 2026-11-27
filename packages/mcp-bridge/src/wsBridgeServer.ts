@@ -161,7 +161,7 @@ export class WsBridgeServer {
     this.desiredPort = options.port ?? BRIDGE_DEFAULT_WS_PORT;
     this.boundPort = this.desiredPort;
     this.pairingTimeoutMs = options.pairingTimeoutMs ?? 120_000;
-    this.rpcTimeoutMs = options.rpcTimeoutMs ?? 60_000;
+    this.rpcTimeoutMs = options.rpcTimeoutMs ?? 75_000;
     this.callbacks = options.callbacks ?? {};
   }
 

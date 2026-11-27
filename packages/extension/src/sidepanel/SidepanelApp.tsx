@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { Circle, Globe, Loader2, Square } from 'lucide-react';
-import type { ExtensionRuntimeMessage } from '@gemini-chrome/shared';
+import type {
+  ExtensionRuntimeMessage,
+  ExternalMcpPermissionItem,
+  PermissionDecision
+} from '@gemini-chrome/shared';
 import { M3Dialog } from '../components/M3Dialog';
 import { M3TooltipProvider } from '../components/M3Tooltip';
 import {
@@ -67,6 +71,9 @@ export function SidepanelApp() {
   const [draftTitle, setDraftTitle] = useState('');
   const [draftDomain, setDraftDomain] = useState('');
   const [draftPrompt, setDraftPrompt] = useState('');
+  const [externalPermissions, setExternalPermissions] = useState<
+    ExternalMcpPermissionItem[]
+  >([]);
 
   useEffect(() => {
     if (!pendingRecordedDraft) return;
@@ -88,6 +95,21 @@ export function SidepanelApp() {
     });
 
     if (hasChromeRuntime() && chrome.runtime.onMessage) {
+      chrome.runtime
+        .sendMessage({ type: 'GET_PENDING_MCP_PERMISSIONS' })
+        .then((resp: { ok?: boolean; items?: ExternalMcpPermissionItem[] } | undefined) => {
+          if (resp?.ok && Array.isArray(resp.items) && resp.items.length > 0) {
+            setExternalPermissions((prev) => {
+              const existingIds = new Set(prev.map((item) => item.requestId));
+              const incoming = resp.items!.filter(
+                (item) => !existingIds.has(item.requestId)
+              );
+              return incoming.length > 0 ? [...prev, ...incoming] : prev;
+            });
+          }
+        })
+        .catch(() => {});
+
       const onMsg = (message: ExtensionRuntimeMessage) => {
         if (message?.type === 'USER_STOP_AGENT') {
           handleExternalUserStop();
@@ -100,6 +122,35 @@ export function SidepanelApp() {
         if (message?.type === 'SCHEDULED_TASK_PREFILL' && message.prompt) {
           setPendingComposerPrefill(message.prompt);
           showToast(`已载入定时任务：${message.title}`);
+          return;
+        }
+        if (message?.type === 'MCP_PERMISSION_REQUEST') {
+          setExternalPermissions((prev) => {
+            const exists = prev.some((item) => item.requestId === message.requestId);
+            if (exists) return prev;
+            return [
+              ...prev,
+              {
+                requestId: message.requestId,
+                clientName: message.clientName,
+                permissionRequest: {
+                  ...message.permissionRequest,
+                  status: 'pending'
+                },
+                status: 'pending'
+              }
+            ];
+          });
+          return;
+        }
+        if (message?.type === 'MCP_PERMISSION_RESOLVED') {
+          setExternalPermissions((prev) =>
+            prev.map((item) =>
+              item.requestId === message.requestId
+                ? { ...item, status: message.decision }
+                : item
+            )
+          );
         }
       };
       chrome.runtime.onMessage.addListener(onMsg);
@@ -306,8 +357,25 @@ export function SidepanelApp() {
           activeProviderName={mainProvider?.name}
           needsModelSetup={needsModelSetup}
           setupHint={setupHint}
+          externalPermissions={externalPermissions}
           onPlanDecision={updatePlanState}
           onPermissionDecision={resolvePermissionDecision}
+          onExternalPermissionDecision={(requestId, decision: PermissionDecision) => {
+            setExternalPermissions((prev) =>
+              prev.map((item) =>
+                item.requestId === requestId ? { ...item, status: decision } : item
+              )
+            );
+            if (hasChromeRuntime() && chrome.runtime.sendMessage) {
+              chrome.runtime
+                .sendMessage({
+                  type: 'MCP_PERMISSION_DECISION',
+                  requestId,
+                  decision
+                })
+                .catch(() => {});
+            }
+          }}
           onFocusComposerForAdjust={() => composerRef.current?.focusWithPlaceholder()}
           onApplySuggestion={(prompt) => {
             setPendingComposerPrefill(prompt);

@@ -10,7 +10,9 @@ import {
 } from 'lucide-react';
 import type {
   ChatMessage,
+  ExternalMcpPermissionItem,
   PermissionDecision,
+  PermissionRequest,
   PlanApprovalState,
   ToolCallRecord
 } from '@gemini-chrome/shared';
@@ -38,8 +40,13 @@ interface MessageTimelineProps {
   activeProviderName?: string;
   needsModelSetup?: boolean;
   setupHint?: string;
+  externalPermissions?: ExternalMcpPermissionItem[];
   onPlanDecision: (messageId: string, state: PlanApprovalState) => void;
   onPermissionDecision: (messageId: string, decision: PermissionDecision) => void;
+  onExternalPermissionDecision?: (
+    requestId: string,
+    decision: PermissionDecision
+  ) => void;
   onFocusComposerForAdjust: () => void;
   onApplySuggestion?: (prompt: string) => void;
   onOpenOptions?: () => void;
@@ -292,6 +299,97 @@ function CodeBlockView({ lang, code }: { lang: string; code: string }) {
   );
 }
 
+function PermissionRequestCard({
+  actorLabel,
+  permissionRequest,
+  allowDomainLabel = '本站始终允许',
+  onDecision
+}: {
+  actorLabel: string;
+  permissionRequest: PermissionRequest;
+  allowDomainLabel?: string;
+  onDecision: (decision: PermissionDecision) => void;
+}) {
+  return (
+    <div
+      className="flex flex-col gap-2 rounded-xl p-2.5"
+      style={{ backgroundColor: 'var(--m3-warn-bg)' }}
+    >
+      <div
+        className="flex items-center gap-1.5 text-[11.5px] font-semibold"
+        style={{ color: 'var(--m3-warn)' }}
+      >
+        <ShieldAlert size={14} />
+        <span>
+          {permissionRequest.actionLabel}：{permissionRequest.domain}
+        </span>
+      </div>
+      <div className="text-[11px] leading-relaxed text-[var(--m3-text)]">
+        {actorLabel} 申请操作{' '}
+        <span
+          className="rounded px-1.5 py-0.5 font-mono text-[10.5px]"
+          style={{
+            backgroundColor: 'var(--m3-bg)',
+            color: 'var(--m3-primary)'
+          }}
+        >
+          {permissionRequest.targetLabel}
+        </span>
+        ，请确认是否放行。
+      </div>
+      {permissionRequest.status === 'pending' ? (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => onDecision('allow_once')}
+            className="inline-flex h-7 cursor-pointer items-center rounded-full border-0 px-3 text-[11px] font-medium"
+            style={{
+              backgroundColor: 'var(--m3-primary)',
+              color: 'var(--m3-on-primary)'
+            }}
+          >
+            允许一次
+          </button>
+          <button
+            type="button"
+            onClick={() => onDecision('allow_domain')}
+            className="inline-flex h-7 cursor-pointer items-center rounded-full border-0 px-3 text-[11px] font-medium"
+            style={{
+              backgroundColor: 'var(--m3-primary-container)',
+              color: 'var(--m3-on-primary-container)'
+            }}
+          >
+            {allowDomainLabel}
+          </button>
+          <button
+            type="button"
+            onClick={() => onDecision('deny')}
+            className="inline-flex h-7 cursor-pointer items-center rounded-full border-0 px-3 text-[11px] font-medium"
+            style={{
+              backgroundColor: 'var(--m3-err-bg)',
+              color: 'var(--m3-err)'
+            }}
+          >
+            拒绝
+          </button>
+        </div>
+      ) : (
+        <div>
+          <StatusTag
+            tone={permissionRequest.status === 'deny' ? 'err' : 'ok'}
+          >
+            {permissionRequest.status === 'allow_once'
+              ? '已允许本次操作'
+              : permissionRequest.status === 'allow_domain'
+                ? '已写入本站白名单并放行'
+                : '已拒绝该操作'}
+          </StatusTag>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function MessageTimeline({
   messages,
   credentialGuideMessageIds = [],
@@ -299,8 +397,10 @@ export function MessageTimeline({
   activeProviderName,
   needsModelSetup = false,
   setupHint,
+  externalPermissions = [],
   onPlanDecision,
   onPermissionDecision,
+  onExternalPermissionDecision,
   onFocusComposerForAdjust,
   onApplySuggestion,
   onOpenOptions
@@ -309,9 +409,9 @@ export function MessageTimeline({
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-  }, [messages]);
+  }, [messages, externalPermissions]);
 
-  if (messages.length === 0) {
+  if (messages.length === 0 && externalPermissions.length === 0) {
     return (
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto px-4 py-6">
         <div className="flex w-full max-w-[340px] flex-col items-center gap-3 text-center">
@@ -529,82 +629,11 @@ export function MessageTimeline({
             ) : null}
 
             {msg.permissionRequest ? (
-              <div
-                className="flex flex-col gap-2 rounded-xl p-2.5"
-                style={{ backgroundColor: 'var(--m3-warn-bg)' }}
-              >
-                <div
-                  className="flex items-center gap-1.5 text-[11.5px] font-semibold"
-                  style={{ color: 'var(--m3-warn)' }}
-                >
-                  <ShieldAlert size={14} />
-                  <span>
-                    {msg.permissionRequest.actionLabel}：{msg.permissionRequest.domain}
-                  </span>
-                </div>
-                <div className="text-[11px] leading-relaxed text-[var(--m3-text)]">
-                  Gemini 申请操作{' '}
-                  <span
-                    className="rounded px-1.5 py-0.5 font-mono text-[10.5px]"
-                    style={{
-                      backgroundColor: 'var(--m3-bg)',
-                      color: 'var(--m3-primary)'
-                    }}
-                  >
-                    {msg.permissionRequest.targetLabel}
-                  </span>
-                  ，请确认是否放行。
-                </div>
-                {msg.permissionRequest.status === 'pending' ? (
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => onPermissionDecision(msg.id, 'allow_once')}
-                      className="inline-flex h-7 cursor-pointer items-center rounded-full border-0 px-3 text-[11px] font-medium"
-                      style={{
-                        backgroundColor: 'var(--m3-primary)',
-                        color: 'var(--m3-on-primary)'
-                      }}
-                    >
-                      允许一次
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onPermissionDecision(msg.id, 'allow_domain')}
-                      className="inline-flex h-7 cursor-pointer items-center rounded-full border-0 px-3 text-[11px] font-medium"
-                      style={{
-                        backgroundColor: 'var(--m3-primary-container)',
-                        color: 'var(--m3-on-primary-container)'
-                      }}
-                    >
-                      本站始终允许
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onPermissionDecision(msg.id, 'deny')}
-                      className="inline-flex h-7 cursor-pointer items-center rounded-full border-0 px-3 text-[11px] font-medium"
-                      style={{
-                        backgroundColor: 'var(--m3-err-bg)',
-                        color: 'var(--m3-err)'
-                      }}
-                    >
-                      拒绝
-                    </button>
-                  </div>
-                ) : (
-                  <div>
-                    <StatusTag
-                      tone={msg.permissionRequest.status === 'deny' ? 'err' : 'ok'}
-                    >
-                      {msg.permissionRequest.status === 'allow_once'
-                        ? '已允许本次操作'
-                        : msg.permissionRequest.status === 'allow_domain'
-                          ? '已写入本站白名单并放行'
-                          : '已拒绝该操作'}
-                    </StatusTag>
-                  </div>
-                )}
-              </div>
+              <PermissionRequestCard
+                actorLabel="Gemini"
+                permissionRequest={msg.permissionRequest}
+                onDecision={(decision) => onPermissionDecision(msg.id, decision)}
+              />
             ) : null}
 
             {lines.length > 0 ? (
@@ -647,6 +676,25 @@ export function MessageTimeline({
           </div>
         );
       })}
+      {externalPermissions.map((item) => (
+        <div
+          key={item.requestId}
+          className="flex flex-col gap-1.5 rounded-2xl px-3.5 py-2.5"
+          style={{ backgroundColor: 'var(--m3-surface-low)' }}
+        >
+          <PermissionRequestCard
+            actorLabel={`外部客户端「${item.clientName}」`}
+            permissionRequest={{
+              ...item.permissionRequest,
+              status: item.status
+            }}
+            allowDomainLabel="允许该站点"
+            onDecision={(decision) =>
+              onExternalPermissionDecision?.(item.requestId, decision)
+            }
+          />
+        </div>
+      ))}
       <div ref={endRef} />
     </div>
   );

@@ -6,8 +6,16 @@ import type {
 import type { ToolExecutionRequest } from './engine';
 import type { McpServerEntry } from './mcp';
 import type { RecordedWorkflowStep, WorkflowRecordingState } from './security';
+import type { PermissionDecision, PermissionRequest } from './tools';
 
 export type NotificationTone = 'chime' | 'complete' | 'alert';
+
+export interface ExternalMcpPermissionItem {
+  requestId: string;
+  clientName: string;
+  permissionRequest: PermissionRequest;
+  status: 'pending' | PermissionDecision;
+}
 
 export interface OffscreenGifFrameInput {
   timestamp: number;
@@ -175,6 +183,25 @@ export type ExtensionRuntimeMessage =
   | {
       type: 'TEST_NOTIFICATION_SOUND';
       tone?: NotificationTone;
+    }
+  | {
+      type: 'MCP_PERMISSION_REQUEST';
+      requestId: string;
+      clientName: string;
+      permissionRequest: PermissionRequest;
+    }
+  | {
+      type: 'MCP_PERMISSION_RESOLVED';
+      requestId: string;
+      decision: PermissionDecision;
+    }
+  | {
+      type: 'MCP_PERMISSION_DECISION';
+      requestId: string;
+      decision: PermissionDecision;
+    }
+  | {
+      type: 'GET_PENDING_MCP_PERMISSIONS';
     };
 
 // Sidepanel <-> Service Worker 长连接 Port 流式消息（本地 Gemini CLI 与实时桥接事件）

@@ -6,8 +6,11 @@ import {
   type CliStreamChunkEvent,
   type HostToBridgeMessage
 } from '@gemini-chrome/shared';
+import { SETTINGS_STORAGE_KEY } from '../../engine/securityGuard';
 import {
   BridgeChunkAssembler,
+  MCP_PERMISSION_NOTIFICATION_PREFIX,
+  MCP_PERMISSION_WAIT_TIMEOUT_MS,
   NativeBridgeClient,
   splitIntoBridgeFrames
 } from '../nativeBridgeClient';
@@ -458,5 +461,392 @@ describe('nativeBridgeClient', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  describe('外部 MCP 客户端工具调用审批', () => {
+    it('允许一次后以 skipPermissionCheck:true 重跑并返回成功结果', async () => {
+      const mockPort = createMockNativePort();
+      const broadcasts: Array<{ type: string; [key: string]: unknown }> = [];
+      const notifCreate = vi.fn(async () => 'notif-id');
+      const notifClear = vi.fn(async () => true);
+
+      vi.stubGlobal('chrome', {
+        runtime: { getURL: (p: string) => `chrome-extension://ext/${p}` },
+        notifications: { create: notifCreate, clear: notifClear }
+      });
+
+      const executeTool = vi
+        .fn()
+        .mockResolvedValueOnce({
+          ok: false,
+          errorCode: 'PERMISSION_REQUIRED',
+          error: '需要授权',
+          permissionRequest: {
+            id: 'perm-1',
+            toolName: 'computer',
+            actionLabel: '点击页面元素',
+            targetLabel: 'https://example.com/btn',
+            domain: 'example.com',
+            riskLevel: 'normal',
+            status: 'pending',
+            createdAt: Date.now()
+          }
+        })
+        .mockResolvedValueOnce({
+          ok: true,
+          summary: '点击完成'
+        });
+
+      try {
+        const client = new NativeBridgeClient({
+          connectNative: () => mockPort.port,
+          loadBridgeSettings: async () => ({ wsPort: 39412, localServerEnabled: true }),
+          onBroadcastRuntimeMessage: (msg) =>
+            broadcasts.push(msg as { type: string; [key: string]: unknown }),
+          openPairingTab: async () => {},
+          executeTool
+        });
+
+        client.connect();
+
+        mockPort.emitFromHost({
+          type: 'BRIDGE_TOOL_CALL_REQUEST',
+          requestId: 'ext-req-1',
+          clientId: 'client-1',
+          clientName: 'Claude Desktop',
+          toolName: 'computer',
+          args: { action: 'left_click' }
+        } satisfies HostToBridgeMessage);
+
+        await vi.waitFor(() => {
+          expect(
+            broadcasts.some((m) => m.type === 'MCP_PERMISSION_REQUEST')
+          ).toBe(true);
+        });
+        expect(notifCreate).toHaveBeenCalledWith(
+          `${MCP_PERMISSION_NOTIFICATION_PREFIX}ext-req-1`,
+          expect.objectContaining({
+            title: '外部客户端请求操作授权'
+          })
+        );
+        expect(client.getPendingMcpPermissions()).toHaveLength(1);
+
+        expect(client.resolveMcpPermissionDecision('ext-req-1', 'allow_once')).toBe(
+          true
+        );
+
+        await vi.waitFor(() => {
+          expect(
+            mockPort.postedMessages.some(
+              (m: unknown) =>
+                (m as { type?: string }).type === 'BRIDGE_TOOL_CALL_RESPONSE'
+            )
+          ).toBe(true);
+        });
+
+        expect(executeTool).toHaveBeenCalledTimes(2);
+        expect(executeTool).toHaveBeenLastCalledWith(
+          expect.objectContaining({
+            toolName: 'computer',
+            skipPermissionCheck: true
+          })
+        );
+        expect(notifClear).toHaveBeenCalledWith(
+          `${MCP_PERMISSION_NOTIFICATION_PREFIX}ext-req-1`
+        );
+        const toolResp = mockPort.postedMessages.find(
+          (m: unknown) =>
+            (m as { type?: string }).type === 'BRIDGE_TOOL_CALL_RESPONSE'
+        ) as { result?: { ok: boolean; summary?: string } } | undefined;
+        expect(toolResp?.result).toEqual({ ok: true, summary: '点击完成' });
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
+    it('拒绝或 60 秒超时返回 PERMISSION_DENIED 并清除通知', async () => {
+      vi.useFakeTimers();
+      const mockPort = createMockNativePort();
+      const broadcasts: Array<{ type: string; [key: string]: unknown }> = [];
+      const notifCreate = vi.fn(async () => 'notif-id');
+      const notifClear = vi.fn(async () => true);
+
+      vi.stubGlobal('chrome', {
+        runtime: { getURL: (p: string) => `chrome-extension://ext/${p}` },
+        notifications: { create: notifCreate, clear: notifClear }
+      });
+
+      const executeTool = vi.fn(async () => ({
+        ok: false,
+        toolName: 'navigate' as const,
+        durationMs: 1,
+        errorCode: 'PERMISSION_REQUIRED' as const,
+        error: '需要授权',
+        permissionRequest: {
+          id: 'perm-2',
+          toolName: 'navigate' as const,
+          actionLabel: '页面跳转',
+          targetLabel: 'https://example.org',
+          domain: 'example.org',
+          riskLevel: 'normal' as const,
+          status: 'pending' as const,
+          createdAt: Date.now()
+        }
+      }));
+
+      try {
+        const client = new NativeBridgeClient({
+          connectNative: () => mockPort.port,
+          loadBridgeSettings: async () => ({ wsPort: 39412, localServerEnabled: true }),
+          onBroadcastRuntimeMessage: (msg) =>
+            broadcasts.push(msg as { type: string; [key: string]: unknown }),
+          openPairingTab: async () => {},
+          executeTool
+        });
+
+        client.connect();
+
+        mockPort.emitFromHost({
+          type: 'BRIDGE_TOOL_CALL_REQUEST',
+          requestId: 'ext-req-deny',
+          clientId: 'client-1',
+          clientName: 'Cursor',
+          toolName: 'navigate',
+          args: { url: 'https://example.org' }
+        } satisfies HostToBridgeMessage);
+
+        await vi.waitFor(() => {
+          expect(client.getPendingMcpPermissions()).toHaveLength(1);
+        });
+        expect(
+          client.handleNotificationButtonClicked(
+            `${MCP_PERMISSION_NOTIFICATION_PREFIX}ext-req-deny`,
+            1
+          )
+        ).toBe(true);
+
+        await vi.waitFor(() => {
+          expect(
+            mockPort.postedMessages.some(
+              (m: unknown) =>
+                (m as { requestId?: string }).requestId === 'ext-req-deny'
+            )
+          ).toBe(true);
+        });
+
+        const denyResp = mockPort.postedMessages.find(
+          (m: unknown) =>
+            (m as { requestId?: string }).requestId === 'ext-req-deny'
+        ) as { result?: { ok: boolean; errorCode?: string } };
+        expect(denyResp.result?.ok).toBe(false);
+        expect(denyResp.result?.errorCode).toBe('PERMISSION_DENIED');
+
+        // 超时自动拒绝
+        mockPort.emitFromHost({
+          type: 'BRIDGE_TOOL_CALL_REQUEST',
+          requestId: 'ext-req-timeout',
+          clientId: 'client-1',
+          clientName: 'Cursor',
+          toolName: 'navigate',
+          args: { url: 'https://example.org' }
+        } satisfies HostToBridgeMessage);
+
+        await vi.waitFor(() => {
+          expect(client.getPendingMcpPermissions()).toHaveLength(1);
+        });
+
+        await vi.advanceTimersByTimeAsync(MCP_PERMISSION_WAIT_TIMEOUT_MS);
+
+        const timeoutResp = mockPort.postedMessages.find(
+          (m: unknown) =>
+            (m as { requestId?: string }).requestId === 'ext-req-timeout'
+        ) as { result?: { ok: boolean; errorCode?: string } };
+        expect(timeoutResp?.result?.ok).toBe(false);
+        expect(timeoutResp?.result?.errorCode).toBe('PERMISSION_DENIED');
+        expect(notifClear).toHaveBeenCalledWith(
+          `${MCP_PERMISSION_NOTIFICATION_PREFIX}ext-req-timeout`
+        );
+      } finally {
+        vi.useRealTimers();
+        vi.unstubAllGlobals();
+      }
+    });
+
+    it('允许该站点写入 chrome.storage.local 白名单并保留其余字段后重跑成功', async () => {
+      const mockPort = createMockNativePort();
+      const storageState: Record<string, unknown> = {
+        [SETTINGS_STORAGE_KEY]: {
+          themeMode: 'dark',
+          security: {
+            permissionMode: 'ask_sensitive',
+            allowedDomains: ['existing.com'],
+            blockedDomains: ['evil.com']
+          }
+        }
+      };
+
+      vi.stubGlobal('chrome', {
+        runtime: { getURL: (p: string) => `chrome-extension://ext/${p}` },
+        storage: {
+          local: {
+            get: vi.fn(async (key: string) => ({ [key]: storageState[key] })),
+            set: vi.fn(async (patch: Record<string, unknown>) => {
+              Object.assign(storageState, patch);
+            })
+          }
+        },
+        notifications: {
+          create: vi.fn(async () => 'notif-id'),
+          clear: vi.fn(async () => true)
+        }
+      });
+
+      const executeTool = vi
+        .fn()
+        .mockResolvedValueOnce({
+          ok: false,
+          errorCode: 'PERMISSION_REQUIRED',
+          error: '需要授权',
+          permissionRequest: {
+            id: 'perm-dom',
+            toolName: 'computer',
+            actionLabel: '输入文本',
+            targetLabel: 'https://www.Docs.Example.com',
+            domain: 'www.Docs.Example.com',
+            riskLevel: 'normal',
+            status: 'pending',
+            createdAt: Date.now()
+          }
+        })
+        .mockResolvedValueOnce({
+          ok: true,
+          summary: '已输入'
+        });
+
+      try {
+        const client = new NativeBridgeClient({
+          connectNative: () => mockPort.port,
+          loadBridgeSettings: async () => ({ wsPort: 39412, localServerEnabled: true }),
+          onBroadcastRuntimeMessage: () => {},
+          openPairingTab: async () => {},
+          executeTool
+        });
+
+        client.connect();
+        mockPort.emitFromHost({
+          type: 'BRIDGE_TOOL_CALL_REQUEST',
+          requestId: 'ext-req-domain',
+          clientId: 'client-1',
+          clientName: 'Claude',
+          toolName: 'computer',
+          args: { action: 'type' }
+        } satisfies HostToBridgeMessage);
+
+        await vi.waitFor(() => {
+          expect(client.getPendingMcpPermissions()).toHaveLength(1);
+        });
+
+        client.resolveMcpPermissionDecision('ext-req-domain', 'allow_domain');
+
+        await vi.waitFor(() => {
+          expect(executeTool).toHaveBeenCalledTimes(2);
+        });
+
+        const updatedSettings = storageState[SETTINGS_STORAGE_KEY] as {
+          themeMode: string;
+          security: {
+            permissionMode: string;
+            allowedDomains: string[];
+            blockedDomains: string[];
+          };
+        };
+        expect(updatedSettings.themeMode).toBe('dark');
+        expect(updatedSettings.security.permissionMode).toBe('ask_sensitive');
+        expect(updatedSettings.security.blockedDomains).toEqual(['evil.com']);
+        expect(updatedSettings.security.allowedDomains).toEqual([
+          'existing.com',
+          'docs.example.com'
+        ]);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
+    it('宿主断开时挂起中的外部授权请求全部按拒绝结束', async () => {
+      const mockPort = createMockNativePort();
+      const broadcasts: Array<{ type: string; requestId?: string; decision?: string }> =
+        [];
+      const notifClear = vi.fn(async () => true);
+
+      vi.stubGlobal('chrome', {
+        runtime: { getURL: (p: string) => `chrome-extension://ext/${p}` },
+        notifications: {
+          create: vi.fn(async () => 'notif-id'),
+          clear: notifClear
+        }
+      });
+
+      const executeTool = vi.fn(async () => ({
+        ok: false,
+        toolName: 'computer' as const,
+        durationMs: 1,
+        errorCode: 'PERMISSION_REQUIRED' as const,
+        error: '需要授权',
+        permissionRequest: {
+          id: 'perm-dc',
+          toolName: 'computer' as const,
+          actionLabel: '点击',
+          targetLabel: 'https://example.com',
+          domain: 'example.com',
+          riskLevel: 'normal' as const,
+          status: 'pending' as const,
+          createdAt: Date.now()
+        }
+      }));
+
+      try {
+        const client = new NativeBridgeClient({
+          connectNative: () => mockPort.port,
+          loadBridgeSettings: async () => ({ wsPort: 39412, localServerEnabled: true }),
+          onBroadcastRuntimeMessage: (msg) =>
+            broadcasts.push(
+              msg as { type: string; requestId?: string; decision?: string }
+            ),
+          openPairingTab: async () => {},
+          executeTool
+        });
+
+        client.connect();
+        mockPort.emitFromHost({
+          type: 'BRIDGE_TOOL_CALL_REQUEST',
+          requestId: 'ext-req-dc',
+          clientId: 'client-1',
+          clientName: 'Claude',
+          toolName: 'computer',
+          args: {}
+        } satisfies HostToBridgeMessage);
+
+        await vi.waitFor(() => {
+          expect(client.getPendingMcpPermissions()).toHaveLength(1);
+        });
+
+        mockPort.triggerDisconnect();
+
+        expect(client.getPendingMcpPermissions()).toHaveLength(0);
+        expect(notifClear).toHaveBeenCalledWith(
+          `${MCP_PERMISSION_NOTIFICATION_PREFIX}ext-req-dc`
+        );
+        expect(
+          broadcasts.some(
+            (m) =>
+              m.type === 'MCP_PERMISSION_RESOLVED' &&
+              m.requestId === 'ext-req-dc' &&
+              m.decision === 'deny'
+          )
+        ).toBe(true);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
   });
 });
