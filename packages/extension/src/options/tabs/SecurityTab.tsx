@@ -21,6 +21,7 @@ import type {
 import { M3Dialog } from '../../components/M3Dialog';
 import { M3Select } from '../../components/M3Select';
 import { M3Switch } from '../../components/M3Switch';
+import { useT, type TFunction } from '../../i18n';
 import {
   hasChromeRuntime,
   runScheduledTaskNow,
@@ -33,34 +34,51 @@ import {
 import { useSessionStore } from '../../stores/sessionStore';
 import { useSettingsStore } from '../../stores/settingsStore';
 
-const WEEKDAY_OPTIONS = [
-  { value: 1, label: '一' },
-  { value: 2, label: '二' },
-  { value: 3, label: '三' },
-  { value: 4, label: '四' },
-  { value: 5, label: '五' },
-  { value: 6, label: '六' },
-  { value: 0, label: '日' }
-];
+const WEEKDAY_KEYS = [
+  { value: 1, key: 'optionsMore.security.weekdays.mon' },
+  { value: 2, key: 'optionsMore.security.weekdays.tue' },
+  { value: 3, key: 'optionsMore.security.weekdays.wed' },
+  { value: 4, key: 'optionsMore.security.weekdays.thu' },
+  { value: 5, key: 'optionsMore.security.weekdays.fri' },
+  { value: 6, key: 'optionsMore.security.weekdays.sat' },
+  { value: 0, key: 'optionsMore.security.weekdays.sun' }
+] as const;
 
-function summarizeRecordedStep(step: RecordedWorkflowStep): string {
+function summarizeRecordedStep(step: RecordedWorkflowStep, t: TFunction): string {
   switch (step.type) {
     case 'navigate':
-      return `跳转 ${step.url || '(页面)'}`;
+      return t('optionsMore.security.steps.navigate', {
+        url: step.url || t('optionsMore.security.steps.unknownPage')
+      });
     case 'click':
-      return `点击 ${step.label || step.selector || '元素'}`;
+      return t('optionsMore.security.steps.click', {
+        target:
+          step.label || step.selector || t('optionsMore.security.steps.defaultElement')
+      });
     case 'input':
-      return `输入 ${step.label || step.selector || '输入框'}: ${step.redacted ? '***[已脱敏]' : (step.value ?? '')}`;
+      return t('optionsMore.security.steps.input', {
+        target:
+          step.label || step.selector || t('optionsMore.security.steps.defaultInput'),
+        value: step.redacted
+          ? t('optionsMore.security.steps.redacted')
+          : (step.value ?? '')
+      });
     case 'keypress':
-      return `按键 ${step.key || 'Enter'}`;
+      return t('optionsMore.security.steps.keypress', {
+        key: step.key || 'Enter'
+      });
     case 'submit':
-      return `提交表单 ${step.selector || ''}`.trim();
+      return t('optionsMore.security.steps.submit', {
+        selector: step.selector || ''
+      }).trim();
     default:
       return step.type;
   }
 }
 
 export function SecurityTab({ onNotify }: { onNotify: (msg: string) => void }) {
+  const { t } = useT();
+
   const security = useSettingsStore((s) => s.security);
   const developerMode = useSettingsStore((s) => s.developerMode);
   const shortcuts = useSettingsStore((s) => s.shortcuts);
@@ -150,7 +168,7 @@ export function SecurityTab({ onNotify }: { onNotify: (msg: string) => void }) {
     if (!clean) return;
     addBlockedDomain(clean);
     setNewRule('');
-    onNotify(`已添加高危拦截规则：${clean}`);
+    onNotify(t('optionsMore.security.blacklist.added', { rule: clean }));
   };
 
   const openNewShortcutDialog = () => {
@@ -180,15 +198,15 @@ export function SecurityTab({ onNotify }: { onNotify: (msg: string) => void }) {
     const boundDomain = scBoundDomain.trim() || undefined;
 
     if (!cmd || cmd === '/') {
-      onNotify('请输入有效的斜杠指令名称');
+      onNotify(t('optionsMore.security.shortcutDialog.invalidCommand'));
       return;
     }
     if (!title) {
-      onNotify('请输入快捷指令标题');
+      onNotify(t('optionsMore.security.shortcutDialog.missingTitle'));
       return;
     }
     if (!prompt && scSteps.length === 0) {
-      onNotify('请输入指令提示词内容');
+      onNotify(t('optionsMore.security.shortcutDialog.missingPrompt'));
       return;
     }
 
@@ -200,7 +218,7 @@ export function SecurityTab({ onNotify }: { onNotify: (msg: string) => void }) {
         prompt,
         recordedSteps: scSteps.length > 0 ? scSteps : undefined
       });
-      onNotify(`已更新快捷指令：${cmd}`);
+      onNotify(t('optionsMore.security.shortcutDialog.updated', { command: cmd }));
     } else {
       addShortcut({
         command: cmd,
@@ -210,7 +228,7 @@ export function SecurityTab({ onNotify }: { onNotify: (msg: string) => void }) {
         enabled: true,
         recordedSteps: scSteps.length > 0 ? scSteps : undefined
       });
-      onNotify(`已创建快捷指令：${cmd}`);
+      onNotify(t('optionsMore.security.shortcutDialog.created', { command: cmd }));
     }
     setShortcutDialogOpen(false);
   };
@@ -223,23 +241,28 @@ export function SecurityTab({ onNotify }: { onNotify: (msg: string) => void }) {
         const res = await startWorkflowRecording();
         onNotify(
           res.ok
-            ? '已启动页面操作录制，请在目标网页执行交互'
-            : res.error || '无法启动操作录制'
+            ? t('optionsMore.security.shortcuts.recordingStarted')
+            : res.error || t('optionsMore.security.shortcuts.recordingStartFailed')
         );
       } else {
         const res = await stopWorkflowRecording();
         dismissRecordedDraft();
         if (!res.ok) {
-          onNotify(res.error || '停止操作录制失败');
+          onNotify(
+            res.error || t('optionsMore.security.shortcuts.recordingStopFailed')
+          );
           return;
         }
         if (res.steps.length === 0) {
-          onNotify('已停止录制，未捕获到有效操作步骤');
+          onNotify(t('optionsMore.security.shortcuts.recordingEmpty'));
           return;
         }
         setEditingShortcutId(null);
         setScCommand(res.suggestedCommand || '/workflow');
-        setScTitle(res.suggestedTitle || '录制工作流');
+        setScTitle(
+          res.suggestedTitle ||
+            t('optionsMore.security.shortcuts.defaultWorkflowTitle')
+        );
         setScBoundDomain(res.domain ?? '');
         setScPrompt(res.compiledPrompt || '');
         setScSteps(res.steps);
@@ -288,11 +311,11 @@ export function SecurityTab({ onNotify }: { onNotify: (msg: string) => void }) {
     const cleanTitle = taskTitle.trim();
     const cleanPrompt = taskPrompt.trim();
     if (!cleanTitle) {
-      onNotify('请输入定时任务名称');
+      onNotify(t('optionsMore.security.taskDialog.missingTitle'));
       return;
     }
     if (!cleanPrompt) {
-      onNotify('请输入任务执行提示词');
+      onNotify(t('optionsMore.security.taskDialog.missingPrompt'));
       return;
     }
 
@@ -326,7 +349,7 @@ export function SecurityTab({ onNotify }: { onNotify: (msg: string) => void }) {
         prompt: cleanPrompt,
         cronLabel
       });
-      onNotify(`已更新定时任务：${cleanTitle}`);
+      onNotify(t('optionsMore.security.taskDialog.updated', { title: cleanTitle }));
     } else {
       addScheduledTask({
         title: cleanTitle,
@@ -340,7 +363,7 @@ export function SecurityTab({ onNotify }: { onNotify: (msg: string) => void }) {
         executionMode: taskExecutionMode,
         playSound: taskPlaySound
       });
-      onNotify(`已创建定时任务：${cleanTitle}`);
+      onNotify(t('optionsMore.security.taskDialog.created', { title: cleanTitle }));
     }
     setTaskDialogOpen(false);
   };
@@ -351,14 +374,15 @@ export function SecurityTab({ onNotify }: { onNotify: (msg: string) => void }) {
     try {
       const res = await runScheduledTaskNow(task.id);
       if (res.ok) {
-        const status = res.status ?? (task.executionMode === 'notify_only' ? 'notified' : 'ok');
-        const summary = res.summary || '手动试跑已执行';
+        const status =
+          res.status ?? (task.executionMode === 'notify_only' ? 'notified' : 'ok');
+        const summary = res.summary || t('optionsMore.security.tasks.manualRunOk');
         recordScheduledTaskRun(task.id, { status, summary });
-        onNotify(`${task.title}：${summary}`);
+        onNotify(`${task.title}: ${summary}`);
       } else {
-        const errText = res.error || '执行失败';
+        const errText = res.error || t('optionsMore.security.tasks.manualRunFailed');
         recordScheduledTaskRun(task.id, { status: 'error', summary: errText });
-        onNotify(`试跑失败：${errText}`);
+        onNotify(t('optionsMore.security.tasks.runFailedToast', { error: errText }));
       }
     } finally {
       setRunningTaskId(null);
@@ -367,28 +391,32 @@ export function SecurityTab({ onNotify }: { onNotify: (msg: string) => void }) {
 
   const handleTestSound = async () => {
     const res = await testNotificationSound('complete');
-    onNotify(res.ok ? '已触发提示音播放' : res.error || '试听提示音失败');
+    onNotify(
+      res.ok
+        ? t('optionsMore.security.taskDialog.soundPlayed')
+        : res.error || t('optionsMore.security.taskDialog.soundFailed')
+    );
   };
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
+    <div className="flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto p-4">
       {/* 本地高危域名黑名单 */}
-      <div
-        className="flex flex-col gap-2.5 rounded-[14px] p-3.5"
-        style={{ backgroundColor: 'var(--m3-surface)' }}
+      <section
+        className="flex flex-col gap-2.5 rounded-2xl p-4"
+        style={{ backgroundColor: 'var(--m3-surface-low)' }}
       >
-        <div className="text-[12.5px] font-semibold text-[var(--m3-text)]">
-          高危域名本地硬拦截黑名单
-        </div>
-        <div className="text-[11px] text-[var(--m3-text-2)]">
-          黑名单规则在本地安全网关直接生效，禁止任何 DOM 读取或脚本注入，优先级高于白名单。
+        <h2 className="m-0 text-[14px] font-semibold text-[var(--m3-text)]">
+          {t('optionsMore.security.blacklist.title')}
+        </h2>
+        <div className="text-[11.5px] leading-relaxed text-[var(--m3-text-2)]">
+          {t('optionsMore.security.blacklist.subtitle')}
         </div>
 
         <div className="flex flex-wrap gap-1.5">
           {security.blockedDomains.map((domain) => (
             <span
               key={domain}
-              className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 font-mono text-[11px]"
+              className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 font-mono text-[11.5px]"
               style={{
                 backgroundColor: 'var(--m3-bg)',
                 color: 'var(--m3-text)'
@@ -398,10 +426,12 @@ export function SecurityTab({ onNotify }: { onNotify: (msg: string) => void }) {
               <button
                 type="button"
                 onClick={() => removeBlockedDomain(domain)}
-                aria-label={`移除规则 ${domain}`}
+                aria-label={t('optionsMore.security.blacklist.removeAria', {
+                  domain
+                })}
                 className="inline-flex cursor-pointer items-center border-0 bg-transparent p-0 text-[var(--m3-text-3)] hover:text-[var(--m3-err)]"
               >
-                <X size={12} />
+                <X size={13} />
               </button>
             </span>
           ))}
@@ -415,8 +445,8 @@ export function SecurityTab({ onNotify }: { onNotify: (msg: string) => void }) {
             onKeyDown={(e) => {
               if (e.key === 'Enter') handleAddRule();
             }}
-            placeholder="添加拦截规则，如 *.corp-sso.*"
-            className="h-8 min-w-0 flex-1 rounded-[10px] border border-transparent px-2.5 text-[11.5px] outline-none focus:border-[var(--m3-primary)]"
+            placeholder={t('optionsMore.security.blacklist.placeholder')}
+            className="h-9 min-w-0 flex-1 rounded-[10px] border border-transparent px-3 text-[12.5px] outline-none focus:border-[var(--m3-primary)]"
             style={{
               backgroundColor: 'var(--m3-bg)',
               color: 'var(--m3-text)'
@@ -425,35 +455,35 @@ export function SecurityTab({ onNotify }: { onNotify: (msg: string) => void }) {
           <button
             type="button"
             onClick={handleAddRule}
-            className="h-8 shrink-0 cursor-pointer rounded-full border-0 px-3.5 text-[11px] font-medium"
+            className="h-9 shrink-0 cursor-pointer rounded-full border-0 px-4 text-[12.5px] font-medium"
             style={{
               backgroundColor: 'var(--m3-primary)',
               color: 'var(--m3-on-primary)'
             }}
           >
-            添加规则
+            {t('optionsMore.security.blacklist.addRule')}
           </button>
         </div>
-      </div>
+      </section>
 
       {/* 已授权白名单 */}
-      <div
-        className="flex flex-col gap-2.5 rounded-[14px] p-3.5"
-        style={{ backgroundColor: 'var(--m3-surface)' }}
+      <section
+        className="flex flex-col gap-2.5 rounded-2xl p-4"
+        style={{ backgroundColor: 'var(--m3-surface-low)' }}
       >
-        <div className="text-[12.5px] font-semibold text-[var(--m3-text)]">
-          已授权站点白名单
-        </div>
+        <h2 className="m-0 text-[14px] font-semibold text-[var(--m3-text)]">
+          {t('optionsMore.security.allowlist.title')}
+        </h2>
         {security.allowedDomains.length === 0 ? (
-          <div className="text-[11px] text-[var(--m3-text-2)]">
-            当前暂无永久放行站点，执行网页操作申请授权时可选择“本站始终允许”。
+          <div className="text-[11.5px] leading-relaxed text-[var(--m3-text-2)]">
+            {t('optionsMore.security.allowlist.empty')}
           </div>
         ) : (
           <div className="flex flex-wrap gap-1.5">
             {security.allowedDomains.map((domain) => (
               <span
                 key={domain}
-                className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 font-mono text-[11px]"
+                className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 font-mono text-[11.5px]"
                 style={{
                   backgroundColor: 'var(--m3-bg)',
                   color: 'var(--m3-text)'
@@ -464,74 +494,80 @@ export function SecurityTab({ onNotify }: { onNotify: (msg: string) => void }) {
                   type="button"
                   onClick={() => {
                     removeAllowedDomain(domain);
-                    onNotify(`已撤销 ${domain} 白名单授权`);
+                    onNotify(
+                      t('optionsMore.security.allowlist.removed', { domain })
+                    );
                   }}
-                  aria-label={`移除授权 ${domain}`}
+                  aria-label={t('optionsMore.security.allowlist.removeAria', {
+                    domain
+                  })}
                   className="inline-flex cursor-pointer items-center border-0 bg-transparent p-0 text-[var(--m3-text-3)] hover:text-[var(--m3-err)]"
                 >
-                  <X size={12} />
+                  <X size={13} />
                 </button>
               </span>
             ))}
           </div>
         )}
-      </div>
+      </section>
 
       {/* 敏感输入框脱敏 */}
-      <div
-        className="flex items-center justify-between gap-3 rounded-[14px] p-3.5"
-        style={{ backgroundColor: 'var(--m3-surface)' }}
+      <section
+        className="flex items-center justify-between gap-3 rounded-2xl p-4"
+        style={{ backgroundColor: 'var(--m3-surface-low)' }}
       >
-        <div>
-          <div className="text-[12.5px] font-semibold text-[var(--m3-text)]">
-            敏感输入框自动脱敏
+        <div className="min-w-0">
+          <div className="text-[14px] font-semibold text-[var(--m3-text)]">
+            {t('optionsMore.security.redact.title')}
           </div>
-          <div className="mt-0.5 text-[11px] text-[var(--m3-text-2)]">
-            在 <span className="font-mono">read_page</span> 与{' '}
-            <span className="font-mono">computer (screenshot)</span>{' '}
-            采集前自动遮罩密码框及令牌字段。
+          <div className="mt-1 text-[11.5px] leading-relaxed text-[var(--m3-text-2)]">
+            {t('optionsMore.security.redact.descBefore')}
+            <span className="font-mono">read_page</span>
+            {t('optionsMore.security.redact.descMid')}
+            <span className="font-mono">computer (screenshot)</span>
+            {t('optionsMore.security.redact.descAfter')}
           </div>
         </div>
         <M3Switch
-          ariaLabel="敏感输入框自动脱敏"
+          ariaLabel={t('optionsMore.security.redact.title')}
           checked={security.redactSensitiveFields}
           onCheckedChange={setRedactSensitiveFields}
         />
-      </div>
+      </section>
 
-      {/* Shortcuts 快捷指令与工作流录制 */}
-      <div
-        className="flex flex-col gap-2.5 rounded-[14px] p-3.5"
-        style={{ backgroundColor: 'var(--m3-surface)' }}
+      {/* 快捷指令与工作流录制 */}
+      <section
+        className="flex flex-col gap-2.5 rounded-2xl p-4"
+        style={{ backgroundColor: 'var(--m3-surface-low)' }}
       >
-        <div className="flex items-center justify-between gap-2">
-          <div className="text-[12.5px] font-semibold text-[var(--m3-text)]">
-            Shortcuts 快捷指令与工作流录制
-          </div>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="m-0 text-[14px] font-semibold text-[var(--m3-text)]">
+            {t('optionsMore.security.shortcuts.title')}
+          </h2>
           <button
             type="button"
             onClick={openNewShortcutDialog}
-            className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-full border-0 px-3 text-[11px] font-medium"
+            className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full border-0 px-4 text-[12.5px] font-medium"
             style={{
               backgroundColor: 'var(--m3-primary-container)',
               color: 'var(--m3-on-primary-container)'
             }}
           >
-            <Plus size={12} />
-            <span>新建指令</span>
+            <Plus size={16} />
+            <span>{t('optionsMore.security.shortcuts.newBtn')}</span>
           </button>
         </div>
 
         {shortcuts.map((item) => (
           <div
             key={item.id}
-            className="flex items-center justify-between gap-3 rounded-[10px] px-3 py-2"
+            className="flex items-center justify-between gap-3 rounded-xl px-3.5 py-2.5"
             style={{ backgroundColor: 'var(--m3-bg)' }}
           >
             <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-center gap-1.5 text-[11.5px] font-semibold text-[var(--m3-text)]">
+              <div className="flex flex-wrap items-center gap-1.5 text-[12.5px] font-semibold text-[var(--m3-text)]">
                 <span
-                  className="rounded px-1.5 py-0.5 font-mono text-[10.5px]"
+                  className="rounded-md px-2 py-0.5 font-mono text-[11.5px]"
                   style={{
                     backgroundColor: 'var(--m3-surface-high)',
                     color: 'var(--m3-primary)'
@@ -542,53 +578,69 @@ export function SecurityTab({ onNotify }: { onNotify: (msg: string) => void }) {
                 <span>{item.title}</span>
                 {item.recordedSteps && item.recordedSteps.length > 0 ? (
                   <span
-                    className="rounded-full px-1.5 py-0.5 text-[10px] font-medium"
+                    className="rounded-full px-2 py-0.5 text-[11px] font-medium"
                     style={{
                       backgroundColor: 'var(--m3-primary-container)',
                       color: 'var(--m3-on-primary-container)'
                     }}
                   >
-                    {item.recordedSteps.length} 步操作
+                    {t('optionsMore.security.shortcuts.stepsCount', {
+                      count: item.recordedSteps.length
+                    })}
                   </span>
                 ) : null}
-                <span className="text-[10.5px] font-normal text-[var(--m3-text-3)]">
-                  · {item.boundDomain || '全部受控站点'} · {item.runCount} 次
+                <span className="text-[11px] font-normal text-[var(--m3-text-3)]">
+                  · {item.boundDomain || t('optionsMore.security.shortcuts.allDomains')}{' '}
+                  ·{' '}
+                  {t('optionsMore.security.shortcuts.runCount', {
+                    count: item.runCount
+                  })}
                 </span>
               </div>
-              <div className="mt-0.5 truncate text-[11px] text-[var(--m3-text-2)]">
+              <div className="mt-1 truncate text-[11.5px] text-[var(--m3-text-2)]">
                 {item.prompt}
               </div>
             </div>
             <div className="flex shrink-0 items-center gap-1.5">
               <button
                 type="button"
-                aria-label={`编辑指令 ${item.command}`}
+                aria-label={t('optionsMore.security.shortcuts.editAria', {
+                  command: item.command
+                })}
                 onClick={() => openEditShortcutDialog(item)}
-                className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border-0"
+                className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border-0"
                 style={{
                   backgroundColor: 'var(--m3-surface-high)',
                   color: 'var(--m3-text-2)'
                 }}
               >
-                <Pencil size={12} />
+                <Pencil size={15} />
               </button>
               <button
                 type="button"
-                aria-label={`删除指令 ${item.command}`}
+                aria-label={t('optionsMore.security.shortcuts.deleteAria', {
+                  command: item.command
+                })}
                 onClick={() => {
                   removeShortcut(item.id);
-                  onNotify(`已删除快捷指令：${item.command}`);
+                  onNotify(
+                    t('optionsMore.security.shortcuts.deleted', {
+                      command: item.command
+                    })
+                  );
                 }}
-                className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border-0"
+                className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border-0"
                 style={{
                   backgroundColor: 'var(--m3-surface-high)',
                   color: 'var(--m3-text-2)'
                 }}
               >
-                <Trash2 size={12} />
+                <Trash2 size={15} />
               </button>
               <M3Switch
-                ariaLabel={`启停指令 ${item.command}`}
+                ariaLabel={t('optionsMore.security.shortcuts.toggleAria', {
+                  command: item.command
+                })}
                 checked={item.enabled}
                 onCheckedChange={() => toggleShortcut(item.id)}
               />
@@ -597,11 +649,11 @@ export function SecurityTab({ onNotify }: { onNotify: (msg: string) => void }) {
         ))}
 
         <div
-          className="flex items-center justify-between gap-3 rounded-[10px] px-3 py-2"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl px-3.5 py-2.5"
           style={{ backgroundColor: 'var(--m3-bg)' }}
         >
-          <div className="min-w-0">
-            <div className="flex items-center gap-1.5 text-[11.5px] font-semibold text-[var(--m3-text)]">
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-1.5 text-[12.5px] font-semibold text-[var(--m3-text)]">
               {isRecording ? (
                 <Circle
                   size={9}
@@ -609,19 +661,21 @@ export function SecurityTab({ onNotify }: { onNotify: (msg: string) => void }) {
                   className="text-[var(--m3-err)]"
                 />
               ) : null}
-              <span>Record workflow 操作录制器</span>
+              <span>{t('optionsMore.security.shortcuts.recorderTitle')}</span>
             </div>
-            <div className="text-[11px] text-[var(--m3-text-2)]">
+            <div className="mt-0.5 text-[11.5px] text-[var(--m3-text-2)]">
               {isRecording
-                ? `正在录制当前标签页操作 · 已捕获 ${recordedStepCount} 步${workflowRecordingState?.domain ? ` (${workflowRecordingState.domain})` : ''}`
-                : '录制页面点击、输入与跳转并编译保存为斜杠工作流指令。'}
+                ? `${t('optionsMore.security.shortcuts.recordingStatus', {
+                    count: recordedStepCount
+                  })}${workflowRecordingState?.domain ? ` (${workflowRecordingState.domain})` : ''}`
+                : t('optionsMore.security.shortcuts.recorderDesc')}
             </div>
           </div>
           <button
             type="button"
             disabled={recordingBusy}
             onClick={() => void handleToggleWorkflowRecording()}
-            className="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-full border-0 px-3 text-[11px] font-medium disabled:opacity-60"
+            className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border-0 px-4 text-[12.5px] font-medium disabled:opacity-60"
             style={{
               backgroundColor: isRecording
                 ? 'var(--m3-err-bg)'
@@ -632,93 +686,101 @@ export function SecurityTab({ onNotify }: { onNotify: (msg: string) => void }) {
             }}
           >
             {recordingBusy ? (
-              <Loader2 size={11} className="animate-spin" />
+              <Loader2 size={15} className="animate-spin" />
             ) : isRecording ? (
-              <Square size={10} fill="currentColor" />
+              <Square size={12} fill="currentColor" />
             ) : null}
-            <span>{isRecording ? '停止录制' : '开始录制'}</span>
+            <span>
+              {isRecording
+                ? t('optionsMore.security.shortcuts.stopRecording')
+                : t('optionsMore.security.shortcuts.startRecording')}
+            </span>
           </button>
         </div>
-      </div>
+      </section>
 
       {/* 定时任务管理区 */}
-      <div
-        className="flex flex-col gap-2.5 rounded-[14px] p-3.5"
-        style={{ backgroundColor: 'var(--m3-surface)' }}
+      <section
+        className="flex flex-col gap-2.5 rounded-2xl p-4"
+        style={{ backgroundColor: 'var(--m3-surface-low)' }}
       >
-        <div className="flex items-center justify-between gap-2">
-          <div className="text-[12.5px] font-semibold text-[var(--m3-text)]">
-            定时任务调度
-          </div>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="m-0 text-[14px] font-semibold text-[var(--m3-text)]">
+            {t('optionsMore.security.tasks.title')}
+          </h2>
           <button
             type="button"
             onClick={openNewTaskDialog}
-            className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-full border-0 px-3 text-[11px] font-medium"
+            className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full border-0 px-4 text-[12.5px] font-medium"
             style={{
               backgroundColor: 'var(--m3-primary-container)',
               color: 'var(--m3-on-primary-container)'
             }}
           >
-            <Plus size={12} />
-            <span>新建任务</span>
+            <Plus size={16} />
+            <span>{t('optionsMore.security.tasks.newBtn')}</span>
           </button>
         </div>
 
         {scheduledTasks.length === 0 ? (
-          <div className="text-[11px] text-[var(--m3-text-2)]">
-            暂无定时任务，点击右上角「新建任务」配置周期执行或定时提醒。
+          <div className="text-[11.5px] leading-relaxed text-[var(--m3-text-2)]">
+            {t('optionsMore.security.tasks.empty')}
           </div>
         ) : (
           scheduledTasks.map((task) => {
             const isRunningNow = runningTaskId === task.id;
             const statusLabel =
               task.lastRunStatus === 'ok'
-                ? '成功'
+                ? t('optionsMore.security.tasks.statusOk')
                 : task.lastRunStatus === 'error'
-                  ? '异常'
+                  ? t('optionsMore.security.tasks.statusError')
                   : task.lastRunStatus === 'notified'
-                    ? '已提醒'
+                    ? t('optionsMore.security.tasks.statusNotified')
                     : null;
             return (
               <div
                 key={task.id}
-                className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] px-3 py-2.5"
+                className="flex flex-wrap items-center justify-between gap-3 rounded-xl px-3.5 py-3"
                 style={{ backgroundColor: 'var(--m3-bg)' }}
               >
                 <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-1.5 text-[11.5px] font-semibold text-[var(--m3-text)]">
+                  <div className="flex flex-wrap items-center gap-1.5 text-[12.5px] font-semibold text-[var(--m3-text)]">
                     <span>{task.title}</span>
                     <span
-                      className="rounded-full px-2 py-0.5 text-[10px] font-medium"
+                      className="rounded-full px-2 py-0.5 text-[11px] font-medium"
                       style={{
                         backgroundColor: 'var(--m3-surface-high)',
                         color: 'var(--m3-text-2)'
                       }}
                     >
                       {task.executionMode === 'notify_only'
-                        ? '仅到点提醒'
-                        : '后台静默执行'}
+                        ? t('optionsMore.security.tasks.modeNotifyOnly')
+                        : t('optionsMore.security.tasks.modeSilent')}
                     </span>
                     {task.playSound ? (
                       <span
-                        className="inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[10px]"
+                        className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px]"
                         style={{
                           backgroundColor: 'var(--m3-surface)',
                           color: 'var(--m3-text-2)'
                         }}
                       >
-                        <Volume2 size={10} />
-                        <span>提示音</span>
+                        <Volume2 size={11} />
+                        <span>{t('optionsMore.security.tasks.soundBadge')}</span>
                       </span>
                     ) : null}
                   </div>
-                  <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--m3-text-2)]">
+                  <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11.5px] text-[var(--m3-text-2)]">
                     <span>{formatScheduledTaskCronLabel(task)}</span>
                     <span>·</span>
-                    <span>上次运行：{task.lastRunAt || '尚未执行'}</span>
+                    <span>
+                      {t('optionsMore.security.tasks.lastRun', {
+                        time: task.lastRunAt || t('optionsMore.security.tasks.neverRun')
+                      })}
+                    </span>
                     {statusLabel ? (
                       <span
-                        className="rounded-full px-1.5 py-0.5 text-[10px] font-medium"
+                        className="rounded-full px-2 py-0.5 text-[11px] font-medium"
                         style={{
                           backgroundColor:
                             task.lastRunStatus === 'error'
@@ -735,7 +797,7 @@ export function SecurityTab({ onNotify }: { onNotify: (msg: string) => void }) {
                     ) : null}
                   </div>
                   {task.lastRunSummary ? (
-                    <div className="mt-0.5 truncate text-[10.5px] text-[var(--m3-text-3)]">
+                    <div className="mt-1 truncate text-[11px] text-[var(--m3-text-3)]">
                       {task.lastRunSummary}
                     </div>
                   ) : null}
@@ -746,48 +808,62 @@ export function SecurityTab({ onNotify }: { onNotify: (msg: string) => void }) {
                     type="button"
                     disabled={isRunningNow}
                     onClick={() => void handleRunTaskNow(task)}
-                    className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-full border-0 px-2.5 text-[11px] font-medium disabled:opacity-60"
+                    className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border-0 px-3 text-[11.5px] font-medium disabled:opacity-60"
                     style={{
                       backgroundColor: 'var(--m3-surface-high)',
                       color: 'var(--m3-text)'
                     }}
                   >
                     {isRunningNow ? (
-                      <Loader2 size={11} className="animate-spin" />
+                      <Loader2 size={13} className="animate-spin" />
                     ) : (
-                      <Play size={10} fill="currentColor" />
+                      <Play size={12} fill="currentColor" />
                     )}
-                    <span>{isRunningNow ? '执行中' : '立即运行'}</span>
+                    <span>
+                      {isRunningNow
+                        ? t('optionsMore.security.tasks.running')
+                        : t('optionsMore.security.tasks.runNow')}
+                    </span>
                   </button>
                   <button
                     type="button"
-                    aria-label={`编辑任务 ${task.title}`}
+                    aria-label={t('optionsMore.security.tasks.editAria', {
+                      title: task.title
+                    })}
                     onClick={() => openEditTaskDialog(task)}
-                    className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border-0"
+                    className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border-0"
                     style={{
                       backgroundColor: 'var(--m3-surface-high)',
                       color: 'var(--m3-text-2)'
                     }}
                   >
-                    <Pencil size={12} />
+                    <Pencil size={15} />
                   </button>
                   <button
                     type="button"
-                    aria-label={`删除任务 ${task.title}`}
+                    aria-label={t('optionsMore.security.tasks.deleteAria', {
+                      title: task.title
+                    })}
                     onClick={() => {
                       removeScheduledTask(task.id);
-                      onNotify(`已移除定时任务：${task.title}`);
+                      onNotify(
+                        t('optionsMore.security.tasks.removed', {
+                          title: task.title
+                        })
+                      );
                     }}
-                    className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border-0"
+                    className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border-0"
                     style={{
                       backgroundColor: 'var(--m3-surface-high)',
                       color: 'var(--m3-text-2)'
                     }}
                   >
-                    <Trash2 size={12} />
+                    <Trash2 size={15} />
                   </button>
                   <M3Switch
-                    ariaLabel={`启停定时任务 ${task.title}`}
+                    ariaLabel={t('optionsMore.security.tasks.toggleAria', {
+                      title: task.title
+                    })}
                     checked={task.enabled}
                     onCheckedChange={() => toggleScheduledTask(task.id)}
                   />
@@ -796,49 +872,57 @@ export function SecurityTab({ onNotify }: { onNotify: (msg: string) => void }) {
             );
           })
         )}
-      </div>
+      </section>
 
       {/* 开发者模式 */}
-      <div
-        className="flex items-center justify-between gap-3 rounded-[14px] p-3.5"
-        style={{ backgroundColor: 'var(--m3-surface)' }}
+      <section
+        className="flex items-center justify-between gap-3 rounded-2xl p-4"
+        style={{ backgroundColor: 'var(--m3-surface-low)' }}
       >
-        <div>
-          <div className="text-[12.5px] font-semibold text-[var(--m3-text)]">
-            开发者模式
+        <div className="min-w-0">
+          <div className="text-[14px] font-semibold text-[var(--m3-text)]">
+            {t('optionsMore.security.developerMode.title')}
           </div>
-          <div className="mt-0.5 text-[11px] text-[var(--m3-text-2)]">
-            开启后将在侧边栏顶栏显示工具调试台入口。
+          <div className="mt-1 text-[11.5px] leading-relaxed text-[var(--m3-text-2)]">
+            {t('optionsMore.security.developerMode.description')}
           </div>
         </div>
         <M3Switch
-          ariaLabel="开发者模式"
+          ariaLabel={t('optionsMore.security.developerMode.title')}
           checked={developerMode}
           onCheckedChange={(checked) => {
             setDeveloperMode(checked);
-            onNotify(checked ? '已开启开发者模式' : '已关闭开发者模式');
+            onNotify(
+              checked
+                ? t('optionsMore.security.developerMode.enabled')
+                : t('optionsMore.security.developerMode.disabled')
+            );
           }}
         />
-      </div>
+      </section>
 
       {/* Shortcut 新建/编辑弹窗 */}
       <M3Dialog
         open={shortcutDialogOpen}
         onOpenChange={setShortcutDialogOpen}
-        title={editingShortcutId ? '编辑快捷指令' : '新建快捷指令'}
-        description="支持通过斜杠命令快速调用模板或录制的工作流操作序列。"
+        title={
+          editingShortcutId
+            ? t('optionsMore.security.shortcutDialog.editTitle')
+            : t('optionsMore.security.shortcutDialog.createTitle')
+        }
+        description={t('optionsMore.security.shortcutDialog.description')}
       >
-        <div className="flex max-h-[70vh] flex-col gap-2.5 overflow-y-auto pr-0.5">
+        <div className="flex max-h-[70vh] flex-col gap-3 overflow-y-auto pr-0.5">
           <div>
-            <label className="mb-1 block text-[11px] font-medium text-[var(--m3-text-2)]">
-              斜杠命令
+            <label className="mb-1 block text-[11.5px] font-medium text-[var(--m3-text-2)]">
+              {t('optionsMore.security.shortcutDialog.commandLabel')}
             </label>
             <input
               type="text"
               value={scCommand}
               onChange={(e) => setScCommand(e.target.value)}
-              placeholder="/deploy"
-              className="h-8 w-full rounded-[10px] border border-transparent px-2.5 font-mono text-[11.5px] outline-none focus:border-[var(--m3-primary)]"
+              placeholder={t('optionsMore.security.shortcutDialog.commandPlaceholder')}
+              className="h-9 w-full rounded-[10px] border border-transparent px-3 font-mono text-[12.5px] outline-none focus:border-[var(--m3-primary)]"
               style={{
                 backgroundColor: 'var(--m3-surface)',
                 color: 'var(--m3-text)'
@@ -847,15 +931,15 @@ export function SecurityTab({ onNotify }: { onNotify: (msg: string) => void }) {
           </div>
 
           <div>
-            <label className="mb-1 block text-[11px] font-medium text-[var(--m3-text-2)]">
-              标题
+            <label className="mb-1 block text-[11.5px] font-medium text-[var(--m3-text-2)]">
+              {t('optionsMore.security.shortcutDialog.titleLabel')}
             </label>
             <input
               type="text"
               value={scTitle}
               onChange={(e) => setScTitle(e.target.value)}
-              placeholder="例如：汇总页面主要内容"
-              className="h-8 w-full rounded-[10px] border border-transparent px-2.5 text-[11.5px] outline-none focus:border-[var(--m3-primary)]"
+              placeholder={t('optionsMore.security.shortcutDialog.titlePlaceholder')}
+              className="h-9 w-full rounded-[10px] border border-transparent px-3 text-[12.5px] outline-none focus:border-[var(--m3-primary)]"
               style={{
                 backgroundColor: 'var(--m3-surface)',
                 color: 'var(--m3-text)'
@@ -864,15 +948,15 @@ export function SecurityTab({ onNotify }: { onNotify: (msg: string) => void }) {
           </div>
 
           <div>
-            <label className="mb-1 block text-[11px] font-medium text-[var(--m3-text-2)]">
-              绑定域名（可选，留空则在全部受控站点生效）
+            <label className="mb-1 block text-[11.5px] font-medium text-[var(--m3-text-2)]">
+              {t('optionsMore.security.shortcutDialog.domainLabel')}
             </label>
             <input
               type="text"
               value={scBoundDomain}
               onChange={(e) => setScBoundDomain(e.target.value)}
-              placeholder="例如：github.com 或 *.corp.example"
-              className="h-8 w-full rounded-[10px] border border-transparent px-2.5 font-mono text-[11.5px] outline-none focus:border-[var(--m3-primary)]"
+              placeholder={t('optionsMore.security.shortcutDialog.domainPlaceholder')}
+              className="h-9 w-full rounded-[10px] border border-transparent px-3 font-mono text-[12.5px] outline-none focus:border-[var(--m3-primary)]"
               style={{
                 backgroundColor: 'var(--m3-surface)',
                 color: 'var(--m3-text)'
@@ -881,15 +965,15 @@ export function SecurityTab({ onNotify }: { onNotify: (msg: string) => void }) {
           </div>
 
           <div>
-            <label className="mb-1 block text-[11px] font-medium text-[var(--m3-text-2)]">
-              指令提示词模板
+            <label className="mb-1 block text-[11.5px] font-medium text-[var(--m3-text-2)]">
+              {t('optionsMore.security.shortcutDialog.promptLabel')}
             </label>
             <textarea
               rows={4}
               value={scPrompt}
               onChange={(e) => setScPrompt(e.target.value)}
-              placeholder="输入触发时执行的提示词指令..."
-              className="w-full resize-y rounded-[10px] border border-transparent p-2.5 text-[11.5px] outline-none focus:border-[var(--m3-primary)]"
+              placeholder={t('optionsMore.security.shortcutDialog.promptPlaceholder')}
+              className="w-full resize-y rounded-[10px] border border-transparent p-3 text-[12.5px] outline-none focus:border-[var(--m3-primary)]"
               style={{
                 backgroundColor: 'var(--m3-surface)',
                 color: 'var(--m3-text)'
@@ -899,25 +983,27 @@ export function SecurityTab({ onNotify }: { onNotify: (msg: string) => void }) {
 
           {scSteps.length > 0 ? (
             <div
-              className="flex flex-col gap-1.5 rounded-[10px] p-2.5"
+              className="flex flex-col gap-1.5 rounded-[10px] p-3"
               style={{ backgroundColor: 'var(--m3-surface)' }}
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] font-semibold text-[var(--m3-text)]">
-                  已录制的交互步骤（{scSteps.length} 步）
+                <span className="text-[11.5px] font-semibold text-[var(--m3-text)]">
+                  {t('optionsMore.security.shortcutDialog.recordedStepsTitle', {
+                    count: scSteps.length
+                  })}
                 </span>
                 <button
                   type="button"
                   onClick={() => setScSteps([])}
-                  className="cursor-pointer border-0 bg-transparent p-0 text-[10.5px] font-medium text-[var(--m3-err)]"
+                  className="cursor-pointer border-0 bg-transparent p-0 text-[11px] font-medium text-[var(--m3-err)]"
                 >
-                  清除录制步骤
+                  {t('optionsMore.security.shortcutDialog.clearSteps')}
                 </button>
               </div>
-              <div className="flex max-h-28 flex-col gap-1 overflow-y-auto text-[10.5px] text-[var(--m3-text-2)]">
+              <div className="flex max-h-28 flex-col gap-1 overflow-y-auto text-[11px] text-[var(--m3-text-2)]">
                 {scSteps.map((step, idx) => (
                   <div key={`${step.timestamp}-${idx}`} className="truncate font-mono">
-                    {idx + 1}. {summarizeRecordedStep(step)}
+                    {idx + 1}. {summarizeRecordedStep(step, t)}
                   </div>
                 ))}
               </div>
@@ -928,24 +1014,24 @@ export function SecurityTab({ onNotify }: { onNotify: (msg: string) => void }) {
             <button
               type="button"
               onClick={() => setShortcutDialogOpen(false)}
-              className="h-8 cursor-pointer rounded-full border-0 px-3.5 text-[11.5px] font-medium"
+              className="h-9 cursor-pointer rounded-full border-0 px-4 text-[12.5px] font-medium"
               style={{
                 backgroundColor: 'var(--m3-surface-high)',
                 color: 'var(--m3-text)'
               }}
             >
-              取消
+              {t('common.action.cancel')}
             </button>
             <button
               type="button"
               onClick={handleSaveShortcut}
-              className="h-8 cursor-pointer rounded-full border-0 px-4 text-[11.5px] font-medium"
+              className="h-9 cursor-pointer rounded-full border-0 px-5 text-[12.5px] font-medium"
               style={{
                 backgroundColor: 'var(--m3-primary)',
                 color: 'var(--m3-on-primary)'
               }}
             >
-              保存
+              {t('common.action.save')}
             </button>
           </div>
         </div>
@@ -955,20 +1041,24 @@ export function SecurityTab({ onNotify }: { onNotify: (msg: string) => void }) {
       <M3Dialog
         open={taskDialogOpen}
         onOpenChange={setTaskDialogOpen}
-        title={editingTaskId ? '编辑定时任务' : '新建定时任务'}
-        description="支持固定间隔、每日或每周按点自动执行，或仅发送系统提醒待人工确认。"
+        title={
+          editingTaskId
+            ? t('optionsMore.security.taskDialog.editTitle')
+            : t('optionsMore.security.taskDialog.createTitle')
+        }
+        description={t('optionsMore.security.taskDialog.description')}
       >
-        <div className="flex max-h-[72vh] flex-col gap-2.5 overflow-y-auto pr-0.5">
+        <div className="flex max-h-[72vh] flex-col gap-3 overflow-y-auto pr-0.5">
           <div>
-            <label className="mb-1 block text-[11px] font-medium text-[var(--m3-text-2)]">
-              任务名称
+            <label className="mb-1 block text-[11.5px] font-medium text-[var(--m3-text-2)]">
+              {t('optionsMore.security.taskDialog.titleLabel')}
             </label>
             <input
               type="text"
               value={taskTitle}
               onChange={(e) => setTaskTitle(e.target.value)}
-              placeholder="例如：每日 09:00 汇总趋势"
-              className="h-8 w-full rounded-[10px] border border-transparent px-2.5 text-[11.5px] outline-none focus:border-[var(--m3-primary)]"
+              placeholder={t('optionsMore.security.taskDialog.titlePlaceholder')}
+              className="h-9 w-full rounded-[10px] border border-transparent px-3 text-[12.5px] outline-none focus:border-[var(--m3-primary)]"
               style={{
                 backgroundColor: 'var(--m3-surface)',
                 color: 'var(--m3-text)'
@@ -978,32 +1068,41 @@ export function SecurityTab({ onNotify }: { onNotify: (msg: string) => void }) {
 
           <div className="grid grid-cols-2 gap-2">
             <div>
-              <label className="mb-1 block text-[11px] font-medium text-[var(--m3-text-2)]">
-                调度周期
+              <label className="mb-1 block text-[11.5px] font-medium text-[var(--m3-text-2)]">
+                {t('optionsMore.security.taskDialog.scheduleTypeLabel')}
               </label>
               <M3Select
-                ariaLabel="选择调度周期"
+                ariaLabel={t('optionsMore.security.taskDialog.scheduleTypeLabel')}
                 value={taskScheduleType}
                 onValueChange={(v) => setTaskScheduleType(v as ScheduleType)}
                 options={[
-                  { value: 'daily', label: '每日定时' },
-                  { value: 'interval', label: '固定间隔' },
-                  { value: 'weekly', label: '每周定时' }
+                  {
+                    value: 'daily',
+                    label: t('optionsMore.security.taskDialog.scheduleDaily')
+                  },
+                  {
+                    value: 'interval',
+                    label: t('optionsMore.security.taskDialog.scheduleInterval')
+                  },
+                  {
+                    value: 'weekly',
+                    label: t('optionsMore.security.taskDialog.scheduleWeekly')
+                  }
                 ]}
               />
             </div>
 
             {taskScheduleType === 'interval' ? (
               <div>
-                <label className="mb-1 block text-[11px] font-medium text-[var(--m3-text-2)]">
-                  间隔分钟（≥1）
+                <label className="mb-1 block text-[11.5px] font-medium text-[var(--m3-text-2)]">
+                  {t('optionsMore.security.taskDialog.intervalLabel')}
                 </label>
                 <input
                   type="number"
                   min={1}
                   value={taskIntervalMinutes}
                   onChange={(e) => setTaskIntervalMinutes(e.target.value)}
-                  className="h-8 w-full rounded-[10px] border border-transparent px-2.5 font-mono text-[11.5px] outline-none focus:border-[var(--m3-primary)]"
+                  className="h-9 w-full rounded-[10px] border border-transparent px-3 font-mono text-[12.5px] outline-none focus:border-[var(--m3-primary)]"
                   style={{
                     backgroundColor: 'var(--m3-surface)',
                     color: 'var(--m3-text)'
@@ -1012,14 +1111,14 @@ export function SecurityTab({ onNotify }: { onNotify: (msg: string) => void }) {
               </div>
             ) : (
               <div>
-                <label className="mb-1 block text-[11px] font-medium text-[var(--m3-text-2)]">
-                  触发时刻
+                <label className="mb-1 block text-[11.5px] font-medium text-[var(--m3-text-2)]">
+                  {t('optionsMore.security.taskDialog.timeLabel')}
                 </label>
                 <input
                   type="time"
                   value={taskTimeOfDay}
                   onChange={(e) => setTaskTimeOfDay(e.target.value)}
-                  className="h-8 w-full rounded-[10px] border border-transparent px-2.5 font-mono text-[11.5px] outline-none focus:border-[var(--m3-primary)]"
+                  className="h-9 w-full rounded-[10px] border border-transparent px-3 font-mono text-[12.5px] outline-none focus:border-[var(--m3-primary)]"
                   style={{
                     backgroundColor: 'var(--m3-surface)',
                     color: 'var(--m3-text)'
@@ -1031,18 +1130,18 @@ export function SecurityTab({ onNotify }: { onNotify: (msg: string) => void }) {
 
           {taskScheduleType === 'weekly' ? (
             <div>
-              <label className="mb-1 block text-[11px] font-medium text-[var(--m3-text-2)]">
-                执行星期
+              <label className="mb-1 block text-[11.5px] font-medium text-[var(--m3-text-2)]">
+                {t('optionsMore.security.taskDialog.weekdaysLabel')}
               </label>
               <div className="flex flex-wrap gap-1.5">
-                {WEEKDAY_OPTIONS.map((opt) => {
+                {WEEKDAY_KEYS.map((opt) => {
                   const selected = taskWeekdays.includes(opt.value);
                   return (
                     <button
                       key={opt.value}
                       type="button"
                       onClick={() => toggleTaskWeekday(opt.value)}
-                      className="h-7 w-8 cursor-pointer rounded-full border-0 text-[11px] font-medium"
+                      className="h-8 min-w-8 cursor-pointer rounded-full border-0 px-2.5 text-[11.5px] font-medium"
                       style={{
                         backgroundColor: selected
                           ? 'var(--m3-primary)'
@@ -1052,7 +1151,7 @@ export function SecurityTab({ onNotify }: { onNotify: (msg: string) => void }) {
                           : 'var(--m3-text-2)'
                       }}
                     >
-                      {opt.label}
+                      {t(opt.key)}
                     </button>
                   );
                 })}
@@ -1061,18 +1160,24 @@ export function SecurityTab({ onNotify }: { onNotify: (msg: string) => void }) {
           ) : null}
 
           <div>
-            <label className="mb-1 block text-[11px] font-medium text-[var(--m3-text-2)]">
-              执行模式
+            <label className="mb-1 block text-[11.5px] font-medium text-[var(--m3-text-2)]">
+              {t('optionsMore.security.taskDialog.modeLabel')}
             </label>
             <M3Select
-              ariaLabel="选择执行模式"
+              ariaLabel={t('optionsMore.security.taskDialog.modeLabel')}
               value={taskExecutionMode}
               onValueChange={(v) =>
                 setTaskExecutionMode(v as ScheduledExecutionMode)
               }
               options={[
-                { value: 'silent', label: '后台静默执行' },
-                { value: 'notify_only', label: '仅到点提醒' }
+                {
+                  value: 'silent',
+                  label: t('optionsMore.security.tasks.modeSilent')
+                },
+                {
+                  value: 'notify_only',
+                  label: t('optionsMore.security.tasks.modeNotifyOnly')
+                }
               ]}
             />
           </div>
@@ -1082,39 +1187,39 @@ export function SecurityTab({ onNotify }: { onNotify: (msg: string) => void }) {
             style={{ backgroundColor: 'var(--m3-surface)' }}
           >
             <div className="flex items-center gap-2">
-              <span className="text-[11.5px] text-[var(--m3-text)]">
-                启用提示音
+              <span className="text-[12px] text-[var(--m3-text)]">
+                {t('optionsMore.security.taskDialog.soundLabel')}
               </span>
               <button
                 type="button"
                 onClick={() => void handleTestSound()}
-                className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-full border-0 px-2.5 text-[10.5px] font-medium"
+                className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-full border-0 px-2.5 text-[11px] font-medium"
                 style={{
                   backgroundColor: 'var(--m3-surface-high)',
                   color: 'var(--m3-primary)'
                 }}
               >
-                <Volume2 size={11} />
-                <span>试听</span>
+                <Volume2 size={12} />
+                <span>{t('optionsMore.security.taskDialog.testSound')}</span>
               </button>
             </div>
             <M3Switch
-              ariaLabel="启用任务提示音"
+              ariaLabel={t('optionsMore.security.taskDialog.testSoundAria')}
               checked={taskPlaySound}
               onCheckedChange={setTaskPlaySound}
             />
           </div>
 
           <div>
-            <label className="mb-1 block text-[11px] font-medium text-[var(--m3-text-2)]">
-              任务执行提示词
+            <label className="mb-1 block text-[11.5px] font-medium text-[var(--m3-text-2)]">
+              {t('optionsMore.security.taskDialog.promptLabel')}
             </label>
             <textarea
               rows={3}
               value={taskPrompt}
               onChange={(e) => setTaskPrompt(e.target.value)}
-              placeholder="输入定时触发时需要执行的网页任务提示词..."
-              className="w-full resize-y rounded-[10px] border border-transparent p-2.5 text-[11.5px] outline-none focus:border-[var(--m3-primary)]"
+              placeholder={t('optionsMore.security.taskDialog.promptPlaceholder')}
+              className="w-full resize-y rounded-[10px] border border-transparent p-3 text-[12.5px] outline-none focus:border-[var(--m3-primary)]"
               style={{
                 backgroundColor: 'var(--m3-surface)',
                 color: 'var(--m3-text)'
@@ -1126,24 +1231,24 @@ export function SecurityTab({ onNotify }: { onNotify: (msg: string) => void }) {
             <button
               type="button"
               onClick={() => setTaskDialogOpen(false)}
-              className="h-8 cursor-pointer rounded-full border-0 px-3.5 text-[11.5px] font-medium"
+              className="h-9 cursor-pointer rounded-full border-0 px-4 text-[12.5px] font-medium"
               style={{
                 backgroundColor: 'var(--m3-surface-high)',
                 color: 'var(--m3-text)'
               }}
             >
-              取消
+              {t('common.action.cancel')}
             </button>
             <button
               type="button"
               onClick={handleSaveTask}
-              className="h-8 cursor-pointer rounded-full border-0 px-4 text-[11.5px] font-medium"
+              className="h-9 cursor-pointer rounded-full border-0 px-5 text-[12.5px] font-medium"
               style={{
                 backgroundColor: 'var(--m3-primary)',
                 color: 'var(--m3-on-primary)'
               }}
             >
-              保存
+              {t('common.action.save')}
             </button>
           </div>
         </div>

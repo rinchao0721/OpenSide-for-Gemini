@@ -8,7 +8,7 @@ import {
   ShieldCheck,
   XCircle
 } from 'lucide-react';
-import { GeminiLogo } from '../components/GeminiLogo';
+import { useDocumentLocale, useT } from '../i18n';
 import {
   getPairingInfo,
   hasChromeRuntime,
@@ -16,7 +16,17 @@ import {
 } from '../lib/chrome';
 import { useSettingsStore } from '../stores/settingsStore';
 
+function formatPairCode(code: string): string {
+  const clean = code.trim();
+  if (!clean) return '------';
+  if (clean.length === 6) return `${clean.slice(0, 3)} ${clean.slice(3)}`;
+  return clean;
+}
+
 export function PairingApp() {
+  useDocumentLocale('common.pageTitle.pairing');
+  const { t } = useT();
+
   const hydrate = useSettingsStore((s) => s.hydrate);
   const mcpBridgeStatus = useSettingsStore((s) => s.mcpBridgeStatus);
 
@@ -24,10 +34,10 @@ export function PairingApp() {
   const requestId = params.get('requestId')?.trim() || '';
   const queryClientName = params.get('client')?.trim() || '';
   const queryOrigin = params.get('origin')?.trim() || '';
+  const queryCode = params.get('code')?.trim() || '';
 
   const [loading, setLoading] = useState(() => hasChromeRuntime());
   const [pairing, setPairing] = useState<BridgePairingRequest | null>(null);
-  const [pairCodeInput, setPairCodeInput] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [decision, setDecision] = useState<'pending' | 'approved' | 'rejected'>(
@@ -51,9 +61,7 @@ export function PairingApp() {
         if (cancelled) return;
         if (!res.ok || !res.pairing) {
           setPairing(null);
-          setErrorMessage(
-            res.error || '配对请求已过期或不存在，请在外部客户端重新发起连接。'
-          );
+          setErrorMessage(res.error || t('pages.pairing.errors.expiredOrMissing'));
           return;
         }
         setPairing(res.pairing);
@@ -65,11 +73,13 @@ export function PairingApp() {
     return () => {
       cancelled = true;
     };
-  }, [hydrate, requestId]);
+  }, [hydrate, requestId, t]);
 
   const inExtension = hasChromeRuntime();
   const activeRequestId = pairing?.requestId || requestId;
-  const clientName = pairing?.clientName || queryClientName || '未命名客户端';
+  const activePairCode = pairing?.pairCode?.trim() || queryCode;
+  const clientName =
+    pairing?.clientName || queryClientName || t('pages.pairing.unnamedClient');
   const originLabel =
     pairing?.origin || queryOrigin || `ws://127.0.0.1:${mcpBridgeStatus.wsPort}`;
   const requestInvalid = inExtension && !loading && !pairing;
@@ -77,13 +87,12 @@ export function PairingApp() {
   const handleDecision = async (approved: boolean) => {
     if (submitting || requestInvalid) return;
     if (!activeRequestId) {
-      setErrorMessage('缺少配对请求编号，无法提交决策。');
+      setErrorMessage(t('pages.pairing.errors.missingRequestId'));
       return;
     }
 
-    const trimmedCode = pairCodeInput.trim();
-    if (approved && !trimmedCode) {
-      setErrorMessage('请输入 MCP 客户端终端中显示的配对码。');
+    if (approved && !activePairCode) {
+      setErrorMessage(t('pages.pairing.errors.missingCode'));
       return;
     }
 
@@ -93,10 +102,10 @@ export function PairingApp() {
       const res = await submitPairingDecision(
         activeRequestId,
         approved,
-        approved ? trimmedCode : undefined
+        approved ? activePairCode : undefined
       );
       if (!res.ok) {
-        setErrorMessage(res.error || '提交配对决策失败，请确认宿主连接状态。');
+        setErrorMessage(res.error || t('pages.pairing.errors.submitFailed'));
         return;
       }
       setDecision(approved ? 'approved' : 'rejected');
@@ -111,126 +120,128 @@ export function PairingApp() {
       style={{ backgroundColor: 'var(--m3-surface-low)', color: 'var(--m3-text)' }}
     >
       <div
-        className="w-full max-w-[440px] rounded-2xl p-6"
+        className="w-full max-w-[440px] rounded-[20px] p-6"
         style={{
           backgroundColor: 'var(--m3-bg)',
-          border: '1px solid var(--m3-outline)',
           boxShadow: 'var(--m3-shadow-shell)'
         }}
       >
-        <div className="mb-4 flex items-center gap-2.5">
-          <GeminiLogo size={20} />
-          <div>
+        <div className="mb-4 flex items-center gap-3">
+          <div
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[14px]"
+            style={{
+              backgroundColor: 'var(--m3-primary-container)',
+              color: 'var(--m3-on-primary-container)'
+            }}
+          >
+            <Link2 size={18} />
+          </div>
+          <div className="min-w-0">
             <h1 className="m-0 text-[15px] font-semibold text-[var(--m3-text)]">
-              外部 MCP 客户端配对请求
+              {t('pages.pairing.title')}
             </h1>
-            <p className="m-0 text-[11.5px] text-[var(--m3-text-2)]">
-              本地进程请求建立浏览器自动化桥接通道
+            <p className="mt-0.5 mb-0 text-[12px] text-[var(--m3-text-2)]">
+              {t('pages.pairing.subtitle')}
             </p>
           </div>
         </div>
 
         <div
-          className="mb-4 flex flex-col gap-2 rounded-xl p-3.5 text-[12px]"
-          style={{ backgroundColor: 'var(--m3-surface)' }}
+          className="mb-3 rounded-2xl px-3 py-3.5 text-center"
+          style={{ backgroundColor: 'var(--m3-surface-low)' }}
         >
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[var(--m3-text-2)]">请求客户端</span>
-            <span className="font-semibold text-[var(--m3-text)]">
+          <div className="mb-1.5 text-[11px] text-[var(--m3-text-3)]">
+            {t('pages.pairing.codePrompt')}
+          </div>
+          <div className="font-mono text-[26px] font-semibold tracking-[6px] text-[var(--m3-text)]">
+            {formatPairCode(activePairCode)}
+          </div>
+        </div>
+
+        <div className="flex flex-col">
+          <div className="flex items-center justify-between gap-3 py-2.5 text-[12.5px]">
+            <span className="shrink-0 text-[var(--m3-text-2)]">
+              {t('pages.pairing.clientLabel')}
+            </span>
+            <span className="truncate font-semibold text-[var(--m3-text)]" title={clientName}>
               {clientName}
             </span>
           </div>
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[var(--m3-text-2)]">本地连接端点</span>
-            <span className="font-mono text-[11px] text-[var(--m3-primary)]">
+          <div
+            className="flex items-center justify-between gap-3 py-2.5 text-[12.5px]"
+            style={{ borderTop: '1px solid var(--m3-outline)' }}
+          >
+            <span className="shrink-0 text-[var(--m3-text-2)]">
+              {t('pages.pairing.endpointLabel')}
+            </span>
+            <span
+              className="truncate font-mono text-[11.5px] text-[var(--m3-primary)]"
+              title={originLabel}
+            >
               {originLabel}
             </span>
-          </div>
-          <div className="flex flex-col gap-1.5 pt-1">
-            <label
-              htmlFor="pairing-code-input"
-              className="text-[var(--m3-text-2)]"
-            >
-              请输入 MCP 客户端终端中显示的配对码
-            </label>
-            <input
-              id="pairing-code-input"
-              type="text"
-              value={pairCodeInput}
-              onChange={(e) => setPairCodeInput(e.target.value)}
-              disabled={loading || submitting || requestInvalid || decision !== 'pending'}
-              placeholder="例如 GMC-1234"
-              autoComplete="off"
-              spellCheck={false}
-              className="h-9 w-full rounded-lg px-3 font-mono text-[12px] outline-none"
-              style={{
-                backgroundColor: 'var(--m3-bg)',
-                color: 'var(--m3-text)',
-                border: '1px solid var(--m3-outline)'
-              }}
-            />
           </div>
         </div>
 
         {errorMessage ? (
           <div
-            className="mb-4 flex items-start gap-2 rounded-xl px-3.5 py-2.5 text-[11.5px] leading-relaxed"
+            className="mt-3 flex items-start gap-2 rounded-xl px-3.5 py-2.5 text-[11.5px] leading-relaxed"
             style={{
               backgroundColor: 'var(--m3-err-bg)',
               color: 'var(--m3-err)'
             }}
           >
-            <AlertCircle size={15} className="mt-0.5 shrink-0" />
+            <AlertCircle size={16} className="mt-0.5 shrink-0" />
             <span>{errorMessage}</span>
           </div>
         ) : null}
 
-        <div
-          className="mb-5 flex items-start gap-2 rounded-xl p-3 text-[11.5px] leading-relaxed"
-          style={{ backgroundColor: 'var(--m3-surface-low)', color: 'var(--m3-text-2)' }}
-        >
+        <div className="mt-3 mb-5 flex items-start gap-2 text-[11.5px] leading-relaxed text-[var(--m3-text-2)]">
           <ShieldCheck size={16} className="mt-0.5 shrink-0 text-[var(--m3-primary)]" />
-          <span>
-            批准后，该客户端仅可操作受控标签页，本地高危域名黑名单与站点点击审批策略仍持续生效。
-          </span>
+          <span>{t('pages.pairing.securityNote')}</span>
         </div>
 
         {decision === 'pending' ? (
-          <div className="flex items-center justify-end gap-2">
+          <div className="flex flex-wrap items-center justify-end gap-2">
             <button
               type="button"
               disabled={loading || submitting || requestInvalid}
               onClick={() => void handleDecision(false)}
-              className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full border-0 px-4 text-[12px] font-medium disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full border-0 px-4 text-[12.5px] font-medium disabled:cursor-not-allowed disabled:opacity-50"
               style={{
                 backgroundColor: 'var(--m3-surface-high)',
                 color: 'var(--m3-text)'
               }}
             >
-              <XCircle size={14} />
-              <span>拒绝连接</span>
+              <span>{t('pages.pairing.reject')}</span>
             </button>
             <button
               type="button"
               disabled={loading || submitting || requestInvalid}
               onClick={() => void handleDecision(true)}
-              className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full border-0 px-5 text-[12px] font-medium disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full border-0 px-5 text-[12.5px] font-medium disabled:cursor-not-allowed disabled:opacity-50"
               style={{
                 backgroundColor: 'var(--m3-primary)',
                 color: 'var(--m3-on-primary)'
               }}
             >
               {submitting || loading ? (
-                <Loader2 size={14} className="animate-spin" />
+                <Loader2 size={16} className="animate-spin" />
               ) : (
-                <Link2 size={14} />
+                <Link2 size={16} />
               )}
-              <span>{loading ? '核验中...' : submitting ? '提交中...' : '批准配对'}</span>
+              <span>
+                {loading
+                  ? t('pages.pairing.verifying')
+                  : submitting
+                    ? t('pages.pairing.submitting')
+                    : t('pages.pairing.approve')}
+              </span>
             </button>
           </div>
         ) : (
           <div
-            className="flex items-center gap-2 rounded-xl px-3.5 py-2.5 text-[12px] font-medium"
+            className="flex items-center gap-2 rounded-xl px-3.5 py-2.5 text-[12.5px] font-medium"
             style={{
               backgroundColor:
                 decision === 'approved' ? 'var(--m3-ok-bg)' : 'var(--m3-err-bg)',
@@ -239,13 +250,13 @@ export function PairingApp() {
           >
             {decision === 'approved' ? (
               <>
-                <CheckCircle2 size={16} />
-                <span>已批准配对，你可以返回客户端继续执行任务。</span>
+                <CheckCircle2 size={16} className="shrink-0" />
+                <span>{t('pages.pairing.approvedMessage')}</span>
               </>
             ) : (
               <>
-                <XCircle size={16} />
-                <span>已拒绝此次连接请求，未授予浏览器控制权限。</span>
+                <XCircle size={16} className="shrink-0" />
+                <span>{t('pages.pairing.rejectedMessage')}</span>
               </>
             )}
           </div>

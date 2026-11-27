@@ -3,6 +3,7 @@ import { Copy, Plus, RefreshCw, Trash2, Unplug } from 'lucide-react';
 import { M3Dialog } from '../../components/M3Dialog';
 import { M3Select } from '../../components/M3Select';
 import { M3Switch } from '../../components/M3Switch';
+import { useT } from '../../i18n';
 import {
   getExtensionId,
   hasChromeRuntime,
@@ -16,6 +17,8 @@ import {
 import { useSettingsStore } from '../../stores/settingsStore';
 
 export function McpTab({ onNotify }: { onNotify: (msg: string) => void }) {
+  const { t } = useT();
+
   const mcpBridgeStatus = useSettingsStore((s) => s.mcpBridgeStatus);
   const bridgeRuntime = useSettingsStore((s) => s.bridgeRuntime);
   const mcpServers = useSettingsStore((s) => s.mcpServers);
@@ -45,7 +48,9 @@ export function McpTab({ onNotify }: { onNotify: (msg: string) => void }) {
   const [newTransport, setNewTransport] = useState<'stdio' | 'streamable-http'>(
     'stdio'
   );
-  const [newCommand, setNewCommand] = useState('npx -y @modelcontextprotocol/server-memory');
+  const [newCommand, setNewCommand] = useState(
+    'npx -y @modelcontextprotocol/server-memory'
+  );
   const [newUrl, setNewUrl] = useState('https://mcp.example.local/sse');
 
   const [portInput, setPortInput] = useState(String(activePort));
@@ -82,11 +87,11 @@ export function McpTab({ onNotify }: { onNotify: (msg: string) => void }) {
       if (next.nativeMessagingReady) {
         onNotify(
           next.wsListening
-            ? `已连接本地宿主，WebSocket 监听于 :${next.wsPort}`
-            : '已连接本地宿主'
+            ? t('optionsMore.mcp.notify.connectedWithWs', { port: next.wsPort })
+            : t('optionsMore.mcp.notify.connected')
         );
       } else {
-        onNotify(next.lastError || '未能连接到本地宿主');
+        onNotify(next.lastError || t('optionsMore.mcp.notify.connectFailed'));
       }
     } finally {
       setReconnecting(false);
@@ -101,9 +106,9 @@ export function McpTab({ onNotify }: { onNotify: (msg: string) => void }) {
       if (res.granted) {
         await refreshBridgeStatus();
         await reconnectBridge();
-        onNotify('已授予本机通信权限，正在连接本地宿主');
+        onNotify(t('optionsMore.mcp.notify.permissionGranted'));
       } else {
-        onNotify(res.error || '未授予本机通信权限');
+        onNotify(res.error || t('optionsMore.mcp.notify.permissionDenied'));
       }
     } finally {
       setGrantingPermission(false);
@@ -114,7 +119,7 @@ export function McpTab({ onNotify }: { onNotify: (msg: string) => void }) {
     if (applyingPort) return;
     const parsed = Number(portInput.trim());
     if (!Number.isInteger(parsed) || parsed < 1024 || parsed > 65535) {
-      onNotify('端口号须为 1024 至 65535 之间的整数');
+      onNotify(t('optionsMore.mcp.notify.invalidPort'));
       return;
     }
     setApplyingPort(true);
@@ -122,8 +127,8 @@ export function McpTab({ onNotify }: { onNotify: (msg: string) => void }) {
       const res = await setBridgeWsPort(parsed);
       onNotify(
         res.ok
-          ? `本地 WebSocket 端口已更新为 :${parsed}`
-          : res.error || '端口更新失败'
+          ? t('optionsMore.mcp.notify.portUpdated', { port: parsed })
+          : res.error || t('optionsMore.mcp.notify.portUpdateFailed')
       );
     } finally {
       setApplyingPort(false);
@@ -136,7 +141,9 @@ export function McpTab({ onNotify }: { onNotify: (msg: string) => void }) {
     try {
       const res = await revokeBridgeClient(clientId);
       onNotify(
-        res.ok ? `已断开客户端：${clientName}` : res.error || '断开客户端失败'
+        res.ok
+          ? t('optionsMore.mcp.notify.clientDisconnected', { name: clientName })
+          : res.error || t('optionsMore.mcp.notify.clientDisconnectFailed')
       );
     } finally {
       setRevokingClientId(null);
@@ -150,10 +157,19 @@ export function McpTab({ onNotify }: { onNotify: (msg: string) => void }) {
       const res = await pingMcpServer(serverId);
       if (res.ok) {
         onNotify(
-          `${serverName} 测活通过：${res.latencyMs} ms（${res.toolCount ?? 0} 个工具）`
+          t('optionsMore.mcp.notify.pingSuccess', {
+            name: serverName,
+            latency: res.latencyMs ?? 0,
+            count: res.toolCount ?? 0
+          })
         );
       } else {
-        onNotify(`${serverName} 测活失败：${res.error || '连接失败'}`);
+        onNotify(
+          t('optionsMore.mcp.notify.pingFailed', {
+            name: serverName,
+            error: res.error || t('optionsMore.mcp.notify.pingConnectError')
+          })
+        );
       }
     } finally {
       setPingingIds((prev) => {
@@ -169,9 +185,9 @@ export function McpTab({ onNotify }: { onNotify: (msg: string) => void }) {
       const formatted = JSON.stringify(JSON.parse(jsonDraft), null, 2);
       setJsonDraft(formatted);
       setJsonError(null);
-      onNotify('JSON 格式化完成');
+      onNotify(t('optionsMore.mcp.notify.jsonFormatted'));
     } catch {
-      setJsonError('JSON 语法有误，请检查括号与引号');
+      setJsonError(t('optionsMore.mcp.externalServers.jsonSyntaxError'));
     }
   };
 
@@ -179,13 +195,13 @@ export function McpTab({ onNotify }: { onNotify: (msg: string) => void }) {
     const res = parseMcpServersJson(jsonDraft, mcpServers);
     if (!res.ok) {
       setJsonError(res.error);
-      onNotify('应用失败：请修正 JSON 校验错误');
+      onNotify(t('optionsMore.mcp.notify.jsonApplyFailed'));
       return;
     }
     replaceMcpServers(res.servers);
     setJsonError(null);
     setViewMode('card');
-    onNotify('已从 mcpServers.json 同步更新卡片列表');
+    onNotify(t('optionsMore.mcp.notify.jsonApplied'));
   };
 
   const handleAddServer = () => {
@@ -214,24 +230,24 @@ export function McpTab({ onNotify }: { onNotify: (msg: string) => void }) {
     }
     setNewName('');
     setAddOpen(false);
-    onNotify(`已添加外部 MCP Server：${cleanName}`);
+    onNotify(t('optionsMore.mcp.notify.serverAdded', { name: cleanName }));
   };
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
+    <div className="flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto p-4">
       {/* Chrome 对外暴露 MCP Server */}
-      <div
-        className="flex flex-col gap-3 rounded-[14px] p-3.5"
-        style={{ backgroundColor: 'var(--m3-surface)' }}
+      <section
+        className="flex flex-col gap-3 rounded-2xl p-4"
+        style={{ backgroundColor: 'var(--m3-surface-low)' }}
       >
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0 flex-1">
-            <div className="text-[12.5px] font-semibold text-[var(--m3-text)]">
-              Chrome 本地 MCP Server
-            </div>
-            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+            <h2 className="m-0 text-[14px] font-semibold text-[var(--m3-text)]">
+              {t('optionsMore.mcp.localServer.title')}
+            </h2>
+            <div className="mt-2 flex flex-wrap items-center gap-1.5">
               <span
-                className="rounded-full px-2 py-0.5 text-[10.5px] font-medium"
+                className="rounded-full px-2.5 py-0.5 text-[11px] font-medium"
                 style={{
                   backgroundColor: bridgeRuntime.nativeMessagingReady
                     ? 'var(--m3-ok-bg)'
@@ -242,11 +258,11 @@ export function McpTab({ onNotify }: { onNotify: (msg: string) => void }) {
                 }}
               >
                 {bridgeRuntime.nativeMessagingReady
-                  ? `宿主已连接${bridgeRuntime.hostVersion ? ` v${bridgeRuntime.hostVersion}` : ''}`
-                  : '宿主未连接'}
+                  ? `${t('optionsMore.mcp.localServer.hostConnected')}${bridgeRuntime.hostVersion ? ` v${bridgeRuntime.hostVersion}` : ''}`
+                  : t('optionsMore.mcp.localServer.hostDisconnected')}
               </span>
               <span
-                className="rounded-full px-2 py-0.5 font-mono text-[10.5px] font-medium"
+                className="rounded-full px-2.5 py-0.5 font-mono text-[11px] font-medium"
                 style={{
                   backgroundColor: bridgeRuntime.wsListening
                     ? 'var(--m3-ok-bg)'
@@ -257,11 +273,11 @@ export function McpTab({ onNotify }: { onNotify: (msg: string) => void }) {
                 }}
               >
                 {bridgeRuntime.wsListening
-                  ? `WS 监听中 :${activePort}`
-                  : 'WS 未监听'}
+                  ? t('optionsMore.mcp.localServer.wsListening', { port: activePort })
+                  : t('optionsMore.mcp.localServer.wsNotListening')}
               </span>
               <span
-                className="rounded-full px-2 py-0.5 text-[10.5px] font-medium"
+                className="rounded-full px-2.5 py-0.5 text-[11px] font-medium"
                 style={{
                   backgroundColor:
                     bridgeRuntime.nativeMessagingReady && bridgeRuntime.cliInstalled
@@ -275,9 +291,9 @@ export function McpTab({ onNotify }: { onNotify: (msg: string) => void }) {
               >
                 {bridgeRuntime.nativeMessagingReady
                   ? bridgeRuntime.cliInstalled
-                    ? `Gemini CLI 就绪${bridgeRuntime.cliVersion ? ` (${bridgeRuntime.cliVersion})` : ''}`
-                    : '未检测到 Gemini CLI'
-                  : 'CLI 待检测'}
+                    ? `${t('optionsMore.mcp.localServer.cliReady')}${bridgeRuntime.cliVersion ? ` (${bridgeRuntime.cliVersion})` : ''}`
+                    : t('optionsMore.mcp.localServer.cliNotFound')
+                  : t('optionsMore.mcp.localServer.cliPending')}
               </span>
             </div>
           </div>
@@ -287,24 +303,32 @@ export function McpTab({ onNotify }: { onNotify: (msg: string) => void }) {
               type="button"
               disabled={reconnecting}
               onClick={() => void handleReconnect()}
-              className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-full border-0 px-3 text-[11px] font-medium disabled:opacity-60"
+              className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full border-0 px-4 text-[12.5px] font-medium disabled:opacity-60"
               style={{
                 backgroundColor: 'var(--m3-surface-high)',
                 color: 'var(--m3-text)'
               }}
             >
-              <RefreshCw size={11} className={reconnecting ? 'animate-spin' : ''} />
-              <span>{reconnecting ? '重连中' : '重连'}</span>
+              <RefreshCw size={15} className={reconnecting ? 'animate-spin' : ''} />
+              <span>
+                {reconnecting
+                  ? t('optionsMore.mcp.localServer.reconnecting')
+                  : t('optionsMore.mcp.localServer.reconnect')}
+              </span>
             </button>
             <M3Switch
-              ariaLabel="启停本地 MCP Bridge Server"
+              ariaLabel={t('optionsMore.mcp.localServer.toggleAria')}
               checked={mcpBridgeStatus.localServerEnabled}
               onCheckedChange={(val) => {
                 void setLocalMcpServerEnabled(val).then((res) => {
                   if (res.ok) {
-                    onNotify(val ? '已启用本地 MCP 桥接服务' : '已暂停本地 MCP 桥接服务');
+                    onNotify(
+                      val
+                        ? t('optionsMore.mcp.notify.localEnabled')
+                        : t('optionsMore.mcp.notify.localPaused')
+                    );
                   } else {
-                    onNotify(res.error || '同步本地服务开关失败');
+                    onNotify(res.error || t('optionsMore.mcp.notify.localToggleFailed'));
                   }
                 });
               }}
@@ -314,30 +338,32 @@ export function McpTab({ onNotify }: { onNotify: (msg: string) => void }) {
 
         {hasChromeRuntime() && !bridgeRuntime.nativePermissionGranted ? (
           <div
-            className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] px-3 py-2.5"
+            className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl px-3.5 py-3"
             style={{ backgroundColor: 'var(--m3-bg)', color: 'var(--m3-text-2)' }}
           >
-            <span className="min-w-0 flex-1 text-[11px] leading-relaxed">
-              连接本地 MCP 宿主与外部 MCP 服务需一次性授予本机进程通信权限。
+            <span className="min-w-0 flex-1 text-[12px] leading-relaxed">
+              {t('optionsMore.mcp.localServer.permissionHint')}
             </span>
             <button
               type="button"
               disabled={grantingPermission}
               onClick={() => void handleGrantNativePermission()}
-              className="h-7 shrink-0 cursor-pointer rounded-full border-0 px-3 text-[11px] font-medium disabled:opacity-60"
+              className="h-9 shrink-0 cursor-pointer rounded-full border-0 px-4 text-[12.5px] font-medium disabled:opacity-60"
               style={{
                 backgroundColor: 'var(--m3-primary)',
                 color: 'var(--m3-on-primary)'
               }}
             >
-              {grantingPermission ? '授权中...' : '授予本机通信权限'}
+              {grantingPermission
+                ? t('optionsMore.mcp.localServer.grantingPermission')
+                : t('optionsMore.mcp.localServer.grantPermission')}
             </button>
           </div>
         ) : null}
 
         {bridgeRuntime.lastError ? (
           <div
-            className="rounded-[10px] px-3 py-2 text-[11px]"
+            className="rounded-xl px-3.5 py-2.5 text-[11.5px]"
             style={{ backgroundColor: 'var(--m3-err-bg)', color: 'var(--m3-err)' }}
           >
             {bridgeRuntime.lastError}
@@ -345,68 +371,71 @@ export function McpTab({ onNotify }: { onNotify: (msg: string) => void }) {
         ) : null}
 
         <div
-          className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] px-3 py-2"
+          className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl px-3.5 py-2.5"
           style={{ backgroundColor: 'var(--m3-bg)' }}
         >
-          <span className="text-[11.5px] font-medium text-[var(--m3-text-2)]">
-            本地 WebSocket 端口（1024 - 65535）
+          <span className="text-[12.5px] font-medium text-[var(--m3-text-2)]">
+            {t('optionsMore.mcp.localServer.wsPortLabel')}
           </span>
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-2">
             <input
               type="number"
               min={1024}
               max={65535}
-              aria-label="本地 WebSocket 端口"
+              aria-label={t('optionsMore.mcp.localServer.wsPortAria')}
               value={portInput}
               onChange={(e) => setPortInput(e.target.value)}
-              className="h-7 w-24 rounded-lg px-2.5 font-mono text-[11.5px] outline-none"
+              className="h-9 w-24 rounded-[10px] border border-transparent px-3 font-mono text-[12.5px] outline-none focus:border-[var(--m3-primary)]"
               style={{
                 backgroundColor: 'var(--m3-surface-low)',
-                color: 'var(--m3-text)',
-                border: '1px solid var(--m3-outline)'
+                color: 'var(--m3-text)'
               }}
             />
             <button
               type="button"
               disabled={applyingPort}
               onClick={() => void handleApplyPort()}
-              className="h-7 cursor-pointer rounded-full border-0 px-3 text-[11px] font-medium disabled:opacity-60"
+              className="h-9 cursor-pointer rounded-full border-0 px-4 text-[12.5px] font-medium disabled:opacity-60"
               style={{
                 backgroundColor: 'var(--m3-primary-container)',
                 color: 'var(--m3-on-primary-container)'
               }}
             >
-              {applyingPort ? '应用中' : '应用端口'}
+              {applyingPort
+                ? t('optionsMore.mcp.localServer.applyingPort')
+                : t('optionsMore.mcp.localServer.applyPort')}
             </button>
           </div>
         </div>
 
         <div
-          className="flex flex-col gap-1.5 rounded-[10px] px-3 py-2.5"
+          className="flex flex-col gap-2 rounded-xl px-3.5 py-3"
           style={{ backgroundColor: 'var(--m3-bg)' }}
         >
-          <div className="flex items-center justify-between text-[11px]">
+          <div className="flex items-center justify-between text-[12px]">
             <span className="font-medium text-[var(--m3-text-2)]">
-              已连接客户端 ({bridgeRuntime.connectedClients.length})
+              {t('optionsMore.mcp.localServer.connectedClients', {
+                count: bridgeRuntime.connectedClients.length
+              })}
             </span>
           </div>
           {bridgeRuntime.connectedClients.length === 0 ? (
-            <div className="text-[11px] text-[var(--m3-text-3)]">
-              暂无已配对的外部客户端连接
+            <div className="text-[11.5px] text-[var(--m3-text-3)]">
+              {t('optionsMore.mcp.localServer.noConnectedClients')}
             </div>
           ) : (
             <div className="flex flex-col gap-1.5">
               {bridgeRuntime.connectedClients.map((client) => (
                 <div
                   key={client.clientId}
-                  className="flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5"
+                  className="flex items-center justify-between gap-2 rounded-[10px] px-3 py-2"
                   style={{ backgroundColor: 'var(--m3-surface-low)' }}
                 >
                   <div className="min-w-0">
-                    <div className="truncate text-[11.5px] font-medium text-[var(--m3-text)]">
+                    <div className="truncate text-[12.5px] font-medium text-[var(--m3-text)]">
                       {client.clientName}
                     </div>
-                    <div className="truncate font-mono text-[10px] text-[var(--m3-text-3)]">
+                    <div className="truncate font-mono text-[11px] text-[var(--m3-text-3)]">
                       {client.clientId}
                     </div>
                   </div>
@@ -416,14 +445,18 @@ export function McpTab({ onNotify }: { onNotify: (msg: string) => void }) {
                     onClick={() =>
                       void handleRevokeClient(client.clientId, client.clientName)
                     }
-                    className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-full border-0 px-2.5 text-[10.5px] font-medium disabled:opacity-60"
+                    className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border-0 px-3 text-[11.5px] font-medium disabled:opacity-60"
                     style={{
                       backgroundColor: 'var(--m3-err-bg)',
                       color: 'var(--m3-err)'
                     }}
                   >
-                    <Unplug size={10} />
-                    <span>{revokingClientId === client.clientId ? '断开中' : '断开'}</span>
+                    <Unplug size={13} />
+                    <span>
+                      {revokingClientId === client.clientId
+                        ? t('optionsMore.mcp.localServer.disconnecting')
+                        : t('optionsMore.mcp.localServer.disconnect')}
+                    </span>
                   </button>
                 </div>
               ))}
@@ -432,102 +465,102 @@ export function McpTab({ onNotify }: { onNotify: (msg: string) => void }) {
         </div>
 
         <div
-          className="overflow-hidden rounded-[10px]"
-          style={{ backgroundColor: 'var(--m3-surface-low)' }}
+          className="overflow-hidden rounded-xl"
+          style={{ backgroundColor: 'var(--m3-bg)' }}
         >
           <div
-            className="flex items-center justify-between px-3 py-1.5 text-[10.5px] text-[var(--m3-text-3)]"
-            style={{ backgroundColor: 'var(--m3-surface-high)' }}
+            className="flex items-center justify-between gap-2 px-3.5 py-2 text-[11.5px] text-[var(--m3-text-2)]"
+            style={{ backgroundColor: 'var(--m3-surface)' }}
           >
-            <span>本地宿主安装命令（Native Messaging Host）</span>
+            <span>{t('optionsMore.mcp.localServer.hostInstallTitle')}</span>
             <button
               type="button"
               onClick={() => {
                 navigator.clipboard?.writeText(hostInstallCommand).catch(() => {});
-                onNotify('已复制本地宿主安装命令');
+                onNotify(t('optionsMore.mcp.notify.hostCommandCopied'));
               }}
-              className="inline-flex cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-[11px] font-medium text-[var(--m3-primary)]"
+              className="inline-flex shrink-0 cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-[11.5px] font-medium text-[var(--m3-primary)]"
             >
-              <Copy size={11} />
-              <span>一键复制</span>
+              <Copy size={13} />
+              <span>{t('optionsMore.mcp.localServer.copyOneClick')}</span>
             </button>
           </div>
-          <pre className="m-0 overflow-x-auto px-3 py-2 font-mono text-[11px] leading-relaxed text-[var(--m3-text)]">
+          <pre className="m-0 overflow-x-auto px-3.5 py-2.5 font-mono text-[11.5px] leading-relaxed text-[var(--m3-text)]">
             <code>{hostInstallCommand}</code>
           </pre>
           {!extensionId ? (
-            <div className="px-3 pb-2 text-[10.5px] text-[var(--m3-text-3)]">
-              当前处于预览环境，实机安装时请将占位符替换为 chrome://extensions 中显示的扩展 ID。
+            <div className="px-3.5 pb-2.5 text-[11px] text-[var(--m3-text-3)]">
+              {t('optionsMore.mcp.localServer.previewIdHint')}
             </div>
           ) : null}
         </div>
 
         <div
-          className="overflow-hidden rounded-[10px]"
-          style={{ backgroundColor: 'var(--m3-surface-low)' }}
+          className="overflow-hidden rounded-xl"
+          style={{ backgroundColor: 'var(--m3-bg)' }}
         >
           <div
-            className="flex items-center justify-between px-3 py-1.5 font-mono text-[10.5px] text-[var(--m3-text-3)]"
-            style={{ backgroundColor: 'var(--m3-surface-high)' }}
+            className="flex items-center justify-between gap-2 px-3.5 py-2 text-[11.5px] text-[var(--m3-text-2)]"
+            style={{ backgroundColor: 'var(--m3-surface)' }}
           >
-            <span>外部客户端接入配置片段 (mcpServers.json)</span>
+            <span>{t('optionsMore.mcp.localServer.bridgeSnippetTitle')}</span>
             <button
               type="button"
               onClick={() => {
                 navigator.clipboard?.writeText(bridgeSnippet).catch(() => {});
-                onNotify('已复制 Chrome MCP 接入配置');
+                onNotify(t('optionsMore.mcp.notify.bridgeSnippetCopied'));
               }}
-              className="inline-flex cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-[11px] font-medium text-[var(--m3-primary)]"
+              className="inline-flex shrink-0 cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-[11.5px] font-medium text-[var(--m3-primary)]"
             >
-              <Copy size={11} />
-              <span>一键复制</span>
+              <Copy size={13} />
+              <span>{t('optionsMore.mcp.localServer.copyOneClick')}</span>
             </button>
           </div>
-          <pre className="m-0 overflow-x-auto px-3 py-2.5 font-mono text-[11px] leading-relaxed text-[var(--m3-text)]">
+          <pre className="m-0 overflow-x-auto px-3.5 py-2.5 font-mono text-[11.5px] leading-relaxed text-[var(--m3-text)]">
             <code>{bridgeSnippet}</code>
           </pre>
         </div>
-      </div>
+      </section>
 
       {/* 外部 MCP 服务器：卡片视图 / JSON 编辑双向同步 */}
-      <div
-        className="flex flex-col gap-2.5 rounded-[14px] p-3.5"
-        style={{ backgroundColor: 'var(--m3-surface)' }}
+      <section
+        className="flex flex-col gap-3 rounded-2xl p-4"
+        style={{ backgroundColor: 'var(--m3-surface-low)' }}
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <div className="text-[12.5px] font-semibold text-[var(--m3-text)]">
-              外部 MCP 服务器（供扩展调用）
-            </div>
-            <div className="text-[11px] text-[var(--m3-text-2)]">
-              支持 GUI 卡片管理或直接编辑标准 mcpServers JSON 并实时双向同步。
+          <div className="min-w-0">
+            <h2 className="m-0 text-[14px] font-semibold text-[var(--m3-text)]">
+              {t('optionsMore.mcp.externalServers.title')}
+            </h2>
+            <div className="mt-0.5 text-[11.5px] text-[var(--m3-text-2)]">
+              {t('optionsMore.mcp.externalServers.subtitle')}
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {viewMode === 'card' ? (
               <button
                 type="button"
                 onClick={() => setAddOpen(true)}
-                className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-full border-0 px-3 text-[11px] font-medium"
+                className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full border-0 px-4 text-[12.5px] font-medium"
                 style={{
                   backgroundColor: 'var(--m3-primary-container)',
                   color: 'var(--m3-on-primary-container)'
                 }}
               >
-                <Plus size={11} />
-                <span>添加</span>
+                <Plus size={16} />
+                <span>{t('optionsMore.mcp.externalServers.add')}</span>
               </button>
             ) : null}
 
             <div
-              className="inline-flex gap-0.5 rounded-full p-0.5"
+              className="inline-flex gap-0.5 rounded-full p-1"
               style={{ backgroundColor: 'var(--m3-surface-high)' }}
             >
               <button
                 type="button"
                 onClick={() => setViewMode('card')}
-                className="cursor-pointer rounded-full border-0 px-3 py-1 text-[11px] font-medium"
+                className="h-7 cursor-pointer rounded-full border-0 px-3 text-[11.5px] font-medium"
                 style={{
                   backgroundColor:
                     viewMode === 'card' ? 'var(--m3-bg)' : 'transparent',
@@ -537,7 +570,7 @@ export function McpTab({ onNotify }: { onNotify: (msg: string) => void }) {
                       : 'var(--m3-text-2)'
                 }}
               >
-                卡片视图
+                {t('optionsMore.mcp.externalServers.cardView')}
               </button>
               <button
                 type="button"
@@ -546,7 +579,7 @@ export function McpTab({ onNotify }: { onNotify: (msg: string) => void }) {
                   setJsonError(null);
                   setViewMode('json');
                 }}
-                className="cursor-pointer rounded-full border-0 px-3 py-1 text-[11px] font-medium"
+                className="h-7 cursor-pointer rounded-full border-0 px-3 text-[11.5px] font-medium"
                 style={{
                   backgroundColor:
                     viewMode === 'json' ? 'var(--m3-bg)' : 'transparent',
@@ -556,7 +589,7 @@ export function McpTab({ onNotify }: { onNotify: (msg: string) => void }) {
                       : 'var(--m3-text-2)'
                 }}
               >
-                JSON 编辑
+                {t('optionsMore.mcp.externalServers.jsonEdit')}
               </button>
             </div>
           </div>
@@ -593,28 +626,30 @@ export function McpTab({ onNotify }: { onNotify: (msg: string) => void }) {
                       : 'var(--m3-text-2)';
 
               const statusLabel = isPinging
-                ? '探测中...'
+                ? t('optionsMore.mcp.externalServers.statusPinging')
                 : !srv.enabled
-                  ? '未启用'
+                  ? t('optionsMore.mcp.externalServers.statusDisabled')
                   : srv.status === 'connected'
-                    ? `${srv.toolCount ?? 0} 个工具${typeof srv.lastCheckedMs === 'number' ? ` · ${srv.lastCheckedMs} ms` : ''}`
+                    ? `${t('optionsMore.mcp.externalServers.statusConnected', {
+                        count: srv.toolCount ?? 0
+                      })}${typeof srv.lastCheckedMs === 'number' ? ` · ${srv.lastCheckedMs} ms` : ''}`
                     : srv.status === 'error'
-                      ? '连接异常'
-                      : '待测活';
+                      ? t('optionsMore.mcp.externalServers.statusError')
+                      : t('optionsMore.mcp.externalServers.statusPending');
 
               return (
                 <div
                   key={srv.id}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] px-3 py-2.5"
+                  className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl px-3.5 py-3"
                   style={{ backgroundColor: 'var(--m3-bg)' }}
                 >
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="font-mono text-[11.5px] font-semibold text-[var(--m3-text)]">
+                      <span className="font-mono text-[12.5px] font-semibold text-[var(--m3-text)]">
                         {srv.name}
                       </span>
                       <span
-                        className="rounded-full px-2 py-0.5 text-[10px]"
+                        className="rounded-full px-2 py-0.5 text-[11px]"
                         style={{
                           backgroundColor: 'var(--m3-surface-high)',
                           color: 'var(--m3-text-2)'
@@ -623,7 +658,7 @@ export function McpTab({ onNotify }: { onNotify: (msg: string) => void }) {
                         {srv.transport}
                       </span>
                       <span
-                        className="rounded-full px-2 py-0.5 text-[10px] font-medium"
+                        className="rounded-full px-2 py-0.5 text-[11px] font-medium"
                         style={{
                           backgroundColor: statusBg,
                           color: statusFg
@@ -632,11 +667,14 @@ export function McpTab({ onNotify }: { onNotify: (msg: string) => void }) {
                         {statusLabel}
                       </span>
                     </div>
-                    <div className="mt-1 truncate font-mono text-[10.5px] text-[var(--m3-text-3)]">
+                    <div
+                      className="mt-1 truncate font-mono text-[11px] text-[var(--m3-text-3)]"
+                      title={endpointLabel}
+                    >
                       {endpointLabel}
                     </div>
                     {srv.status === 'error' && serverError ? (
-                      <div className="mt-1 text-[10.5px] text-[var(--m3-err)]">
+                      <div className="mt-1 text-[11px] text-[var(--m3-err)]">
                         {serverError}
                       </div>
                     ) : null}
@@ -647,33 +685,41 @@ export function McpTab({ onNotify }: { onNotify: (msg: string) => void }) {
                       type="button"
                       disabled={isPinging}
                       onClick={() => void handlePingServer(srv.id, srv.name)}
-                      className="h-7 cursor-pointer rounded-full border-0 px-3 text-[11px] font-medium disabled:opacity-60"
+                      className="h-8 cursor-pointer rounded-full border-0 px-3.5 text-[11.5px] font-medium disabled:opacity-60"
                       style={{
                         backgroundColor: 'var(--m3-surface-high)',
                         color: 'var(--m3-text)'
                       }}
                     >
-                      {isPinging ? '测活中' : '测活'}
+                      {isPinging
+                        ? t('optionsMore.mcp.externalServers.pinging')
+                        : t('optionsMore.mcp.externalServers.ping')}
                     </button>
                     <M3Switch
-                      ariaLabel={`启停 MCP 服务器 ${srv.name}`}
+                      ariaLabel={t('optionsMore.mcp.externalServers.toggleAria', {
+                        name: srv.name
+                      })}
                       checked={srv.enabled}
                       onCheckedChange={() => toggleMcpServer(srv.id)}
                     />
                     <button
                       type="button"
-                      aria-label={`删除 MCP 服务器 ${srv.name}`}
+                      aria-label={t('optionsMore.mcp.externalServers.deleteAria', {
+                        name: srv.name
+                      })}
                       onClick={() => {
                         removeMcpServer(srv.id);
-                        onNotify(`已移除 MCP 服务器：${srv.name}`);
+                        onNotify(
+                          t('optionsMore.mcp.notify.serverRemoved', { name: srv.name })
+                        );
                       }}
-                      className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border-0"
+                      className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border-0"
                       style={{
                         backgroundColor: 'var(--m3-surface-high)',
                         color: 'var(--m3-text-2)'
                       }}
                     >
-                      <Trash2 size={12} />
+                      <Trash2 size={16} />
                     </button>
                   </div>
                 </div>
@@ -681,7 +727,7 @@ export function McpTab({ onNotify }: { onNotify: (msg: string) => void }) {
             })}
           </div>
         ) : (
-          <div className="flex flex-col gap-2">
+          <div className="flex flex-col gap-2.5">
             <textarea
               value={jsonDraft}
               onChange={(e) => {
@@ -689,7 +735,7 @@ export function McpTab({ onNotify }: { onNotify: (msg: string) => void }) {
                 if (jsonError) setJsonError(null);
               }}
               spellCheck={false}
-              className="h-48 w-full resize-y rounded-[10px] border border-transparent p-3 font-mono text-[11px] leading-relaxed outline-none focus:border-[var(--m3-primary)]"
+              className="h-48 w-full resize-y rounded-xl border border-transparent p-3.5 font-mono text-[12px] leading-relaxed outline-none focus:border-[var(--m3-primary)]"
               style={{
                 backgroundColor: 'var(--m3-bg)',
                 color: 'var(--m3-text)'
@@ -697,7 +743,7 @@ export function McpTab({ onNotify }: { onNotify: (msg: string) => void }) {
             />
             {jsonError ? (
               <div
-                className="rounded-lg px-2.5 py-1.5 text-[11px]"
+                className="rounded-xl px-3 py-2 text-[11.5px]"
                 style={{
                   backgroundColor: 'var(--m3-err-bg)',
                   color: 'var(--m3-err)'
@@ -710,60 +756,60 @@ export function McpTab({ onNotify }: { onNotify: (msg: string) => void }) {
               <button
                 type="button"
                 onClick={handleFormatJson}
-                className="h-7 cursor-pointer rounded-full border-0 px-3 text-[11px] font-medium"
+                className="h-9 cursor-pointer rounded-full border-0 px-4 text-[12.5px] font-medium"
                 style={{
                   backgroundColor: 'var(--m3-surface-high)',
                   color: 'var(--m3-text)'
                 }}
               >
-                格式化
+                {t('optionsMore.mcp.externalServers.formatJson')}
               </button>
               <button
                 type="button"
                 onClick={() => {
                   navigator.clipboard?.writeText(jsonDraft).catch(() => {});
-                  onNotify('已复制 mcpServers JSON');
+                  onNotify(t('optionsMore.mcp.notify.jsonCopied'));
                 }}
-                className="h-7 cursor-pointer rounded-full border-0 px-3 text-[11px] font-medium"
+                className="h-9 cursor-pointer rounded-full border-0 px-4 text-[12.5px] font-medium"
                 style={{
                   backgroundColor: 'var(--m3-primary-container)',
                   color: 'var(--m3-on-primary-container)'
                 }}
               >
-                复制 JSON
+                {t('optionsMore.mcp.externalServers.copyJson')}
               </button>
               <button
                 type="button"
                 onClick={handleApplyJson}
-                className="h-7 cursor-pointer rounded-full border-0 px-3.5 text-[11px] font-medium"
+                className="h-9 cursor-pointer rounded-full border-0 px-5 text-[12.5px] font-medium"
                 style={{
                   backgroundColor: 'var(--m3-primary)',
                   color: 'var(--m3-on-primary)'
                 }}
               >
-                应用同步回卡片
+                {t('optionsMore.mcp.externalServers.applyJson')}
               </button>
             </div>
           </div>
         )}
-      </div>
+      </section>
 
       <M3Dialog
         open={addOpen}
         onOpenChange={setAddOpen}
-        title="添加外部 MCP 服务器"
+        title={t('optionsMore.mcp.addDialog.title')}
       >
-        <div className="flex flex-col gap-2.5">
+        <div className="flex flex-col gap-3">
           <div>
-            <label className="mb-1 block text-[10.5px] font-semibold text-[var(--m3-text-2)]">
-              服务器标识名称
+            <label className="mb-1 block text-[11.5px] font-medium text-[var(--m3-text-2)]">
+              {t('optionsMore.mcp.addDialog.nameLabel')}
             </label>
             <input
               type="text"
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
-              placeholder="例如：memory"
-              className="h-8 w-full rounded-[10px] border border-transparent px-2.5 text-[11.5px] outline-none focus:border-[var(--m3-primary)]"
+              placeholder={t('optionsMore.mcp.addDialog.namePlaceholder')}
+              className="h-9 w-full rounded-[10px] border border-transparent px-3 text-[12.5px] outline-none focus:border-[var(--m3-primary)]"
               style={{
                 backgroundColor: 'var(--m3-surface)',
                 color: 'var(--m3-text)'
@@ -771,31 +817,37 @@ export function McpTab({ onNotify }: { onNotify: (msg: string) => void }) {
             />
           </div>
           <div>
-            <label className="mb-1 block text-[10.5px] font-semibold text-[var(--m3-text-2)]">
-              传输协议
+            <label className="mb-1 block text-[11.5px] font-medium text-[var(--m3-text-2)]">
+              {t('optionsMore.mcp.addDialog.transportLabel')}
             </label>
             <M3Select
-              ariaLabel="传输协议"
+              ariaLabel={t('optionsMore.mcp.addDialog.transportLabel')}
               value={newTransport}
               onValueChange={(val) =>
                 setNewTransport(val as 'stdio' | 'streamable-http')
               }
               options={[
-                { value: 'stdio', label: 'stdio 本地命令行' },
-                { value: 'streamable-http', label: 'streamable-http 远程端点' }
+                {
+                  value: 'stdio',
+                  label: t('optionsMore.mcp.addDialog.transportStdio')
+                },
+                {
+                  value: 'streamable-http',
+                  label: t('optionsMore.mcp.addDialog.transportHttp')
+                }
               ]}
             />
           </div>
           {newTransport === 'stdio' ? (
             <div>
-              <label className="mb-1 block text-[10.5px] font-semibold text-[var(--m3-text-2)]">
-                启动命令及参数
+              <label className="mb-1 block text-[11.5px] font-medium text-[var(--m3-text-2)]">
+                {t('optionsMore.mcp.addDialog.commandLabel')}
               </label>
               <input
                 type="text"
                 value={newCommand}
                 onChange={(e) => setNewCommand(e.target.value)}
-                className="h-8 w-full rounded-[10px] border border-transparent px-2.5 font-mono text-[11px] outline-none focus:border-[var(--m3-primary)]"
+                className="h-9 w-full rounded-[10px] border border-transparent px-3 font-mono text-[12px] outline-none focus:border-[var(--m3-primary)]"
                 style={{
                   backgroundColor: 'var(--m3-surface)',
                   color: 'var(--m3-text)'
@@ -804,14 +856,14 @@ export function McpTab({ onNotify }: { onNotify: (msg: string) => void }) {
             </div>
           ) : (
             <div>
-              <label className="mb-1 block text-[10.5px] font-semibold text-[var(--m3-text-2)]">
-                服务端点 URL
+              <label className="mb-1 block text-[11.5px] font-medium text-[var(--m3-text-2)]">
+                {t('optionsMore.mcp.addDialog.urlLabel')}
               </label>
               <input
                 type="text"
                 value={newUrl}
                 onChange={(e) => setNewUrl(e.target.value)}
-                className="h-8 w-full rounded-[10px] border border-transparent px-2.5 font-mono text-[11px] outline-none focus:border-[var(--m3-primary)]"
+                className="h-9 w-full rounded-[10px] border border-transparent px-3 font-mono text-[12px] outline-none focus:border-[var(--m3-primary)]"
                 style={{
                   backgroundColor: 'var(--m3-surface)',
                   color: 'var(--m3-text)'
@@ -823,24 +875,24 @@ export function McpTab({ onNotify }: { onNotify: (msg: string) => void }) {
             <button
               type="button"
               onClick={() => setAddOpen(false)}
-              className="h-8 cursor-pointer rounded-full border-0 px-3.5 text-[11.5px]"
+              className="h-9 cursor-pointer rounded-full border-0 px-4 text-[12.5px] font-medium"
               style={{
                 backgroundColor: 'var(--m3-surface-high)',
                 color: 'var(--m3-text)'
               }}
             >
-              取消
+              {t('common.action.cancel')}
             </button>
             <button
               type="button"
               onClick={handleAddServer}
-              className="h-8 cursor-pointer rounded-full border-0 px-4 text-[11.5px] font-medium"
+              className="h-9 cursor-pointer rounded-full border-0 px-5 text-[12.5px] font-medium"
               style={{
                 backgroundColor: 'var(--m3-primary)',
                 color: 'var(--m3-on-primary)'
               }}
             >
-              确认添加
+              {t('optionsMore.mcp.addDialog.confirmAdd')}
             </button>
           </div>
         </div>
