@@ -217,4 +217,87 @@ describe('nativeBridgeClient', () => {
     expect(client.getRuntimeState().wsListening).toBe(false);
     expect(broadcasts.length).toBeGreaterThan(0);
   });
+
+  it('宿主未安装断连时不触发重连风暴，且 BRIDGE_STATE_EVENT 清空过期配对缓存', () => {
+    vi.useFakeTimers();
+    try {
+      let connectCount = 0;
+      const ports: MockNativePort[] = [];
+
+      const client = new NativeBridgeClient({
+        connectNative: () => {
+          connectCount += 1;
+          const p = createMockNativePort();
+          ports.push(p);
+          return p.port;
+        },
+        loadBridgeSettings: async () => ({ wsPort: 39412, localServerEnabled: true }),
+        onBroadcastRuntimeMessage: () => {},
+        openPairingTab: async () => {},
+        reconnectBaseDelayMs: 50,
+        maxReconnectAttempts: 5
+      });
+
+      client.connect();
+      expect(connectCount).toBe(1);
+
+      // 注入待审批配对后再下发空配对列表的状态广播，确认旧缓存被清除
+      ports[0].emitFromHost({
+        type: 'BRIDGE_PAIRING_REQUEST',
+        pairing: {
+          requestId: 'pair-stale-1',
+          clientName: 'Old Client',
+          pairCode: 'GMC-0001',
+          origin: 'ws://127.0.0.1:39412',
+          createdAt: Date.now()
+        }
+      } satisfies HostToBridgeMessage);
+      expect(client.getPairingInfo('pair-stale-1')).not.toBeNull();
+
+      ports[0].emitFromHost({
+        type: 'BRIDGE_STATE_EVENT',
+        state: {
+          nativeMessagingReady: true,
+          hostVersion: '0.1.0',
+          wsListening: true,
+          wsPort: 39412,
+          connectedClients: [],
+          pendingPairings: [],
+          cliInstalled: true
+        }
+      } satisfies HostToBridgeMessage);
+      expect(client.getPairingInfo('pair-stale-1')).toBeNull();
+      expect(client.getPairingInfo()).toBeNull();
+
+      // 同步更新本地 wsPort 配置
+      expect(client.updateConfig(39555, true)).toBe(true);
+      expect(client.getRuntimeState().wsPort).toBe(39555);
+
+      // Chrome 报告宿主未注册错误时不再安排退避重连
+      const notFoundPort = createMockNativePort();
+      vi.stubGlobal('chrome', {
+        runtime: { lastError: { message: 'Specified native messaging host not found.' } }
+      });
+      const noHostClient = new NativeBridgeClient({
+        connectNative: () => {
+          connectCount += 1;
+          return notFoundPort.port;
+        },
+        loadBridgeSettings: async () => ({ wsPort: 39412, localServerEnabled: true }),
+        onBroadcastRuntimeMessage: () => {},
+        openPairingTab: async () => {},
+        reconnectBaseDelayMs: 20,
+        maxReconnectAttempts: 5
+      });
+
+      const beforeNoHostCount = connectCount;
+      noHostClient.connect();
+      notFoundPort.triggerDisconnect();
+      vi.advanceTimersByTime(5_000);
+      expect(connectCount).toBe(beforeNoHostCount + 1);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
 });

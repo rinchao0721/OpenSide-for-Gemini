@@ -777,7 +777,7 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
           return {
             ...msg,
             thinking: nextThinking,
-            text: msg.text || runResult.finalText || '任务已执行完成。'
+            text: runResult.finalText || msg.text || '任务已执行完成。'
           };
         });
 

@@ -423,7 +423,6 @@ export class NativeBridgeClient {
     }
 
     this.port = nextPort;
-    this.reconnectAttempts = 0;
 
     nextPort.onMessage.addListener((raw) => {
       this.handleIncomingRaw(raw);
@@ -476,6 +475,12 @@ export class NativeBridgeClient {
   }
 
   updateConfig(wsPort: number, localServerEnabled: boolean): boolean {
+    if (wsPort > 0) {
+      this.runtimeState = {
+        ...this.runtimeState,
+        wsPort
+      };
+    }
     return this.postToHost({
       type: 'BRIDGE_CONFIGURE',
       wsPort,
@@ -929,10 +934,12 @@ export class NativeBridgeClient {
       return;
     }
 
+    this.reconnectAttempts = 0;
     const msg = assembled as HostToBridgeMessage;
 
     switch (msg.type) {
       case 'BRIDGE_STATE_EVENT': {
+        this.pendingPairings.clear();
         this.runtimeState = {
           ...msg.state,
           connectedClients: [...(msg.state.connectedClients ?? [])],
@@ -1065,6 +1072,9 @@ export class NativeBridgeClient {
 
   private handlePortDisconnected(reason: string): void {
     this.port = null;
+    if (/native messaging host not found|forbidden/i.test(reason)) {
+      this.reconnectAttempts = this.deps.maxReconnectAttempts;
+    }
     this.cleanupAfterDisconnect(reason);
     if (!this.manualDisconnect) {
       this.scheduleReconnect();

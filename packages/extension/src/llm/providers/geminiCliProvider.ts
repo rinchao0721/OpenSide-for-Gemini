@@ -18,6 +18,95 @@ import {
 import { inferModelCapabilities, LlmProviderError } from './shared';
 
 const CLI_TOOL_BLOCK_RE = /```gemini_tool_call\s*([\s\S]*?)```/gi;
+const CLI_TOOL_LANG = 'gemini_tool_call';
+
+function isValidCliToolJson(body: string): boolean {
+  const trimmed = body.trim();
+  if (!trimmed) return false;
+  try {
+    const parsed = JSON.parse(trimmed) as { name?: unknown };
+    return Boolean(
+      parsed &&
+        typeof parsed === 'object' &&
+        typeof parsed.name === 'string' &&
+        parsed.name.trim()
+    );
+  } catch {
+    return false;
+  }
+}
+
+function holdTrailingTicks(text: string): string {
+  const match = text.match(/`{1,2}$/);
+  return match ? text.slice(0, text.length - match[0].length) : text;
+}
+
+/**
+ * 计算流式阶段可安全展示的前缀：遇到疑似或完整 ```gemini_tool_call 块时截断等待或隐藏合法工具 JSON，普通代码块实时透传。
+ */
+export function computeSafeStreamPrefix(rawText: string): string {
+  let out = '';
+  let cursor = 0;
+
+  while (cursor < rawText.length) {
+    const fenceStart = rawText.indexOf('```', cursor);
+    if (fenceStart === -1) {
+      out += holdTrailingTicks(rawText.slice(cursor));
+      return out;
+    }
+
+    out += rawText.slice(cursor, fenceStart);
+
+    const afterTicks = rawText.slice(fenceStart + 3);
+    const trimmedHeader = afterTicks.replace(/^[ \t]+/, '');
+    const lowerHeader = trimmedHeader.toLowerCase();
+
+    if (
+      lowerHeader.startsWith(CLI_TOOL_LANG) &&
+      (trimmedHeader.length === CLI_TOOL_LANG.length ||
+        /\s/.test(trimmedHeader[CLI_TOOL_LANG.length]))
+    ) {
+      const leadingSpaces = afterTicks.length - trimmedHeader.length;
+      const bodyStart = fenceStart + 3 + leadingSpaces + CLI_TOOL_LANG.length;
+      const closeIdx = rawText.indexOf('```', bodyStart);
+      if (closeIdx === -1) {
+        return out;
+      }
+
+      const body = rawText.slice(bodyStart, closeIdx);
+      if (isValidCliToolJson(body)) {
+        cursor = closeIdx + 3;
+        continue;
+      }
+
+      out += rawText.slice(fenceStart, closeIdx + 3);
+      cursor = closeIdx + 3;
+      continue;
+    }
+
+    // 围栏头尚未出现换行，若仍可能是 gemini_tool_call 前缀则暂停输出等待后续分片
+    const newlineIdx = afterTicks.indexOf('\n');
+    if (newlineIdx === -1) {
+      const headerCandidate = afterTicks.replace(/\r$/, '').trimStart().toLowerCase();
+      if (headerCandidate === '' || CLI_TOOL_LANG.startsWith(headerCandidate)) {
+        return out;
+      }
+      out += rawText.slice(fenceStart);
+      return out;
+    }
+
+    const closeIdx = rawText.indexOf('```', fenceStart + 3);
+    if (closeIdx === -1) {
+      out += rawText.slice(fenceStart);
+      return out;
+    }
+
+    out += rawText.slice(fenceStart, closeIdx + 3);
+    cursor = closeIdx + 3;
+  }
+
+  return out;
+}
 
 const DEFAULT_CLI_MODELS: Array<{
   id: string;
@@ -242,6 +331,7 @@ export function streamGeminiCliCompletion(
   return new Promise<LlmCompletionResponse>((resolve, reject) => {
     let settled = false;
     let rawText = '';
+    let emittedText = '';
     let thinking = '';
     let usage: LlmUsage | undefined;
 
@@ -254,12 +344,26 @@ export function streamGeminiCliCompletion(
       }
     };
 
+    const flushStreamDelta = () => {
+      const safeVisible = computeSafeStreamPrefix(rawText);
+      if (safeVisible.startsWith(emittedText) && safeVisible.length > emittedText.length) {
+        const delta = safeVisible.slice(emittedText.length);
+        emittedText = safeVisible;
+        onEvent({ type: 'text_delta', text: delta });
+      }
+    };
+
     const finishSuccess = (stopReason: LlmStopReason) => {
       if (settled) return;
       settled = true;
       cleanup();
 
       const { cleanText, toolCalls } = extractCliToolCalls(rawText);
+      if (cleanText.startsWith(emittedText) && cleanText.length > emittedText.length) {
+        const tailDelta = cleanText.slice(emittedText.length);
+        emittedText = cleanText;
+        onEvent({ type: 'text_delta', text: tailDelta });
+      }
       const finalStop: LlmStopReason =
         stopReason === 'aborted'
           ? 'aborted'
@@ -326,11 +430,11 @@ export function streamGeminiCliCompletion(
         onEvent({ type: 'thinking_delta', text: ev.text });
       } else if (ev.kind === 'text_delta' && ev.text) {
         rawText += ev.text;
-        onEvent({ type: 'text_delta', text: ev.text });
+        flushStreamDelta();
       } else if (ev.kind === 'done') {
         if (!rawText && ev.text) {
           rawText = ev.text;
-          onEvent({ type: 'text_delta', text: ev.text });
+          flushStreamDelta();
         }
         if (ev.usage) {
           usage = ev.usage;

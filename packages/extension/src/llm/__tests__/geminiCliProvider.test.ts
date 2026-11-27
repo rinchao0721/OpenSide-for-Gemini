@@ -226,4 +226,55 @@ describe('geminiCliProvider', () => {
     expect(modelsRes.models.some((m) => m.id === 'gemini-3.5-flash')).toBe(true);
     expect(modelsRes.models.some((m) => m.id === 'gemini-3.1-pro-preview')).toBe(true);
   });
+
+  it('流式分片切开 gemini_tool_call 与普通代码块时隐藏工具 JSON 且正常透传普通代码', async () => {
+    const mockPort = createMockCliPort();
+    const streamedDeltas: string[] = [];
+
+    const runPromise = streamGeminiCliCompletion(
+      {
+        provider: CLI_PROVIDER,
+        modelId: 'gemini-3.5-flash',
+        messages: [{ role: 'user', parts: [{ type: 'text', text: '分析并点击' }] }]
+      },
+      (ev) => {
+        if (ev.type === 'text_delta') {
+          streamedDeltas.push(ev.text);
+        }
+      },
+      { portFactory: () => mockPort.port }
+    );
+
+    const startReq = mockPort.posted[0] as { runId: string };
+    const chunks = [
+      '先看一段示例代码：\n```ts\nconst ok = ',
+      'true;\n```\n接下来读取页面\n`',
+      '``gem',
+      'ini_tool_call\n{"name":"read_page",',
+      '"args":{"filter":"interactive"}}\n```',
+      '\n已完成解析。'
+    ];
+
+    for (const chunk of chunks) {
+      mockPort.emitResponse({
+        type: 'CLI_STREAM_EVENT',
+        event: { runId: startReq.runId, kind: 'text_delta', text: chunk }
+      });
+    }
+    mockPort.emitResponse({
+      type: 'CLI_STREAM_EVENT',
+      event: { runId: startReq.runId, kind: 'done' }
+    });
+
+    const res = await runPromise;
+    const streamedJoined = streamedDeltas.join('');
+
+    expect(streamedJoined).toContain('```ts\nconst ok = true;\n```');
+    expect(streamedJoined).toContain('已完成解析。');
+    expect(streamedJoined).not.toContain('gemini_tool_call');
+    expect(streamedJoined).not.toContain('"read_page"');
+    expect(res.toolCalls).toHaveLength(1);
+    expect(res.toolCalls[0].name).toBe('read_page');
+    expect(res.stopReason).toBe('tool_use');
+  });
 });
