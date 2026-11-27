@@ -23,6 +23,7 @@ import { openExtensionOptionsPage } from '../../lib/chrome';
 import { useSessionStore } from '../../stores/sessionStore';
 import {
   useSettingsStore,
+  type ThemeMode,
   type UiLanguagePreference
 } from '../../stores/settingsStore';
 
@@ -42,9 +43,10 @@ export function SidepanelHeader({
   const { t } = useT();
   const [moreOpen, setMoreOpen] = useState(false);
   const [langExpanded, setLangExpanded] = useState(false);
+  const [themeExpanded, setThemeExpanded] = useState(false);
 
   const themeMode = useSettingsStore((s) => s.themeMode);
-  const toggleThemeMode = useSettingsStore((s) => s.toggleThemeMode);
+  const setThemeMode = useSettingsStore((s) => s.setThemeMode);
   const uiLanguage = useSettingsStore((s) => s.uiLanguage);
   const setUiLanguage = useSettingsStore((s) => s.setUiLanguage);
   const developerMode = useSettingsStore((s) => s.developerMode);
@@ -87,6 +89,14 @@ export function SidepanelHeader({
       : uiLanguage === 'en'
         ? t('common.language.en')
         : t('common.language.system');
+
+  const themeOptions: { value: ThemeMode; label: string }[] = [
+    { value: 'system', label: t('common.theme.system') },
+    { value: 'light', label: t('common.theme.lightShort') },
+    { value: 'dark', label: t('common.theme.darkShort') }
+  ];
+  const currentThemeLabel =
+    themeOptions.find((opt) => opt.value === themeMode)?.label ?? t('common.theme.system');
 
   const languageOptions: { value: UiLanguagePreference; label: string }[] = [
     { value: 'system', label: t('common.language.system') },
@@ -352,20 +362,59 @@ export function SidepanelHeader({
               />
 
               <DropdownMenu.Item
-                onSelect={toggleThemeMode}
+                onSelect={(e) => {
+                  e.preventDefault();
+                  setThemeExpanded((v) => !v);
+                }}
                 className="flex cursor-pointer select-none items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-[12.5px] outline-none data-[highlighted]:bg-[var(--m3-surface)]"
+                style={{
+                  backgroundColor: themeExpanded ? 'var(--m3-surface)' : undefined
+                }}
               >
-                {themeMode === 'light' ? (
+                {themeMode === 'dark' ? (
                   <Moon size={16} className="shrink-0 text-[var(--m3-text-2)]" />
                 ) : (
                   <Sun size={16} className="shrink-0 text-[var(--m3-text-2)]" />
                 )}
-                <span className="truncate">
-                  {themeMode === 'light'
-                    ? t('common.theme.dark')
-                    : t('common.theme.light')}
+                <span className="truncate">{t('common.theme.label')}</span>
+                <span className="ml-auto shrink-0 text-[11px] text-[var(--m3-text-3)]">
+                  {currentThemeLabel}
                 </span>
+                <ChevronDown
+                  size={14}
+                  className="shrink-0 text-[var(--m3-text-3)] transition-transform duration-150"
+                  style={{
+                    transform: themeExpanded ? 'rotate(180deg)' : 'rotate(0deg)'
+                  }}
+                />
               </DropdownMenu.Item>
+
+              {themeExpanded ? (
+                <DropdownMenu.RadioGroup
+                  value={themeMode}
+                  onValueChange={(val) => setThemeMode(val as ThemeMode)}
+                >
+                  {themeOptions.map((opt) => {
+                    const selected = themeMode === opt.value;
+                    return (
+                      <DropdownMenu.RadioItem
+                        key={opt.value}
+                        value={opt.value}
+                        className="flex cursor-pointer select-none items-center justify-between gap-2 rounded-[10px] py-1.5 pl-9 pr-2.5 text-[12px] outline-none data-[highlighted]:bg-[var(--m3-surface)]"
+                        style={{
+                          color: selected ? 'var(--m3-primary)' : 'var(--m3-text)',
+                          fontWeight: selected ? 600 : 400
+                        }}
+                      >
+                        <span>{opt.label}</span>
+                        <DropdownMenu.ItemIndicator>
+                          <Check size={14} className="shrink-0" />
+                        </DropdownMenu.ItemIndicator>
+                      </DropdownMenu.RadioItem>
+                    );
+                  })}
+                </DropdownMenu.RadioGroup>
+              ) : null}
 
               <DropdownMenu.Item
                 onSelect={(e) => {

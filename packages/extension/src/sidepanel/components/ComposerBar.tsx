@@ -31,6 +31,7 @@ import {
   isSpeechRecognitionSupported,
   type SpeechDictationController
 } from '../../lib/speechRecognition';
+import type { PermissionMode } from '@gemini-chrome/shared';
 import { useSessionStore } from '../../stores/sessionStore';
 import {
   getEnabledModelOptions,
@@ -52,6 +53,7 @@ export const ComposerBar = forwardRef<ComposerHandle>(function ComposerBar(
   const [slashQuery, setSlashQuery] = useState('');
   const [modelPopoverOpen, setModelPopoverOpen] = useState(false);
   const [fullAccessConfirmOpen, setFullAccessConfirmOpen] = useState(false);
+  const [permissionMenuOpen, setPermissionMenuOpen] = useState(false);
   const [modelSearch, setModelSearch] = useState('');
 
   const dictationRef = useRef<SpeechDictationController | null>(null);
@@ -90,6 +92,12 @@ export const ComposerBar = forwardRef<ComposerHandle>(function ComposerBar(
   const sendUserPrompt = useSessionStore((s) => s.sendUserPrompt);
   const stopAgentRun = useSessionStore((s) => s.stopAgentRun);
   const showToast = useSessionStore((s) => s.showToast);
+  const permissionLabel = (mode: PermissionMode) =>
+    mode === 'full'
+      ? t('sidepanel.composer.permissionFull')
+      : mode === 'auto'
+        ? t('sidepanel.composer.permissionAuto')
+        : t('sidepanel.composer.permissionAsk');
 
   const activeProfile =
     profiles.find((p) => p.id === activeProfileId) ?? profiles[0];
@@ -555,44 +563,83 @@ export const ComposerBar = forwardRef<ComposerHandle>(function ComposerBar(
                   </Popover.Portal>
                 </Popover.Root>
 
-                {/* 权限模式三档循环：询问 → 自动 → 完全访问 */}
-                <button
-                  type="button"
-                  onClick={() => {
-                    const mode = activeProfile.permissionMode;
-                    if (mode === 'ask') {
-                      void setActiveProfilePermissionMode('auto');
-                      showToast(t('sidepanel.composer.toastPermissionAuto'));
-                    } else if (mode === 'auto') {
-                      setFullAccessConfirmOpen(true);
-                    } else {
-                      void setActiveProfilePermissionMode('ask');
-                      showToast(t('sidepanel.composer.toastPermissionAsk'));
-                    }
-                  }}
-                  className="inline-flex h-8 shrink-0 cursor-pointer items-center rounded-full border-0 px-2.5 text-[11.5px] font-medium whitespace-nowrap transition-colors"
-                  style={{
-                    backgroundColor:
-                      activeProfile.permissionMode === 'full'
-                        ? 'var(--m3-warn-bg)'
-                        : activeProfile.permissionMode === 'auto'
-                          ? 'var(--m3-ok-bg)'
-                          : 'var(--m3-bg)',
-                    color:
-                      activeProfile.permissionMode === 'full'
-                        ? 'var(--m3-warn)'
-                        : activeProfile.permissionMode === 'auto'
-                          ? 'var(--m3-ok)'
-                          : 'var(--m3-text-2)'
-                  }}
-                  title={t('sidepanel.composer.permissionTitle')}
-                >
-                  {activeProfile.permissionMode === 'full'
-                    ? t('sidepanel.composer.permissionFull')
-                    : activeProfile.permissionMode === 'auto'
-                      ? t('sidepanel.composer.permissionAuto')
-                      : t('sidepanel.composer.permissionAsk')}
-                </button>
+                {/* 权限模式菜单：完全访问需二次确认 */}
+                <Popover.Root open={permissionMenuOpen} onOpenChange={setPermissionMenuOpen}>
+                  <Popover.Trigger asChild>
+                    <button
+                      type="button"
+                      className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-full border-0 px-2.5 text-[11.5px] font-medium whitespace-nowrap transition-colors"
+                      style={{
+                        backgroundColor:
+                          activeProfile.permissionMode === 'full'
+                            ? 'var(--m3-warn-bg)'
+                            : activeProfile.permissionMode === 'auto'
+                              ? 'var(--m3-ok-bg)'
+                              : 'var(--m3-bg)',
+                        color:
+                          activeProfile.permissionMode === 'full'
+                            ? 'var(--m3-warn)'
+                            : activeProfile.permissionMode === 'auto'
+                              ? 'var(--m3-ok)'
+                              : 'var(--m3-text-2)'
+                      }}
+                      title={t('sidepanel.composer.permissionTitle')}
+                    >
+                      {permissionLabel(activeProfile.permissionMode)}
+                      <ChevronDown size={12} className="shrink-0 opacity-70" />
+                    </button>
+                  </Popover.Trigger>
+                  <Popover.Portal>
+                    <Popover.Content
+                      side="top"
+                      align="start"
+                      sideOffset={6}
+                      className="z-50 w-40 rounded-[14px] p-1.5 outline-none"
+                      style={{
+                        backgroundColor: 'var(--m3-bg)',
+                        color: 'var(--m3-text)',
+                        boxShadow: 'var(--m3-shadow-pop)'
+                      }}
+                    >
+                      {(['ask', 'auto', 'full'] as const).map((mode) => {
+                        const active = activeProfile.permissionMode === mode;
+                        return (
+                          <button
+                            key={mode}
+                            type="button"
+                            onClick={() => {
+                              setPermissionMenuOpen(false);
+                              if (active) return;
+                              if (mode === 'full') {
+                                setFullAccessConfirmOpen(true);
+                                return;
+                              }
+                              void setActiveProfilePermissionMode(mode);
+                              showToast(
+                                mode === 'auto'
+                                  ? t('sidepanel.composer.toastPermissionAuto')
+                                  : t('sidepanel.composer.toastPermissionAsk')
+                              );
+                            }}
+                            className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-[10px] border-0 bg-transparent px-2.5 py-2 text-left text-[12.5px] hover:bg-[var(--m3-surface)]"
+                            style={{
+                              color:
+                                mode === 'full'
+                                  ? 'var(--m3-warn)'
+                                  : active
+                                    ? 'var(--m3-primary)'
+                                    : 'var(--m3-text)',
+                              fontWeight: active ? 600 : 400
+                            }}
+                          >
+                            <span>{permissionLabel(mode)}</span>
+                            {active ? <Check size={14} className="shrink-0" /> : null}
+                          </button>
+                        );
+                      })}
+                    </Popover.Content>
+                  </Popover.Portal>
+                </Popover.Root>
               </div>
 
               <div className="flex shrink-0 items-center gap-0.5">

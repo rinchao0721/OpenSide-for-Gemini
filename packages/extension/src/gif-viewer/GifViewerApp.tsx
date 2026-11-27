@@ -2,8 +2,6 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   Download,
   Film,
-  Moon,
-  Sun,
   Trash2
 } from 'lucide-react';
 import {
@@ -19,7 +17,7 @@ import {
   type UiLanguagePref
 } from '../i18n';
 import { hasChromeStorage } from '../lib/chrome';
-import { useSettingsStore } from '../stores/settingsStore';
+import { useSettingsStore, type ThemeMode } from '../stores/settingsStore';
 
 function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
@@ -101,7 +99,7 @@ export function GifViewerApp() {
 
   const hydrate = useSettingsStore((s) => s.hydrate);
   const themeMode = useSettingsStore((s) => s.themeMode);
-  const toggleThemeMode = useSettingsStore((s) => s.toggleThemeMode);
+  const setThemeMode = useSettingsStore((s) => s.setThemeMode);
   const uiLanguage = useSettingsStore((s) => s.uiLanguage);
   const setUiLanguage = useSettingsStore((s) => s.setUiLanguage);
 
@@ -212,18 +210,18 @@ export function GifViewerApp() {
               ]}
             />
           </div>
-          <button
-            type="button"
-            onClick={toggleThemeMode}
-            aria-label={t('common.theme.toggle')}
-            className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full border-0"
-            style={{
-              backgroundColor: 'var(--m3-bg)',
-              color: 'var(--m3-text-2)'
-            }}
-          >
-            {themeMode === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
-          </button>
+          <div className="w-[120px]">
+            <M3Select
+              ariaLabel={t('common.theme.label')}
+              value={themeMode}
+              onValueChange={(v) => setThemeMode(v as ThemeMode)}
+              options={[
+                { value: 'system', label: t('common.theme.system') },
+                { value: 'light', label: t('common.theme.lightShort') },
+                { value: 'dark', label: t('common.theme.darkShort') }
+              ]}
+            />
+          </div>
         </header>
 
         {loading ? (

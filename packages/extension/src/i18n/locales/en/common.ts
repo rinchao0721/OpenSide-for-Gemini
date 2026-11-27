@@ -12,7 +12,11 @@ export const common: WidenDict<typeof zhCommon> = {
   theme: {
     dark: 'Dark mode',
     light: 'Light mode',
-    toggle: 'Toggle theme'
+    toggle: 'Toggle theme',
+    label: 'Theme',
+    system: 'System default',
+    lightShort: 'Light',
+    darkShort: 'Dark'
   },
   action: {
     cancel: 'Cancel',

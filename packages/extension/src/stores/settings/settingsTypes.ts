@@ -16,7 +16,7 @@ import type {
   ThinkingLevel
 } from '@gemini-chrome/shared';
 
-export type ThemeMode = 'light' | 'dark';
+export type ThemeMode = 'system' | 'light' | 'dark';
 export type UiLanguagePreference = 'system' | 'zh' | 'en';
 export type CustomProviderProtocol =
   | 'openai-compat'
@@ -68,7 +68,6 @@ export interface SettingsStoreState extends PersistedSettings {
   hydrated: boolean;
   hydrate: () => Promise<void>;
   setThemeMode: (mode: ThemeMode) => void;
-  toggleThemeMode: () => void;
   setUiLanguage: (lang: UiLanguagePreference) => void;
   setDeveloperMode: (enabled: boolean) => void;
 

@@ -140,9 +140,6 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => {
 
     setThemeMode: (mode) => commit(() => ({ themeMode: mode })),
 
-    toggleThemeMode: () =>
-      commit((s) => ({ themeMode: s.themeMode === 'light' ? 'dark' : 'light' })),
-
     setUiLanguage: (lang) => commit(() => ({ uiLanguage: lang })),
 
     setDeveloperMode: (enabled) => commit(() => ({ developerMode: enabled })),

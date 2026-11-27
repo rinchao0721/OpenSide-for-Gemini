@@ -45,7 +45,7 @@ export function getDefaultSnapshot(): PersistedSettings {
     : baseProviders.filter((prov) => prov.protocol !== 'gemini-web-experimental');
 
   return {
-    themeMode: 'light',
+    themeMode: 'system',
     uiLanguage: 'system',
     developerMode: false,
     providers,
@@ -59,9 +59,57 @@ export function getDefaultSnapshot(): PersistedSettings {
   };
 }
 
+// 与 public/theme-boot.js 共用，页面首帧前同步读取以避免闪白
+export const THEME_MIRROR_STORAGE_KEY = 'openside_theme_mode';
+
+let activeThemeMode: ThemeMode = 'system';
+let systemThemeListenerBound = false;
+
+function prefersDark(): boolean {
+  try {
+    return (
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-color-scheme: dark)').matches
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function resolveThemeMode(mode: ThemeMode): 'light' | 'dark' {
+  if (mode === 'light' || mode === 'dark') return mode;
+  return prefersDark() ? 'dark' : 'light';
+}
+
+function bindSystemThemeListener(): void {
+  if (systemThemeListenerBound || typeof window === 'undefined') return;
+  if (typeof window.matchMedia !== 'function') return;
+  systemThemeListenerBound = true;
+  try {
+    window
+      .matchMedia('(prefers-color-scheme: dark)')
+      .addEventListener('change', () => {
+        if (activeThemeMode === 'system') applyThemeToDocument('system');
+      });
+  } catch {
+    systemThemeListenerBound = false;
+  }
+}
+
 export function applyThemeToDocument(mode: ThemeMode): void {
-  if (typeof document !== 'undefined') {
-    document.documentElement.dataset.geminiMode = mode;
+  activeThemeMode = mode;
+  if (typeof document === 'undefined') return;
+  const resolved = resolveThemeMode(mode);
+  const root = document.documentElement;
+  root.dataset.geminiMode = resolved;
+  root.style.colorScheme = resolved;
+  root.style.backgroundColor = resolved === 'dark' ? '#131314' : '#FFFFFF';
+  bindSystemThemeListener();
+  try {
+    window.localStorage.setItem(THEME_MIRROR_STORAGE_KEY, mode);
+  } catch {
+    // 隐私模式等场景下 localStorage 不可用，仅影响首帧
   }
 }
 
@@ -334,7 +382,8 @@ export function sanitizeSnapshot(
     : defaults.scheduledTasks;
 
   return {
-    themeMode: raw.themeMode === 'dark' ? 'dark' : 'light',
+    themeMode:
+      raw.themeMode === 'dark' || raw.themeMode === 'light' ? raw.themeMode : 'system',
     uiLanguage:
       raw.uiLanguage === 'zh' || raw.uiLanguage === 'en' ? raw.uiLanguage : 'system',
     developerMode: typeof raw.developerMode === 'boolean' ? raw.developerMode : false,

@@ -4,8 +4,12 @@ import { Check, ChevronDown, Cpu, Languages, Moon, Plug, Route, Shield, Sun } fr
 import { useEffect, useState } from 'react';
 import { GeminiLogo } from '../components/GeminiLogo';
 import { M3Tooltip, M3TooltipProvider } from '../components/M3Tooltip';
-import { useDocumentLocale, useT } from '../i18n';
-import { useSettingsStore, type UiLanguagePreference } from '../stores/settingsStore';
+import { useDocumentLocale, useT, type TranslationKey } from '../i18n';
+import {
+  useSettingsStore,
+  type ThemeMode,
+  type UiLanguagePreference
+} from '../stores/settingsStore';
 import { McpTab } from './tabs/McpTab';
 import { ModelsTab } from './tabs/ModelsTab';
 import { RoutingTab } from './tabs/RoutingTab';
@@ -14,6 +18,11 @@ import { SecurityTab } from './tabs/SecurityTab';
 type OptionTabId = 'models' | 'routing' | 'mcp' | 'security';
 
 const LANGUAGE_OPTIONS: UiLanguagePreference[] = ['system', 'zh', 'en'];
+const THEME_OPTIONS: Array<{ value: ThemeMode; labelKey: TranslationKey }> = [
+  { value: 'system', labelKey: 'common.theme.system' },
+  { value: 'light', labelKey: 'common.theme.lightShort' },
+  { value: 'dark', labelKey: 'common.theme.darkShort' }
+];
 
 export function OptionsApp() {
   useDocumentLocale('common.pageTitle.options');
@@ -37,7 +46,7 @@ export function OptionsApp() {
   );
 
   const themeMode = useSettingsStore((s) => s.themeMode);
-  const toggleThemeMode = useSettingsStore((s) => s.toggleThemeMode);
+  const setThemeMode = useSettingsStore((s) => s.setThemeMode);
   const uiLanguage = useSettingsStore((s) => s.uiLanguage);
   const setUiLanguage = useSettingsStore((s) => s.setUiLanguage);
   const hydrate = useSettingsStore((s) => s.hydrate);
@@ -69,7 +78,9 @@ export function OptionsApp() {
     { id: 'security', label: t('options.nav.security'), icon: Shield }
   ];
 
-  const themeLabel = themeMode === 'light' ? t('common.theme.dark') : t('common.theme.light');
+  const themeLabel = t(
+    THEME_OPTIONS.find((opt) => opt.value === themeMode)?.labelKey ?? 'common.theme.system'
+  );
   const currentLangLabel = t(`common.language.${uiLanguage}`);
 
   return (
@@ -215,40 +226,77 @@ export function OptionsApp() {
                 </DropdownMenu.Portal>
               </DropdownMenu.Root>
 
-              {isCompact ? (
-                <M3Tooltip label={themeLabel}>
-                  <button
-                    type="button"
-                    aria-label={t('common.theme.toggle')}
-                    onClick={toggleThemeMode}
-                    className="inline-flex h-9 w-10 cursor-pointer items-center justify-center rounded-full border-0 transition-colors hover:bg-[var(--m3-surface-high)]"
+              <DropdownMenu.Root>
+                {isCompact ? (
+                  <M3Tooltip label={t('common.theme.label')}>
+                    <DropdownMenu.Trigger asChild>
+                      <button
+                        type="button"
+                        aria-label={t('common.theme.label')}
+                        className="inline-flex h-9 w-10 cursor-pointer items-center justify-center rounded-full border-0 transition-colors hover:bg-[var(--m3-surface-high)]"
+                        style={{
+                          backgroundColor: 'var(--m3-surface)',
+                          color: 'var(--m3-text)'
+                        }}
+                      >
+                        {themeMode === 'dark' ? <Moon size={16} /> : <Sun size={16} />}
+                      </button>
+                    </DropdownMenu.Trigger>
+                  </M3Tooltip>
+                ) : (
+                  <DropdownMenu.Trigger asChild>
+                    <button
+                      type="button"
+                      aria-label={t('common.theme.label')}
+                      className="inline-flex h-9 w-full cursor-pointer items-center gap-2 rounded-full border-0 px-3 text-[12px] font-medium transition-colors hover:bg-[var(--m3-surface-high)]"
+                      style={{
+                        backgroundColor: 'var(--m3-surface)',
+                        color: 'var(--m3-text)'
+                      }}
+                    >
+                      {themeMode === 'dark' ? (
+                        <Moon size={15} className="shrink-0 text-[var(--m3-text-2)]" />
+                      ) : (
+                        <Sun size={15} className="shrink-0 text-[var(--m3-text-2)]" />
+                      )}
+                      <span className="min-w-0 flex-1 truncate text-left">{themeLabel}</span>
+                      <ChevronDown size={14} className="shrink-0 text-[var(--m3-text-3)]" />
+                    </button>
+                  </DropdownMenu.Trigger>
+                )}
+
+                <DropdownMenu.Portal>
+                  <DropdownMenu.Content
+                    side={isCompact ? 'right' : 'top'}
+                    align="start"
+                    sideOffset={6}
+                    className="z-[100] min-w-[164px] rounded-[14px] p-1.5"
                     style={{
-                      backgroundColor: 'var(--m3-surface)',
-                      color: 'var(--m3-text)'
+                      backgroundColor: 'var(--m3-bg)',
+                      color: 'var(--m3-text)',
+                      boxShadow: 'var(--m3-shadow-pop)'
                     }}
                   >
-                    {themeMode === 'light' ? <Moon size={16} /> : <Sun size={16} />}
-                  </button>
-                </M3Tooltip>
-              ) : (
-                <button
-                  type="button"
-                  aria-label={t('common.theme.toggle')}
-                  onClick={toggleThemeMode}
-                  className="inline-flex h-9 w-full cursor-pointer items-center gap-2 rounded-full border-0 px-3 text-[12px] font-medium transition-colors hover:bg-[var(--m3-surface-high)]"
-                  style={{
-                    backgroundColor: 'var(--m3-surface)',
-                    color: 'var(--m3-text)'
-                  }}
-                >
-                  {themeMode === 'light' ? (
-                    <Moon size={15} className="shrink-0 text-[var(--m3-text-2)]" />
-                  ) : (
-                    <Sun size={15} className="shrink-0 text-[var(--m3-text-2)]" />
-                  )}
-                  <span className="truncate">{themeLabel}</span>
-                </button>
-              )}
+                    {THEME_OPTIONS.map((opt) => {
+                      const active = themeMode === opt.value;
+                      return (
+                        <DropdownMenu.Item
+                          key={opt.value}
+                          onSelect={() => setThemeMode(opt.value)}
+                          className="flex cursor-pointer items-center justify-between gap-2 rounded-[10px] px-2.5 py-2 text-[12px] outline-none data-[highlighted]:bg-[var(--m3-surface)]"
+                          style={{
+                            color: active ? 'var(--m3-primary)' : 'var(--m3-text)',
+                            fontWeight: active ? 600 : 400
+                          }}
+                        >
+                          <span>{t(opt.labelKey)}</span>
+                          {active ? <Check size={14} /> : null}
+                        </DropdownMenu.Item>
+                      );
+                    })}
+                  </DropdownMenu.Content>
+                </DropdownMenu.Portal>
+              </DropdownMenu.Root>
             </div>
           </nav>
 

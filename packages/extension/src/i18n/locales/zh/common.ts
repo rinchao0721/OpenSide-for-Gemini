@@ -9,7 +9,11 @@ export const common = {
   theme: {
     dark: '深色模式',
     light: '浅色模式',
-    toggle: '切换主题'
+    toggle: '切换主题',
+    label: '主题',
+    system: '跟随系统',
+    lightShort: '浅色',
+    darkShort: '深色'
   },
   action: {
     cancel: '取消',

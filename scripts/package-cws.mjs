@@ -29,6 +29,7 @@ const REQUIRED_DIST_FILES = [
   'icons/icon-32.png',
   'icons/icon-48.png',
   'icons/icon-128.png',
+  'theme-boot.js',
   '_locales/en/messages.json',
   '_locales/zh_CN/messages.json'
 ];
