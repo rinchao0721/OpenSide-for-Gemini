@@ -152,4 +152,70 @@ describe('workflowRecorderManager', () => {
     expect(stoppedRes.stoppedReason).toContain('黑名单');
     expect(workflowRecorderManager.getState().recording).toBe(false);
   });
+
+  it('从配置中心等扩展页面启动录制时自动切换并激活最近访问的普通网页标签页', async () => {
+    const tabsSendMessage = vi.fn(async () => ({}));
+    const tabsUpdate = vi.fn(async () => ({}));
+    const runtimeSendMessage = vi.fn(async () => ({}));
+
+    vi.stubGlobal('chrome', {
+      storage: {
+        local: {
+          get: vi.fn(async () => ({
+            [SETTINGS_STORAGE_KEY]: {
+              security: DEFAULT_SECURITY_CONFIG,
+              profiles: DEFAULT_PROFILES,
+              activeProfileId: DEFAULT_PROFILES[0].id
+            }
+          }))
+        }
+      },
+      tabs: {
+        query: vi.fn(async (queryInfo: { active?: boolean }) => {
+          if (queryInfo.active) {
+            return [
+              {
+                id: 3,
+                url: 'chrome-extension://abcdefghijklmnop/options.html?tab=security',
+                active: true,
+                windowId: 1
+              }
+            ];
+          }
+          return [
+            {
+              id: 3,
+              url: 'chrome-extension://abcdefghijklmnop/options.html?tab=security',
+              lastAccessed: 300
+            },
+            {
+              id: 8,
+              url: 'chrome://extensions/',
+              lastAccessed: 250
+            },
+            {
+              id: 12,
+              url: 'https://example.com/form',
+              lastAccessed: 200
+            }
+          ];
+        }),
+        update: tabsUpdate,
+        sendMessage: tabsSendMessage
+      },
+      scripting: {
+        executeScript: vi.fn(async () => [])
+      },
+      runtime: {
+        sendMessage: runtimeSendMessage
+      }
+    });
+
+    const res = await workflowRecorderManager.startRecording();
+    expect(res.ok).toBe(true);
+    expect(tabsUpdate).toHaveBeenCalledWith(12, { active: true });
+    expect(res.state?.tabId).toBe(12);
+    expect(res.state?.domain).toBe('example.com');
+    expect(tabsSendMessage).toHaveBeenCalledWith(12, { type: 'WORKFLOW_RECORD_START' });
+  });
 });

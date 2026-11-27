@@ -303,7 +303,7 @@ export interface SessionStoreState {
   removeAttachment: (attachmentId: string) => void;
   setVoiceListening: (active: boolean) => void;
   refreshWorkflowRecordingStatus: () => Promise<WorkflowRecordingState | null>;
-  startWorkflowRecording: (tabId?: number) => Promise<boolean>;
+  startWorkflowRecording: (tabId?: number) => Promise<{ ok: boolean; error?: string }>;
   stopWorkflowRecording: () => Promise<{
     ok: boolean;
     steps: RecordedWorkflowStep[];
@@ -317,7 +317,10 @@ export interface SessionStoreState {
   setWorkflowRecordingState: (state: WorkflowRecordingState | null) => void;
   exportRecordedGif: (sessionId?: string) => Promise<boolean>;
   setPendingComposerPrefill: (text: string | null) => void;
-  sendUserPrompt: (text: string) => Promise<boolean>;
+  sendUserPrompt: (
+    text: string,
+    options?: { onAccepted?: () => void }
+  ) => Promise<boolean>;
   stopAgentRun: (reasonText?: string) => void;
   compactActiveSession: () => Promise<void>;
   updatePlanState: (messageId: string, state: PlanApprovalState) => void;
@@ -529,10 +532,11 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
           pendingRecordedDraft: null
         });
         get().showToast('已开始录制页面操作流程');
-        return true;
+        return { ok: true };
       }
-      get().showToast(res.error || '无法启动操作录制');
-      return false;
+      const errMsg = res.error || '无法启动操作录制';
+      get().showToast(errMsg);
+      return { ok: false, error: errMsg };
     },
 
     stopWorkflowRecording: async () => {
@@ -620,7 +624,7 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
       }
     },
 
-    sendUserPrompt: async (rawText) => {
+    sendUserPrompt: async (rawText, options) => {
       const text = rawText.trim();
       if (!text || get().agentRunning) return false;
 
@@ -664,6 +668,9 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
             : sess
         )
       }));
+
+      // 用户消息入列并完成域名校验后立即通知编辑器清空输入，避免多轮推理期间文本框残留
+      options?.onAccepted?.();
 
       const profile =
         settings.profiles.find((p) => p.id === settings.activeProfileId) ??

@@ -217,9 +217,11 @@ export function SecurityTab({ onNotify }: { onNotify: (msg: string) => void }) {
     setRecordingBusy(true);
     try {
       if (!isRecording) {
-        const started = await startWorkflowRecording();
+        const res = await startWorkflowRecording();
         onNotify(
-          started ? '已启动页面操作录制，请在目标网页执行交互' : '无法启动操作录制'
+          res.ok
+            ? '已启动页面操作录制，请在目标网页执行交互'
+            : res.error || '无法启动操作录制'
         );
       } else {
         const res = await stopWorkflowRecording();

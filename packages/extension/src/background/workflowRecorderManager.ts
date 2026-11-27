@@ -167,6 +167,40 @@ class WorkflowRecorderManager {
       return { ok: false, error: '未找到可录制的活动标签页' };
     }
 
+    // 若从配置中心等扩展自身页发起录制，自动切换到最近访问的普通网页标签页
+    const initialUrl = tab.url ?? tab.pendingUrl ?? '';
+    if (initialUrl.startsWith('chrome-extension://') && typeof chrome !== 'undefined' && chrome.tabs?.query) {
+      const windowTabs = await chrome.tabs
+        .query({ lastFocusedWindow: true })
+        .catch(() => []);
+      const candidates = windowTabs
+        .filter((item) => {
+          const candidateUrl = item.url ?? item.pendingUrl ?? '';
+          return (
+            typeof item.id === 'number' &&
+            Boolean(candidateUrl) &&
+            !isRestrictedBrowserUrl(candidateUrl)
+          );
+        })
+        .sort((a, b) => (b.lastAccessed ?? 0) - (a.lastAccessed ?? 0));
+
+      if (candidates.length === 0) {
+        return {
+          ok: false,
+          error: '未找到可录制的普通网页标签页，请先打开目标网页后再开始录制'
+        };
+      }
+
+      tab = candidates[0];
+      if (typeof tab.id === 'number' && typeof chrome.tabs.update === 'function') {
+        await chrome.tabs.update(tab.id, { active: true }).catch(() => {});
+      }
+    }
+
+    if (!tab || typeof tab.id !== 'number') {
+      return { ok: false, error: '未找到可录制的活动标签页' };
+    }
+
     const url = tab.url ?? tab.pendingUrl ?? '';
     const { security } = await loadSecurityAndProfile();
 

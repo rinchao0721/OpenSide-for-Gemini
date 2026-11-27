@@ -138,11 +138,13 @@ export const ComposerBar = forwardRef<ComposerHandle>(function ComposerBar(
           if (currentText) {
             setSlashOpen(false);
             setSlashQuery('');
-            void state.sendUserPrompt(currentText).then((accepted) => {
-              if (accepted && !view.isDestroyed) {
-                view.dispatch(
-                  view.state.tr.delete(0, view.state.doc.content.size)
-                );
+            void state.sendUserPrompt(currentText, {
+              onAccepted: () => {
+                if (!view.isDestroyed) {
+                  view.dispatch(
+                    view.state.tr.delete(0, view.state.doc.content.size)
+                  );
+                }
               }
             });
           }
@@ -217,8 +219,8 @@ export const ComposerBar = forwardRef<ComposerHandle>(function ComposerBar(
     if (!text) return;
     setSlashOpen(false);
     setSlashQuery('');
-    void sendUserPrompt(text).then((accepted) => {
-      if (accepted) {
+    void sendUserPrompt(text, {
+      onAccepted: () => {
         editor?.commands.clearContent();
       }
     });
