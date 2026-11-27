@@ -23,6 +23,8 @@ import {
 
 export const SCHEDULED_ALARM_PREFIX = 'gemini_task::';
 export const TASK_NOTIFICATION_PREFIX = 'gemini_task_notif::';
+export const SCHEDULED_RUN_TIMEOUT_MS = 10 * 60 * 1000;
+export const SCHEDULED_KEEPALIVE_INTERVAL_MS = 20 * 1000;
 
 interface StoredSettingsSnapshot {
   providers?: ProviderConfig[];
@@ -226,6 +228,19 @@ async function showDesktopNotification(
 }
 
 export class SchedulerManager {
+  private activeRuns = new Map<string, AbortController>();
+
+  abortAllRuns(): number {
+    let abortedCount = 0;
+    for (const controller of this.activeRuns.values()) {
+      if (!controller.signal.aborted) {
+        controller.abort();
+        abortedCount++;
+      }
+    }
+    return abortedCount;
+  }
+
   async playNotificationSound(
     tone: NotificationTone = 'chime'
   ): Promise<{ ok: boolean; error?: string }> {
@@ -392,7 +407,35 @@ export class SchedulerManager {
     }
 
     let createdTabId: number | undefined;
+    const controller = new AbortController();
+    const runKey = `${task.id}::${now}::${Math.random().toString(36).slice(2, 8)}`;
+    let timedOut = false;
+    let timeoutTimer: ReturnType<typeof setTimeout> | null = null;
+    let keepaliveTimer: ReturnType<typeof setInterval> | null = null;
+
     try {
+      this.activeRuns.set(runKey, controller);
+
+      timeoutTimer = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, SCHEDULED_RUN_TIMEOUT_MS);
+
+      // 每 20 秒调用一次轻量扩展 API 为 MV3 Service Worker 保活
+      keepaliveTimer = setInterval(() => {
+        try {
+          const infoResult = chrome?.runtime?.getPlatformInfo?.();
+          if (
+            infoResult &&
+            typeof (infoResult as Promise<unknown>).catch === 'function'
+          ) {
+            (infoResult as Promise<unknown>).catch(() => {});
+          }
+        } catch {
+          // 忽略保活调用异常
+        }
+      }, SCHEDULED_KEEPALIVE_INTERVAL_MS);
+
       if (typeof chrome !== 'undefined' && chrome.tabs?.create) {
         const created = await chrome.tabs.create({
           url: 'about:blank',
@@ -425,15 +468,35 @@ export class SchedulerManager {
         tools: toolRegistry.listToolDefinitions(),
         sessionId: `scheduled-${task.id}-${now}`,
         tabId: createdTabId,
+        signal: controller.signal,
         executeTool: (req) => toolRegistry.executeTool(req)
       });
 
       const finishTs = Date.now();
-      const summary = result.ok
-        ? (result.finalText || '后台执行完成').slice(0, 260)
-        : result.error || result.finalText || '后台执行未完成';
+      const isAborted = result.stopReason === 'aborted' || controller.signal.aborted;
 
-      const status: ScheduledRunStatus = result.ok ? 'ok' : 'error';
+      let summary: string;
+      let status: ScheduledRunStatus;
+      let notifTitle: string;
+
+      if (timedOut) {
+        summary = '执行超时（已超过 10 分钟限制并自动中止）';
+        status = 'error';
+        notifTitle = `定时任务执行失败：${task.title}`;
+      } else if (isAborted) {
+        summary = '已手动停止';
+        status = 'error';
+        notifTitle = `定时任务已停止：${task.title}`;
+      } else {
+        summary = result.ok
+          ? (result.finalText || '后台执行完成').slice(0, 260)
+          : result.error || result.finalText || '后台执行未完成';
+        status = result.ok ? 'ok' : 'error';
+        notifTitle = result.ok
+          ? `定时任务已完成：${task.title}`
+          : `定时任务执行失败：${task.title}`;
+      }
+
       await persistTaskRunOutcome(task.id, {
         lastRunStatus: status,
         lastRunSummary: summary,
@@ -442,26 +505,33 @@ export class SchedulerManager {
       });
 
       if (task.playSound !== false) {
-        await this.playNotificationSound(result.ok ? 'complete' : 'alert');
+        await this.playNotificationSound(
+          !isAborted && !timedOut && result.ok ? 'complete' : 'alert'
+        );
       }
 
       await showDesktopNotification(
         `${TASK_NOTIFICATION_PREFIX}${task.id}::${finishTs}`,
-        result.ok
-          ? `定时任务已完成：${task.title}`
-          : `定时任务执行失败：${task.title}`,
+        notifTitle,
         summary
       );
 
+      const succeeded = !isAborted && !timedOut && result.ok;
       return {
-        ok: result.ok,
+        ok: succeeded,
         status,
         summary,
-        ...(result.ok ? {} : { error: summary })
+        ...(succeeded ? {} : { error: summary })
       };
     } catch (err) {
       const finishTs = Date.now();
-      const reason = err instanceof Error ? err.message : String(err);
+      const reason = timedOut
+        ? '执行超时（已超过 10 分钟限制并自动中止）'
+        : controller.signal.aborted
+          ? '已手动停止'
+          : err instanceof Error
+            ? err.message
+            : String(err);
       await persistTaskRunOutcome(task.id, {
         lastRunStatus: 'error',
         lastRunSummary: reason,
@@ -473,6 +543,13 @@ export class SchedulerManager {
       }
       return { ok: false, status: 'error', summary: reason, error: reason };
     } finally {
+      this.activeRuns.delete(runKey);
+      if (timeoutTimer !== null) {
+        clearTimeout(timeoutTimer);
+      }
+      if (keepaliveTimer !== null) {
+        clearInterval(keepaliveTimer);
+      }
       if (typeof createdTabId === 'number') {
         cdpManager.cleanupTab(createdTabId);
         await chrome.tabs?.remove?.(createdTabId).catch(() => {});

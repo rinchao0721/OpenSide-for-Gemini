@@ -248,6 +248,7 @@ chrome.commands?.onCommand.addListener((command) => {
 
   if (command === 'stop-agent') {
     toolRegistry.abortAll();
+    schedulerManager.abortAllRuns();
     if (workflowRecorderManager.getState().recording) {
       void workflowRecorderManager.stopRecording();
     }
@@ -313,6 +314,7 @@ chrome.runtime.onMessage.addListener(
 
     if (message.type === 'USER_STOP_AGENT') {
       toolRegistry.abortAll();
+      schedulerManager.abortAllRuns();
       if (workflowRecorderManager.getState().recording) {
         void workflowRecorderManager.stopRecording();
       }
