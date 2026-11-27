@@ -18,6 +18,7 @@ import type { SecurityConfig } from '@gemini-chrome/shared';
 import { tabGroupManager } from '../engine/tabGroupManager';
 import { toolRegistry } from '../engine/toolRegistry';
 import { registerLocalCliBridgeAdapter } from '../llm/providers/geminiCliProvider';
+import { authorizeRuntimeMessage } from './messageSecurity';
 import { nativeBridgeClient } from './nativeBridgeClient';
 import { schedulerManager } from './schedulerManager';
 import { workflowRecorderManager } from './workflowRecorderManager';
@@ -258,6 +259,12 @@ chrome.commands?.onCommand.addListener((command) => {
 chrome.runtime.onMessage.addListener(
   (message: ExtensionRuntimeMessage, sender, sendResponse) => {
     if (!message || typeof message !== 'object') {
+      return false;
+    }
+
+    const auth = authorizeRuntimeMessage(sender, message.type, chrome.runtime?.id);
+    if (!auth.allowed) {
+      sendResponse({ ok: false, error: '非法消息来源' });
       return false;
     }
 
