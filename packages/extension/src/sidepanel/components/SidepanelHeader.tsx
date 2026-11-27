@@ -1,5 +1,4 @@
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import * as Popover from '@radix-ui/react-popover';
 import {
   Check,
   History,
@@ -33,7 +32,23 @@ export function SidepanelHeader({
 }: SidepanelHeaderProps) {
   const themeMode = useSettingsStore((s) => s.themeMode);
   const toggleThemeMode = useSettingsStore((s) => s.toggleThemeMode);
-  const mcpBridgeStatus = useSettingsStore((s) => s.mcpBridgeStatus);
+  const bridgeRuntime = useSettingsStore((s) => s.bridgeRuntime);
+
+  const clientCount = bridgeRuntime.connectedClients.length;
+  const mcpBadgeText = !bridgeRuntime.nativeMessagingReady
+    ? 'MCP 未连接'
+    : !bridgeRuntime.wsListening
+      ? '本地宿主在线'
+      : clientCount > 0
+        ? `MCP · ${clientCount} 已连接`
+        : 'MCP 服务已监听';
+
+  const mcpDotColor =
+    bridgeRuntime.nativeMessagingReady && bridgeRuntime.wsListening
+      ? 'var(--m3-ok)'
+      : bridgeRuntime.nativeMessagingReady
+        ? 'var(--m3-primary)'
+        : 'var(--m3-text-3)';
 
   const sessions = useSessionStore((s) => s.sessions);
   const activeSessionId = useSessionStore((s) => s.activeSessionId);
@@ -57,78 +72,23 @@ export function SidepanelHeader({
           Gemini
         </span>
 
-        <Popover.Root>
-          <Popover.Trigger asChild>
-            <button
-              type="button"
-              className="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border-0 px-2 py-0.5 text-[10.5px] font-medium transition-colors hover:bg-[var(--m3-surface-high)]"
-              style={{
-                backgroundColor: 'var(--m3-surface)',
-                color: 'var(--m3-text-2)'
-              }}
-              title="查看 MCP 双向桥接状态"
-            >
-              <span
-                className="h-1.5 w-1.5 rounded-full"
-                style={{
-                  backgroundColor: mcpBridgeStatus.localServerEnabled
-                    ? 'var(--m3-ok)'
-                    : 'var(--m3-text-3)'
-                }}
-              />
-              <span>
-                {mcpBridgeStatus.localServerEnabled ? 'MCP 已就绪' : 'MCP 已暂停'}
-              </span>
-            </button>
-          </Popover.Trigger>
-          <Popover.Portal>
-            <Popover.Content
-              align="start"
-              sideOffset={6}
-              className="z-50 w-[290px] rounded-[14px] p-3 text-[11px] leading-relaxed outline-none"
-              style={{
-                backgroundColor: 'var(--m3-bg)',
-                color: 'var(--m3-text-2)',
-                border: '1px solid var(--m3-outline)',
-                boxShadow: 'var(--m3-shadow-pop)'
-              }}
-            >
-              <div className="mb-1 flex items-center justify-between">
-                <span className="font-semibold text-[var(--m3-text)]">
-                  MCP 双向桥接状态
-                </span>
-                <span
-                  className="rounded-full px-2 py-0.5 text-[10px] font-medium"
-                  style={{
-                    backgroundColor: mcpBridgeStatus.localServerEnabled
-                      ? 'var(--m3-ok-bg)'
-                      : 'var(--m3-surface-high)',
-                    color: mcpBridgeStatus.localServerEnabled
-                      ? 'var(--m3-ok)'
-                      : 'var(--m3-text-2)'
-                  }}
-                >
-                  {mcpBridgeStatus.localServerEnabled ? '运行中' : '未开启'}
-                </span>
-              </div>
-              <div>
-                Native Messaging：
-                <span className="font-mono text-[var(--m3-primary)]">
-                  {mcpBridgeStatus.nativeMessagingReady ? '已挂载' : '待连接'}
-                </span>
-              </div>
-              <div>
-                本地 WebSocket 端口：
-                <span className="font-mono text-[var(--m3-primary)]">
-                  :{mcpBridgeStatus.wsPort}
-                </span>
-              </div>
-              <div className="mt-1 text-[10.5px] text-[var(--m3-text-3)]">
-                已接入客户端：{mcpBridgeStatus.connectedClients.join(' · ') || '暂无'}
-              </div>
-            </Popover.Content>
-          </Popover.Portal>
-        </Popover.Root>
+        <M3Tooltip label="打开 MCP 桥接设置">
+          <button
+            type="button"
+            onClick={() => openExtensionOptionsPage('mcp')}
+            className="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border-0 px-2 py-0.5 text-[10.5px] font-medium transition-colors hover:bg-[var(--m3-surface-high)]"
+            style={{
+              backgroundColor: 'var(--m3-surface)',
+              color: 'var(--m3-text-2)'
+            }}
+          >
+            <span
+              className="h-1.5 w-1.5 rounded-full"
+              style={{ backgroundColor: mcpDotColor }}
+            />
+            <span>{mcpBadgeText}</span>
+          </button>
+        </M3Tooltip>
       </div>
 
       <div className="flex shrink-0 items-center gap-0.5">

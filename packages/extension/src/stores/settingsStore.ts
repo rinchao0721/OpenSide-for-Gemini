@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import {
+  BRIDGE_DEFAULT_WS_PORT,
   createProviderFromPreset,
   DEFAULT_MCP_BRIDGE_STATUS,
   DEFAULT_MCP_SERVERS,
@@ -10,6 +11,8 @@ import {
   DEFAULT_SHORTCUTS,
   type AgentProfile,
   type AutoApprovePolicy,
+  type BridgeRuntimeState,
+  type ExtensionRuntimeMessage,
   type McpBridgeStatus,
   type McpServerEntry,
   type ModelCapability,
@@ -22,7 +25,16 @@ import {
   type SecurityConfig,
   type ShortcutItem
 } from '@gemini-chrome/shared';
-import { hasChromeStorage } from '../lib/chrome';
+import {
+  getBridgeStatus,
+  getDefaultBridgeRuntimeState,
+  hasChromeRuntime,
+  hasChromeStorage,
+  pingExternalMcpServer,
+  reconnectBridge as reconnectBridgeRuntime,
+  revokeBridgeClient as revokeBridgeClientRuntime,
+  updateBridgeConfig
+} from '../lib/chrome';
 import {
   fetchProviderModels as fetchProviderModelsRemote,
   pingProvider as pingProviderRemote
@@ -198,12 +210,32 @@ export function sanitizeSnapshot(
     ? (raw.activeProfileId as string)
     : profiles[0].id;
 
+  const rawBridge = raw.mcpBridgeStatus;
+  const wsPort =
+    typeof rawBridge?.wsPort === 'number' &&
+    Number.isInteger(rawBridge.wsPort) &&
+    rawBridge.wsPort >= 1024 &&
+    rawBridge.wsPort <= 65535
+      ? rawBridge.wsPort
+      : defaults.mcpBridgeStatus.wsPort;
+
+  const mcpBridgeStatus: McpBridgeStatus = {
+    localServerEnabled:
+      typeof rawBridge?.localServerEnabled === 'boolean'
+        ? rawBridge.localServerEnabled
+        : defaults.mcpBridgeStatus.localServerEnabled,
+    // 运行时连接态不持久化，防止历史假连接状态残留
+    nativeMessagingReady: false,
+    wsPort,
+    connectedClients: []
+  };
+
   return {
     themeMode: raw.themeMode === 'dark' ? 'dark' : 'light',
     providers,
     profiles,
     activeProfileId,
-    mcpBridgeStatus: raw.mcpBridgeStatus ?? defaults.mcpBridgeStatus,
+    mcpBridgeStatus,
     mcpServers: Array.isArray(raw.mcpServers) ? raw.mcpServers : defaults.mcpServers,
     security: raw.security ?? defaults.security,
     shortcuts: Array.isArray(raw.shortcuts) ? raw.shortcuts : defaults.shortcuts,
@@ -384,10 +416,22 @@ export interface SettingsStoreState extends PersistedSettings {
     value: boolean
   ) => void;
 
-  // MCP 桥接配置
-  setLocalMcpServerEnabled: (enabled: boolean) => void;
+  // MCP 桥接配置与实时状态
+  bridgeRuntime: BridgeRuntimeState;
+  mcpServerErrors: Record<string, string>;
+  refreshBridgeStatus: () => Promise<BridgeRuntimeState>;
+  reconnectBridge: () => Promise<BridgeRuntimeState>;
+  setLocalMcpServerEnabled: (enabled: boolean) => Promise<{ ok: boolean; error?: string }>;
+  setBridgeWsPort: (wsPort: number) => Promise<{ ok: boolean; error?: string }>;
+  revokeBridgeClient: (clientId: string) => Promise<{ ok: boolean; error?: string }>;
   toggleMcpServer: (serverId: string) => void;
-  pingMcpServer: (serverId: string) => Promise<number>;
+  removeMcpServer: (serverId: string) => void;
+  pingMcpServer: (serverId: string) => Promise<{
+    ok: boolean;
+    latencyMs: number;
+    toolCount?: number;
+    error?: string;
+  }>;
   replaceMcpServers: (servers: McpServerEntry[]) => void;
   addMcpServer: (entry: McpServerEntry) => void;
 
@@ -407,6 +451,41 @@ const initialSnapshot = getDefaultSnapshot();
 applyThemeToDocument(initialSnapshot.themeMode);
 
 let storageListenerRegistered = false;
+let bridgeListenerRegistered = false;
+
+function buildBridgeStatePatch(
+  prev: Pick<SettingsStoreState, 'providers' | 'mcpBridgeStatus'>,
+  runtime: BridgeRuntimeState
+): Pick<SettingsStoreState, 'bridgeRuntime' | 'mcpBridgeStatus' | 'providers'> {
+  const cliReady = Boolean(runtime.nativeMessagingReady && runtime.cliInstalled);
+  const cliHint = cliReady
+    ? runtime.cliVersion
+      ? `已检测到本机 Gemini CLI (${runtime.cliVersion})`
+      : '已检测到本机 Gemini CLI，可直接调用'
+    : runtime.nativeMessagingReady
+      ? '本地宿主已在线，未检测到本机 gemini 命令'
+      : '未连接本地宿主，请先安装并连接 Native Messaging Host';
+
+  return {
+    bridgeRuntime: runtime,
+    mcpBridgeStatus: {
+      localServerEnabled: prev.mcpBridgeStatus.localServerEnabled,
+      nativeMessagingReady: runtime.nativeMessagingReady,
+      wsPort:
+        runtime.wsPort || prev.mcpBridgeStatus.wsPort || BRIDGE_DEFAULT_WS_PORT,
+      connectedClients: runtime.connectedClients.map((c) => c.clientName)
+    },
+    providers: prev.providers.map((prov) =>
+      prov.id === 'local-gemini-cli'
+        ? {
+            ...prov,
+            cliHostReady: cliReady,
+            cliAccountHint: cliHint
+          }
+        : prov
+    )
+  };
+}
 
 function extractPersisted(state: SettingsStoreState): PersistedSettings {
   return {
@@ -414,7 +493,12 @@ function extractPersisted(state: SettingsStoreState): PersistedSettings {
     providers: state.providers,
     profiles: state.profiles,
     activeProfileId: state.activeProfileId,
-    mcpBridgeStatus: state.mcpBridgeStatus,
+    mcpBridgeStatus: {
+      localServerEnabled: state.mcpBridgeStatus.localServerEnabled,
+      nativeMessagingReady: false,
+      wsPort: state.mcpBridgeStatus.wsPort,
+      connectedClients: []
+    },
     mcpServers: state.mcpServers,
     security: state.security,
     shortcuts: state.shortcuts,
@@ -439,11 +523,17 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => {
   return {
     ...initialSnapshot,
     hydrated: false,
+    bridgeRuntime: getDefaultBridgeRuntimeState(initialSnapshot.mcpBridgeStatus.wsPort),
+    mcpServerErrors: {},
 
     hydrate: async () => {
       const loaded = await loadSnapshot();
       applyThemeToDocument(loaded.themeMode);
-      set({ ...loaded, hydrated: true });
+      set({
+        ...loaded,
+        hydrated: true,
+        bridgeRuntime: getDefaultBridgeRuntimeState(loaded.mcpBridgeStatus.wsPort)
+      });
 
       if (!storageListenerRegistered && typeof window !== 'undefined') {
         storageListenerRegistered = true;
@@ -454,7 +544,14 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => {
               changes[STORAGE_KEY].newValue as Partial<PersistedSettings>
             );
             applyThemeToDocument(next.themeMode);
-            set({ ...next, hydrated: true });
+            set((prev) => ({
+              ...next,
+              ...buildBridgeStatePatch(
+                { providers: next.providers, mcpBridgeStatus: next.mcpBridgeStatus },
+                prev.bridgeRuntime
+              ),
+              hydrated: true
+            }));
           });
         }
         window.addEventListener('storage', (event) => {
@@ -464,12 +561,30 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => {
               JSON.parse(event.newValue) as Partial<PersistedSettings>
             );
             applyThemeToDocument(next.themeMode);
-            set({ ...next, hydrated: true });
+            set((prev) => ({
+              ...next,
+              ...buildBridgeStatePatch(
+                { providers: next.providers, mcpBridgeStatus: next.mcpBridgeStatus },
+                prev.bridgeRuntime
+              ),
+              hydrated: true
+            }));
           } catch {
             // 忽略异常 JSON
           }
         });
       }
+
+      if (!bridgeListenerRegistered && hasChromeRuntime() && chrome.runtime.onMessage) {
+        bridgeListenerRegistered = true;
+        chrome.runtime.onMessage.addListener((message: ExtensionRuntimeMessage) => {
+          if (message?.type === 'BRIDGE_STATE_BROADCAST' && message.state) {
+            set((prev) => buildBridgeStatePatch(prev, message.state));
+          }
+        });
+      }
+
+      void get().refreshBridgeStatus();
     },
 
     setThemeMode: (mode) => commit(() => ({ themeMode: mode })),
@@ -811,41 +926,131 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => {
         )
       })),
 
-    setLocalMcpServerEnabled: (enabled) =>
-      commit((s) => ({
+    refreshBridgeStatus: async () => {
+      const state = await getBridgeStatus();
+      set((prev) => buildBridgeStatePatch(prev, state));
+      return state;
+    },
+
+    reconnectBridge: async () => {
+      const state = await reconnectBridgeRuntime();
+      set((prev) => buildBridgeStatePatch(prev, state));
+      return state;
+    },
+
+    setLocalMcpServerEnabled: async (enabled) => {
+      await commit((s) => ({
         mcpBridgeStatus: { ...s.mcpBridgeStatus, localServerEnabled: enabled }
-      })),
+      }));
+      const port = get().mcpBridgeStatus.wsPort || BRIDGE_DEFAULT_WS_PORT;
+      if (!hasChromeRuntime()) {
+        return { ok: true };
+      }
+      const res = await updateBridgeConfig(port, enabled);
+      if (res.ok) {
+        await get().refreshBridgeStatus();
+      }
+      return res;
+    },
+
+    setBridgeWsPort: async (wsPort) => {
+      if (!Number.isInteger(wsPort) || wsPort < 1024 || wsPort > 65535) {
+        return { ok: false, error: '端口号须为 1024 至 65535 之间的整数' };
+      }
+      await commit((s) => ({
+        mcpBridgeStatus: { ...s.mcpBridgeStatus, wsPort },
+        bridgeRuntime: { ...s.bridgeRuntime, wsPort }
+      }));
+      if (!hasChromeRuntime()) {
+        return { ok: true };
+      }
+      const enabled = get().mcpBridgeStatus.localServerEnabled;
+      const res = await updateBridgeConfig(wsPort, enabled);
+      if (res.ok) {
+        await get().refreshBridgeStatus();
+      }
+      return res;
+    },
+
+    revokeBridgeClient: async (clientId) => {
+      const res = await revokeBridgeClientRuntime(clientId);
+      if (res.ok) {
+        await get().refreshBridgeStatus();
+      }
+      return res;
+    },
 
     toggleMcpServer: (serverId) =>
-      commit((s) => ({
-        mcpServers: s.mcpServers.map((srv) =>
-          srv.id === serverId
-            ? {
-                ...srv,
-                enabled: !srv.enabled,
-                status: !srv.enabled ? 'connected' : 'disconnected'
-              }
-            : srv
-        )
-      })),
+      commit((s) => {
+        const nextErrors = { ...s.mcpServerErrors };
+        delete nextErrors[serverId];
+        return {
+          mcpServerErrors: nextErrors,
+          mcpServers: s.mcpServers.map((srv) =>
+            srv.id === serverId
+              ? {
+                  ...srv,
+                  enabled: !srv.enabled,
+                  status: 'disconnected'
+                }
+              : srv
+          )
+        };
+      }),
+
+    removeMcpServer: (serverId) =>
+      commit((s) => {
+        const nextErrors = { ...s.mcpServerErrors };
+        delete nextErrors[serverId];
+        return {
+          mcpServerErrors: nextErrors,
+          mcpServers: s.mcpServers.filter((srv) => srv.id !== serverId)
+        };
+      }),
 
     pingMcpServer: async (serverId) => {
-      await new Promise((r) => setTimeout(r, 240));
-      const ms = Math.floor(14 + Math.random() * 48);
-      await commit((s) => ({
-        mcpServers: s.mcpServers.map((srv) =>
-          srv.id === serverId
-            ? {
-                ...srv,
-                enabled: true,
-                status: 'connected',
-                toolCount: srv.toolCount ?? 8,
-                lastCheckedMs: ms
-              }
-            : srv
-        )
-      }));
-      return ms;
+      const target = get().mcpServers.find((srv) => srv.id === serverId);
+      if (!target) {
+        return { ok: false, latencyMs: 0, error: '未找到指定的 MCP 服务' };
+      }
+
+      const res = await pingExternalMcpServer(target);
+      await commit((s) => {
+        const nextErrors = { ...s.mcpServerErrors };
+        if (res.ok) {
+          delete nextErrors[serverId];
+        } else {
+          nextErrors[serverId] = res.error || '连接失败';
+        }
+        return {
+          mcpServerErrors: nextErrors,
+          mcpServers: s.mcpServers.map((srv) =>
+            srv.id === serverId
+              ? res.ok
+                ? {
+                    ...srv,
+                    enabled: true,
+                    status: 'connected',
+                    toolCount: res.toolCount,
+                    lastCheckedMs: res.latencyMs
+                  }
+                : {
+                    ...srv,
+                    status: 'error',
+                    lastCheckedMs:
+                      res.latencyMs > 0 ? res.latencyMs : srv.lastCheckedMs
+                  }
+              : srv
+          )
+        };
+      });
+
+      return {
+        ok: res.ok,
+        latencyMs: res.latencyMs,
+        toolCount: res.toolCount,
+        error: res.error
+      };
     },
 
     replaceMcpServers: (servers) => commit(() => ({ mcpServers: servers })),
