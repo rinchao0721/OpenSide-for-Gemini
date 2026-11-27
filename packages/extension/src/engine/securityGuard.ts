@@ -1,0 +1,494 @@
+import {
+  DEFAULT_PROFILES,
+  DEFAULT_SECURITY_CONFIG,
+  type AgentProfile,
+  type BrowserToolName,
+  type PermissionRequest,
+  type SecurityConfig
+} from '@gemini-chrome/shared';
+
+export const SETTINGS_STORAGE_KEY = 'gemini_chrome_settings_v1';
+
+const RESTRICTED_EXACT_SCHEMES = [
+  'chrome://',
+  'chrome-extension://',
+  'edge://',
+  'about:',
+  'devtools://',
+  'view-source:',
+  'chrome-search://',
+  'data:',
+  'javascript:'
+];
+
+const RESTRICTED_WEBSTORE_PREFIXES = [
+  'https://chrome.google.com/webstore',
+  'https://chromewebstore.google.com'
+];
+
+const READ_AND_META_TOOLS: ReadonlySet<BrowserToolName> = new Set([
+  'read_page',
+  'get_page_text',
+  'find',
+  'read_console_messages',
+  'read_network_requests',
+  'tabs_context',
+  'tabs_context_mcp',
+  'tabs_create',
+  'tabs_create_mcp',
+  'tabs_close_mcp',
+  'shortcuts_list',
+  'update_plan',
+  'turn_answer_start',
+  'gif_creator'
+]);
+
+const PURE_META_TOOLS: ReadonlySet<BrowserToolName> = new Set([
+  'tabs_context',
+  'tabs_context_mcp',
+  'shortcuts_list',
+  'update_plan',
+  'turn_answer_start',
+  'gif_creator'
+]);
+
+interface StoredSettingsShape {
+  security?: Partial<SecurityConfig>;
+  profiles?: AgentProfile[];
+  activeProfileId?: string;
+}
+
+function globToRegex(pattern: string, allowSlashInWildcard: boolean): RegExp {
+  const wildcard = allowSlashInWildcard ? '.*' : '[^/]*';
+  const body = pattern
+    .split('*')
+    .map((segment) => segment.replace(/[.+?^${}()|[\]\\]/g, '\\$&'))
+    .join(wildcard);
+  return new RegExp(`^${body}$`, 'i');
+}
+
+function stripHttpAndWww(value: string, stripWww: boolean): string {
+  let result = value.trim().toLowerCase();
+  if (result.startsWith('https://')) {
+    result = result.slice('https://'.length);
+  } else if (result.startsWith('http://')) {
+    result = result.slice('http://'.length);
+  }
+  if (stripWww && result.startsWith('www.')) {
+    result = result.slice('www.'.length);
+  }
+  return result;
+}
+
+function splitHostAndPath(normalized: string): { host: string; path: string } {
+  const slashIndex = normalized.indexOf('/');
+  if (slashIndex === -1) {
+    return { host: normalized, path: '/' };
+  }
+  return {
+    host: normalized.slice(0, slashIndex),
+    path: normalized.slice(slashIndex) || '/'
+  };
+}
+
+function hasCustomScheme(value: string): boolean {
+  const idx = value.indexOf('://');
+  if (idx <= 0) {
+    return /^[a-z][a-z0-9+.-]*:/i.test(value) && !/^https?:/i.test(value);
+  }
+  const scheme = value.slice(0, idx).toLowerCase();
+  return scheme !== 'http' && scheme !== 'https';
+}
+
+export function extractDomain(url: string): string {
+  const raw = url.trim();
+  if (!raw) return '';
+  if (hasCustomScheme(raw)) {
+    const schemeEnd = raw.indexOf('://');
+    if (schemeEnd !== -1) {
+      const rest = raw.slice(schemeEnd + 3);
+      return rest.split('/')[0]?.toLowerCase() ?? '';
+    }
+    return '';
+  }
+  try {
+    const withProto = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
+    return new URL(withProto).hostname.toLowerCase().replace(/^www\./, '');
+  } catch {
+    const stripped = stripHttpAndWww(raw, true);
+    return stripped.split('/')[0]?.split(':')[0] ?? '';
+  }
+}
+
+export function isRestrictedBrowserUrl(url: string): boolean {
+  const trimmed = url.trim().toLowerCase();
+  if (!trimmed) return true;
+  if (RESTRICTED_EXACT_SCHEMES.some((prefix) => trimmed.startsWith(prefix))) {
+    return true;
+  }
+  if (RESTRICTED_WEBSTORE_PREFIXES.some((prefix) => trimmed.startsWith(prefix))) {
+    return true;
+  }
+  return false;
+}
+
+export function matchDomainPattern(url: string, pattern: string): boolean {
+  const rawUrl = url.trim().toLowerCase();
+  const rawPattern = pattern.trim().toLowerCase();
+  if (!rawUrl || !rawPattern) return false;
+
+  // 协议前缀模式（如 chrome://*、edge://*）直接匹配完整 URL
+  if (hasCustomScheme(rawPattern)) {
+    return globToRegex(rawPattern, true).test(rawUrl);
+  }
+
+  // 非 http(s) 的受限协议 URL 不匹配普通域名规则
+  if (hasCustomScheme(rawUrl)) {
+    return false;
+  }
+
+  const normalizedPattern = stripHttpAndWww(rawPattern, true);
+  if (!normalizedPattern) return false;
+
+  const patternHasPath = normalizedPattern.includes('/');
+  const effectivePattern = patternHasPath
+    ? normalizedPattern
+    : `${normalizedPattern}/*`;
+
+  const { host: patternHost, path: patternPath } = splitHostAndPath(effectivePattern);
+  const hostRegex = globToRegex(patternHost, false);
+  const pathRegex = globToRegex(patternPath, true);
+
+  const candidates = [
+    stripHttpAndWww(rawUrl, true),
+    stripHttpAndWww(rawUrl, false)
+  ];
+
+  return candidates.some((candidate) => {
+    const { host, path } = splitHostAndPath(candidate);
+    const hostWithoutPort = host.split(':')[0] ?? host;
+    return (
+      (hostRegex.test(host) || hostRegex.test(hostWithoutPort)) &&
+      pathRegex.test(path)
+    );
+  });
+}
+
+export interface UrlAccessResult {
+  allowed: boolean;
+  reason?: 'restricted' | 'blocked';
+  matchedRule?: string;
+  domain: string;
+}
+
+export function checkUrlAccess(
+  url: string,
+  security: SecurityConfig
+): UrlAccessResult {
+  const domain = extractDomain(url);
+  const trimmed = url.trim();
+
+  if (!trimmed) {
+    return { allowed: false, reason: 'restricted', domain };
+  }
+
+  // 先匹配用户显式配置的黑名单规则（如 chrome://* 或 *.bank.*）
+  for (const rule of security.blockedDomains) {
+    if (matchDomainPattern(trimmed, rule)) {
+      return {
+        allowed: false,
+        reason: 'blocked',
+        matchedRule: rule,
+        domain
+      };
+    }
+  }
+
+  if (isRestrictedBrowserUrl(trimmed)) {
+    return {
+      allowed: false,
+      reason: 'restricted',
+      matchedRule: trimmed.split('/')[0] || trimmed,
+      domain
+    };
+  }
+
+  return { allowed: true, domain };
+}
+
+function isDomainWhitelisted(target: string, security: SecurityConfig): boolean {
+  if (!target.trim()) return false;
+  return security.allowedDomains.some((rule) => matchDomainPattern(target, rule));
+}
+
+function buildPermissionRequest(
+  toolName: BrowserToolName,
+  domain: string,
+  input: Record<string, unknown>,
+  riskLevel: 'normal' | 'high'
+): PermissionRequest {
+  const targetCandidate =
+    (typeof input.url === 'string' && input.url) ||
+    (typeof input.ref === 'string' && input.ref) ||
+    (typeof input.action === 'string' && input.action) ||
+    domain ||
+    '当前页面';
+
+  return {
+    id: `perm-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
+    domain: extractDomain(domain) || domain || 'unknown',
+    actionLabel: toolName,
+    targetLabel: String(targetCandidate).slice(0, 120),
+    riskLevel,
+    status: 'pending'
+  };
+}
+
+export interface ToolPermissionEvaluation {
+  decision: 'allow' | 'ask' | 'block';
+  permissionRequest?: PermissionRequest;
+  matchedRule?: string;
+  blockReason?: 'restricted' | 'blocked';
+}
+
+export function evaluateToolPermission(
+  toolName: BrowserToolName,
+  input: Record<string, unknown>,
+  domain: string,
+  profile: AgentProfile,
+  security: SecurityConfig
+): ToolPermissionEvaluation {
+  // navigate 优先校检目标 URL 安全性
+  if (toolName === 'navigate') {
+    const targetUrl = typeof input.url === 'string' ? input.url : domain;
+    const access = checkUrlAccess(targetUrl, security);
+    if (!access.allowed) {
+      return {
+        decision: 'block',
+        matchedRule: access.matchedRule,
+        blockReason: access.reason
+      };
+    }
+    const targetDomain = access.domain || domain;
+    const whitelisted = isDomainWhitelisted(targetUrl, security);
+    if (
+      whitelisted ||
+      profile.permissionMode === 'auto' ||
+      profile.autoApprove.clickAndInput
+    ) {
+      return { decision: 'allow' };
+    }
+    return {
+      decision: 'ask',
+      permissionRequest: buildPermissionRequest(toolName, targetDomain, input, 'normal')
+    };
+  }
+
+  // 检查当前页面域名是否触发黑名单或受限页
+  const trimmedDomain = domain.trim();
+  if (trimmedDomain) {
+    for (const rule of security.blockedDomains) {
+      if (matchDomainPattern(trimmedDomain, rule)) {
+        return {
+          decision: 'block',
+          matchedRule: rule,
+          blockReason: 'blocked'
+        };
+      }
+    }
+    if (!PURE_META_TOOLS.has(toolName) && isRestrictedBrowserUrl(trimmedDomain)) {
+      return {
+        decision: 'block',
+        matchedRule: trimmedDomain,
+        blockReason: 'restricted'
+      };
+    }
+  }
+
+  // 新建标签页若附带 URL，也需检查目标 URL
+  if (
+    (toolName === 'tabs_create' || toolName === 'tabs_create_mcp') &&
+    typeof input.url === 'string' &&
+    input.url.trim()
+  ) {
+    const targetAccess = checkUrlAccess(input.url, security);
+    if (!targetAccess.allowed) {
+      return {
+        decision: 'block',
+        matchedRule: targetAccess.matchedRule,
+        blockReason: targetAccess.reason
+      };
+    }
+  }
+
+  // 批处理逐项聚合最高风险决策
+  if (toolName === 'browser_batch') {
+    const steps = Array.isArray(input.steps) ? input.steps : [];
+    let pendingAsk: ToolPermissionEvaluation | null = null;
+    for (const rawStep of steps) {
+      if (!rawStep || typeof rawStep !== 'object') continue;
+      const step = rawStep as Record<string, unknown>;
+      const stepTool =
+        typeof step.toolName === 'string'
+          ? (step.toolName as BrowserToolName)
+          : typeof step.tool === 'string'
+            ? (step.tool as BrowserToolName)
+            : 'computer';
+      const stepInput =
+        step.input && typeof step.input === 'object'
+          ? (step.input as Record<string, unknown>)
+          : step;
+      const evaluated = evaluateToolPermission(
+        stepTool,
+        stepInput,
+        domain,
+        profile,
+        security
+      );
+      if (evaluated.decision === 'block') return evaluated;
+      if (evaluated.decision === 'ask' && !pendingAsk) {
+        pendingAsk = evaluated;
+      }
+    }
+    if (pendingAsk) return pendingAsk;
+  }
+
+  // 纯元工具直接放行
+  if (PURE_META_TOOLS.has(toolName)) {
+    return { decision: 'allow' };
+  }
+
+  const whitelisted = isDomainWhitelisted(trimmedDomain, security);
+  const isAuto = profile.permissionMode === 'auto';
+
+  // 只读与标签管理工具
+  if (READ_AND_META_TOOLS.has(toolName)) {
+    if (isAuto || profile.autoApprove.readPage || whitelisted) {
+      return { decision: 'allow' };
+    }
+    return {
+      decision: 'ask',
+      permissionRequest: buildPermissionRequest(toolName, trimmedDomain, input, 'normal')
+    };
+  }
+
+  // JS 注入工具独立受 autoApprove.executeJs 控制
+  if (toolName === 'javascript_tool') {
+    if (profile.autoApprove.executeJs) {
+      return { decision: 'allow' };
+    }
+    return {
+      decision: 'ask',
+      permissionRequest: buildPermissionRequest(toolName, trimmedDomain, input, 'high')
+    };
+  }
+
+  // computer 只读类子动作（screenshot / zoom / wait）沿用 readPage 策略
+  if (toolName === 'computer') {
+    const action = typeof input.action === 'string' ? input.action : '';
+    if (action === 'screenshot' || action === 'zoom' || action === 'wait') {
+      if (isAuto || profile.autoApprove.readPage || whitelisted) {
+        return { decision: 'allow' };
+      }
+      return {
+        decision: 'ask',
+        permissionRequest: buildPermissionRequest(toolName, trimmedDomain, input, 'normal')
+      };
+    }
+  }
+
+  // 表单显式提交受 autoApprove.formSubmit 控制
+  if (toolName === 'form_input' && input.submit === true) {
+    if (whitelisted || profile.autoApprove.formSubmit) {
+      return { decision: 'allow' };
+    }
+    return {
+      decision: 'ask',
+      permissionRequest: buildPermissionRequest(toolName, trimmedDomain, input, 'normal')
+    };
+  }
+
+  // 文件上传风险等级更高，仍可由白名单或自动模式+点击放行
+  if (toolName === 'file_upload' || toolName === 'upload_image') {
+    if (whitelisted || (isAuto && profile.autoApprove.clickAndInput)) {
+      return { decision: 'allow' };
+    }
+    return {
+      decision: 'ask',
+      permissionRequest: buildPermissionRequest(toolName, trimmedDomain, input, 'high')
+    };
+  }
+
+  // 常规交互工具（computer / form_input / resize_window / shortcuts_execute / browser_batch）
+  if (whitelisted || isAuto || profile.autoApprove.clickAndInput) {
+    return { decision: 'allow' };
+  }
+
+  return {
+    decision: 'ask',
+    permissionRequest: buildPermissionRequest(toolName, trimmedDomain, input, 'normal')
+  };
+}
+
+export async function loadSecurityAndProfile(): Promise<{
+  security: SecurityConfig;
+  activeProfile: AgentProfile;
+}> {
+  const fallbackSecurity = structuredClone(DEFAULT_SECURITY_CONFIG);
+  const fallbackProfile = structuredClone(DEFAULT_PROFILES[0]);
+
+  if (typeof chrome === 'undefined' || !chrome.storage?.local) {
+    return { security: fallbackSecurity, activeProfile: fallbackProfile };
+  }
+
+  try {
+    const stored = await chrome.storage.local.get(SETTINGS_STORAGE_KEY);
+    const raw = stored?.[SETTINGS_STORAGE_KEY] as StoredSettingsShape | undefined;
+    if (!raw || typeof raw !== 'object') {
+      return { security: fallbackSecurity, activeProfile: fallbackProfile };
+    }
+
+    const security: SecurityConfig = {
+      blockedDomains: Array.isArray(raw.security?.blockedDomains)
+        ? raw.security.blockedDomains
+        : fallbackSecurity.blockedDomains,
+      allowedDomains: Array.isArray(raw.security?.allowedDomains)
+        ? raw.security.allowedDomains
+        : fallbackSecurity.allowedDomains,
+      redactSensitiveFields:
+        typeof raw.security?.redactSensitiveFields === 'boolean'
+          ? raw.security.redactSensitiveFields
+          : fallbackSecurity.redactSensitiveFields
+    };
+
+    const profiles =
+      Array.isArray(raw.profiles) && raw.profiles.length > 0
+        ? raw.profiles
+        : DEFAULT_PROFILES;
+
+    const activeProfile =
+      profiles.find((p) => p.id === raw.activeProfileId) ?? profiles[0] ?? fallbackProfile;
+
+    return { security, activeProfile };
+  } catch {
+    return { security: fallbackSecurity, activeProfile: fallbackProfile };
+  }
+}
+
+export async function redirectTabToBlocked(
+  tabId: number,
+  blockedUrl: string,
+  matchedRule?: string
+): Promise<void> {
+  if (typeof chrome === 'undefined' || !chrome.runtime?.getURL || !chrome.tabs?.update) {
+    return;
+  }
+  const domain = extractDomain(blockedUrl) || blockedUrl;
+  const baseUrl = chrome.runtime.getURL('blocked.html');
+  const params = new URLSearchParams();
+  params.set('domain', domain);
+  if (matchedRule) {
+    params.set('rule', matchedRule);
+  }
+  await chrome.tabs.update(tabId, { url: `${baseUrl}?${params.toString()}` });
+}

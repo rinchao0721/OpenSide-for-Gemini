@@ -264,6 +264,15 @@ class VisualIndicatorController {
     this.overlayRoot?.classList.remove('active');
   }
 
+  setCaptured(hidden: boolean): void {
+    if (!this.host) return;
+    if (hidden) {
+      this.host.setAttribute('data-captured', 'true');
+    } else {
+      this.host.removeAttribute('data-captured');
+    }
+  }
+
   private clearCursor(): void {
     this.cursorEl?.classList.remove('visible');
     this.highlightEl?.classList.remove('visible');
@@ -389,6 +398,12 @@ if (!globalFlags.__GEMINI_CHROME_VISUAL_INDICATOR_READY__) {
         break;
       case 'CURSOR_DEMO_STEP':
         controller.handleDemoStep(message.payload);
+        break;
+      case 'VISUAL_CAPTURE_HIDE':
+        controller.setCaptured(true);
+        break;
+      case 'VISUAL_CAPTURE_RESTORE':
+        controller.setCaptured(false);
         break;
       case 'USER_STOP_AGENT':
         controller.stop();

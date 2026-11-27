@@ -1,28 +1,20 @@
-import type { ActiveTabInfo, ExtensionRuntimeMessage } from '@gemini-chrome/shared';
-
-const RESTRICTED_PREFIXES = [
-  'chrome://',
-  'chrome-extension://',
-  'edge://',
-  'about:',
-  'devtools://',
-  'view-source:',
-  'https://chrome.google.com/webstore',
-  'https://chromewebstore.google.com'
-];
+import type {
+  ActiveTabInfo,
+  EngineRuntimeStatus,
+  ExtensionRuntimeMessage
+} from '@gemini-chrome/shared';
+import { cdpManager } from '../engine/cdpManager';
+import { offscreenManager } from '../engine/offscreenManager';
+import {
+  extractDomain,
+  isRestrictedBrowserUrl
+} from '../engine/securityGuard';
+import { tabGroupManager } from '../engine/tabGroupManager';
+import { toolRegistry } from '../engine/toolRegistry';
 
 function isInjectableUrl(url?: string): boolean {
   if (!url) return false;
-  return !RESTRICTED_PREFIXES.some((prefix) => url.startsWith(prefix));
-}
-
-function extractDomain(url?: string): string {
-  if (!url) return '';
-  try {
-    return new URL(url).hostname;
-  } catch {
-    return '';
-  }
+  return !isRestrictedBrowserUrl(url);
 }
 
 async function queryActiveTab(): Promise<chrome.tabs.Tab | null> {
@@ -80,8 +72,36 @@ async function forwardToTargetTab(
   }
 }
 
+function buildEngineStatus(): EngineRuntimeStatus {
+  return {
+    offscreenAlive: offscreenManager.isAlive(),
+    lastHeartbeatAt: offscreenManager.getLastHeartbeatAt(),
+    attachedTabIds: cdpManager.getAttachedTabIds(),
+    managedGroupCount: tabGroupManager.getManagedGroupCount(),
+    registeredToolCount: toolRegistry.getToolCount()
+  };
+}
+
+function initBackgroundEngine(): void {
+  cdpManager.init();
+  void offscreenManager.ensureOffscreenDocument();
+}
+
 chrome.runtime.onInstalled.addListener(() => {
   chrome.sidePanel?.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
+  initBackgroundEngine();
+});
+
+chrome.runtime.onStartup?.addListener(() => {
+  initBackgroundEngine();
+});
+
+chrome.tabs?.onRemoved?.addListener((tabId) => {
+  cdpManager.cleanupTab(tabId);
+});
+
+chrome.tabGroups?.onRemoved?.addListener((group) => {
+  tabGroupManager.handleGroupRemoved(group.id);
 });
 
 chrome.commands?.onCommand.addListener((command) => {
@@ -96,6 +116,7 @@ chrome.commands?.onCommand.addListener((command) => {
   }
 
   if (command === 'stop-agent') {
+    toolRegistry.abortAll();
     void forwardToTargetTab(undefined, { type: 'VISUAL_INDICATOR_STOP' });
     chrome.runtime.sendMessage({ type: 'USER_STOP_AGENT' }).catch(() => {});
   }
@@ -131,13 +152,16 @@ chrome.runtime.onMessage.addListener(
       message.type === 'VISUAL_INDICATOR_START' ||
       message.type === 'VISUAL_INDICATOR_STOP' ||
       message.type === 'VISUAL_INDICATOR_STATE' ||
-      message.type === 'CURSOR_DEMO_STEP'
+      message.type === 'CURSOR_DEMO_STEP' ||
+      message.type === 'VISUAL_CAPTURE_HIDE' ||
+      message.type === 'VISUAL_CAPTURE_RESTORE'
     ) {
       void forwardToTargetTab(message.tabId, message);
       return false;
     }
 
     if (message.type === 'USER_STOP_AGENT') {
+      toolRegistry.abortAll();
       const tabId = sender.tab?.id ?? message.tabId;
       if (sender.tab?.id) {
         chrome.runtime
@@ -146,6 +170,58 @@ chrome.runtime.onMessage.addListener(
       }
       void forwardToTargetTab(tabId, { type: 'VISUAL_INDICATOR_STOP', tabId });
       return false;
+    }
+
+    if (message.type === 'OFFSCREEN_PING') {
+      offscreenManager.recordHeartbeat(message.timestamp);
+      sendResponse({ ok: true });
+      return false;
+    }
+
+    if (message.type === 'ENGINE_LIST_TOOLS') {
+      sendResponse({
+        ok: true,
+        tools: toolRegistry.listToolDefinitions()
+      });
+      return false;
+    }
+
+    if (message.type === 'ENGINE_GET_STATUS') {
+      void offscreenManager
+        .ensureOffscreenDocument()
+        .then(() => sendResponse(buildEngineStatus()))
+        .catch(() => sendResponse(buildEngineStatus()));
+      return true;
+    }
+
+    if (message.type === 'ENGINE_DETACH_ALL') {
+      void cdpManager
+        .detachAll()
+        .then(() => sendResponse({ ok: true }))
+        .catch((err) =>
+          sendResponse({
+            ok: false,
+            error: err instanceof Error ? err.message : String(err)
+          })
+        );
+      return true;
+    }
+
+    if (message.type === 'ENGINE_EXECUTE_TOOL') {
+      void offscreenManager.ensureOffscreenDocument();
+      void toolRegistry
+        .executeTool(message.request)
+        .then((result) => sendResponse(result))
+        .catch((err) =>
+          sendResponse({
+            ok: false,
+            toolName: message.request?.toolName ?? 'computer',
+            durationMs: 0,
+            errorCode: 'UNKNOWN',
+            error: err instanceof Error ? err.message : String(err)
+          })
+        );
+      return true;
     }
 
     return false;
