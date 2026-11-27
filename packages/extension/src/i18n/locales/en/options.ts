@@ -124,6 +124,7 @@ export const options: WidenDict<typeof zhOptions> = {
       deselectAllVisible: 'Disable all',
       empty: 'No matching models',
       supportsVision: 'Supports image input',
+      toggleThinkingTooltip: 'Mark whether this model supports thinking. When on, you can pick a thinking level in the side panel.',
       toggleModelAria: 'Toggle model {id}',
       removeModelAria: 'Remove model {id}'
     },

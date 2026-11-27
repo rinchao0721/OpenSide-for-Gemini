@@ -79,6 +79,7 @@ export interface SettingsStoreState extends PersistedSettings {
   removeProvider: (providerId: string) => void;
   toggleProviderEnabled: (providerId: string) => void;
   toggleModelEnabled: (providerId: string, modelId: string) => void;
+  toggleModelThinking: (providerId: string, modelId: string) => void;
   setProviderModelsEnabled: (
     providerId: string,
     modelIds: string[],

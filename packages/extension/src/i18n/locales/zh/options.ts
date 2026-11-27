@@ -120,6 +120,7 @@ export const options = {
       deselectAllVisible: '取消当前',
       empty: '暂无匹配的模型条目',
       supportsVision: '支持图片读取',
+      toggleThinkingTooltip: '点击标记该模型是否支持思考，开启后可在侧边栏选择思考强度',
       toggleModelAria: '启停模型 {id}',
       removeModelAria: '移除模型 {id}'
     },

@@ -34,6 +34,7 @@ interface ModelListSectionProps {
     enabled: boolean
   ) => void;
   onToggleModelEnabled: (providerId: string, modelId: string) => void;
+  onToggleModelThinking: (providerId: string, modelId: string) => void;
   onRemoveModel: (providerId: string, modelId: string) => void;
 }
 
@@ -56,6 +57,7 @@ export function ModelListSection({
   onFetchModels,
   onSetProviderModelsEnabled,
   onToggleModelEnabled,
+  onToggleModelThinking,
   onRemoveModel
 }: ModelListSectionProps) {
   return (
@@ -244,7 +246,10 @@ export function ModelListSection({
         <div className="flex flex-col gap-1.5">
           {visibleModels.map((model) => {
             const hasVision = model.capabilities.includes('vision');
-            const extraCaps = model.capabilities.filter((c) => c !== 'vision');
+            const hasThinking = model.capabilities.includes('thinking');
+            const staticCaps = model.capabilities.filter(
+              (c) => c !== 'vision' && c !== 'thinking'
+            );
             return (
               <div
                 key={model.id}
@@ -262,22 +267,40 @@ export function ModelListSection({
                       </span>
                     ) : null}
                   </div>
-                  {extraCaps.length > 0 ? (
-                    <div className="mt-1 flex flex-wrap items-center gap-1">
-                      {extraCaps.map((cap) => (
-                        <span
-                          key={cap}
-                          className="rounded-full px-2 py-0.5 text-[11px] font-medium"
-                          style={{
-                            backgroundColor: 'var(--m3-surface-high)',
-                            color: 'var(--m3-text-2)'
-                          }}
-                        >
-                          {getCapabilityLabel(t, cap)}
-                        </span>
-                      ))}
-                    </div>
-                  ) : null}
+                  <div className="mt-1 flex flex-wrap items-center gap-1">
+                    {staticCaps.map((cap) => (
+                      <span
+                        key={cap}
+                        className="rounded-full px-2 py-0.5 text-[11px] font-medium"
+                        style={{
+                          backgroundColor: 'var(--m3-surface-high)',
+                          color: 'var(--m3-text-2)'
+                        }}
+                      >
+                        {getCapabilityLabel(t, cap)}
+                      </span>
+                    ))}
+                    {/* 思考能力可手动开关，覆盖名称推断结果 */}
+                    <M3Tooltip label={t('options.models.list.toggleThinkingTooltip')}>
+                      <button
+                        type="button"
+                        aria-pressed={hasThinking}
+                        onClick={() => onToggleModelThinking(provider.id, model.id)}
+                        className="cursor-pointer rounded-full border-0 px-2 py-0.5 text-[11px] font-medium transition-colors"
+                        style={{
+                          backgroundColor: hasThinking
+                            ? 'var(--m3-primary-container)'
+                            : 'transparent',
+                          color: hasThinking
+                            ? 'var(--m3-on-primary-container)'
+                            : 'var(--m3-text-3)',
+                          boxShadow: hasThinking ? 'none' : 'inset 0 0 0 1px var(--m3-outline)'
+                        }}
+                      >
+                        {getCapabilityLabel(t, 'thinking')}
+                      </button>
+                    </M3Tooltip>
+                  </div>
                 </div>
 
                 <div className="flex shrink-0 items-center gap-2">

@@ -17,6 +17,8 @@ export interface ModelDescriptor {
   enabled: boolean;
   capabilities: ModelCapability[];
   contextWindow?: number;
+  // 用户手动声明的思考能力，优先于名称推断，重新拉取时保留
+  manualThinking?: boolean;
 }
 
 // 服务商配置项

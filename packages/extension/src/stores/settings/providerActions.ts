@@ -23,6 +23,15 @@ import {
   type SettingsStoreState
 } from './settingsTypes';
 
+export function applyManualThinking(
+  capabilities: ModelCapability[],
+  manualThinking: boolean | undefined
+): ModelCapability[] {
+  if (manualThinking === undefined) return capabilities;
+  const rest = capabilities.filter((c) => c !== 'thinking');
+  return manualThinking ? [...rest, 'thinking'] : rest;
+}
+
 export function createProviderActions(
   get: SettingsGetFn,
   commit: SettingsCommitFn
@@ -34,6 +43,7 @@ export function createProviderActions(
   | 'removeProvider'
   | 'toggleProviderEnabled'
   | 'toggleModelEnabled'
+  | 'toggleModelThinking'
   | 'setProviderModelsEnabled'
   | 'addManualModel'
   | 'removeModel'
@@ -107,6 +117,26 @@ export function createProviderActions(
       commit((s) => ({
         providers: s.providers.map((p) =>
           p.id === providerId ? { ...p, enabled: !p.enabled } : p
+        )
+      })),
+
+    toggleModelThinking: (providerId, modelId) =>
+      commit((s) => ({
+        providers: s.providers.map((p) =>
+          p.id === providerId
+            ? {
+                ...p,
+                models: p.models.map((m) => {
+                  if (m.id !== modelId) return m;
+                  const next = !m.capabilities.includes('thinking');
+                  return {
+                    ...m,
+                    manualThinking: next,
+                    capabilities: applyManualThinking(m.capabilities, next)
+                  };
+                })
+              }
+            : p
         )
       })),
 
@@ -220,7 +250,7 @@ export function createProviderActions(
               merged.push({
                 ...existing,
                 label: remote.label || existing.label,
-                capabilities: remote.capabilities,
+                capabilities: applyManualThinking(remote.capabilities, existing.manualThinking),
                 contextWindow: remote.contextWindow ?? existing.contextWindow
               });
             } else {

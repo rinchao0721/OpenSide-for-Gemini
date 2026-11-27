@@ -6,7 +6,6 @@ import {
   Camera,
   Check,
   ChevronDown,
-  Image as ImageIcon,
   Mic,
   Search,
   X
@@ -496,25 +495,6 @@ export const ComposerBar = forwardRef<ComposerHandle>(function ComposerBar(
                                   <span className="max-w-[78px] truncate opacity-75">
                                     {m.providerName}
                                   </span>
-                                  {m.supportsVision ? (
-                                    <span
-                                      title={t('sidepanel.composer.visionSupported')}
-                                      className="inline-flex items-center"
-                                      style={{ color: 'var(--m3-primary)' }}
-                                    >
-                                      <ImageIcon size={14} />
-                                    </span>
-                                  ) : (
-                                    <span
-                                      className="rounded px-1.5 py-0.5 text-[11px]"
-                                      style={{
-                                        backgroundColor: 'var(--m3-surface-high)',
-                                        color: 'var(--m3-text-3)'
-                                      }}
-                                    >
-                                      {t('sidepanel.composer.textOnly')}
-                                    </span>
-                                  )}
                                   {isActive ? <Check size={14} /> : null}
                                 </span>
                               </button>

@@ -146,13 +146,7 @@ function ToolTimelineBlock({ toolCalls }: { toolCalls: ToolCallRecord[] }) {
   const hasActive = toolCalls.some(
     (tc) => tc.status === 'running' || tc.status === 'waiting_permission'
   );
-  const [open, setOpen] = useState(hasActive);
-
-  useEffect(() => {
-    if (hasActive) {
-      setOpen(true);
-    }
-  }, [hasActive]);
+  const [open, setOpen] = useState(false);
 
   const anyDenied = toolCalls.some(
     (tc) => tc.status === 'denied' || tc.status === 'error'

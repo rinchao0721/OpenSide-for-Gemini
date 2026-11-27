@@ -27,6 +27,7 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
   const removeProvider = useSettingsStore((s) => s.removeProvider);
   const toggleProviderEnabled = useSettingsStore((s) => s.toggleProviderEnabled);
   const toggleModelEnabled = useSettingsStore((s) => s.toggleModelEnabled);
+  const toggleModelThinking = useSettingsStore((s) => s.toggleModelThinking);
   const setProviderModelsEnabled = useSettingsStore(
     (s) => s.setProviderModelsEnabled
   );
@@ -343,6 +344,7 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
             onFetchModels={(id) => void handleFetchModels(id)}
             onSetProviderModelsEnabled={setProviderModelsEnabled}
             onToggleModelEnabled={toggleModelEnabled}
+            onToggleModelThinking={toggleModelThinking}
             onRemoveModel={(providerId, modelId) => {
               removeModel(providerId, modelId);
               onNotify(t('options.models.notify.removedModel', { id: modelId }));
