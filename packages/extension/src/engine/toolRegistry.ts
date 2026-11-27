@@ -175,42 +175,41 @@ export class ToolRegistry {
         }
       }
 
-      if (!request.skipPermissionCheck) {
-        const evaluated = evaluateToolPermission(
-          request.toolName,
-          input,
-          targetUrl,
-          activeProfile,
-          security
-        );
+      const evaluated = evaluateToolPermission(
+        request.toolName,
+        input,
+        targetUrl,
+        activeProfile,
+        security
+      );
 
-        if (evaluated.decision === 'block') {
-          return {
-            ok: false,
-            toolName: request.toolName,
-            tabId: resolvedTabId,
-            durationMs: Date.now() - startedAt,
-            errorCode:
-              evaluated.blockReason === 'restricted' ? 'RESTRICTED_URL' : 'DOMAIN_BLOCKED',
-            blockedDomain: extractDomain(targetUrl) || targetUrl,
-            error:
-              evaluated.blockReason === 'restricted'
-                ? `受限浏览器页面禁止执行自动化操作: ${targetUrl}`
-                : `当前域名命中本地安全黑名单 (${evaluated.matchedRule ?? targetUrl})`
-          };
-        }
+      // 硬黑名单与受限协议不受 skipPermissionCheck 跳过，始终强制拦截
+      if (evaluated.decision === 'block') {
+        return {
+          ok: false,
+          toolName: request.toolName,
+          tabId: resolvedTabId,
+          durationMs: Date.now() - startedAt,
+          errorCode:
+            evaluated.blockReason === 'restricted' ? 'RESTRICTED_URL' : 'DOMAIN_BLOCKED',
+          blockedDomain: extractDomain(targetUrl) || targetUrl,
+          error:
+            evaluated.blockReason === 'restricted'
+              ? `受限浏览器页面禁止执行自动化操作: ${targetUrl}`
+              : `当前域名命中本地安全黑名单 (${evaluated.matchedRule ?? targetUrl})`
+        };
+      }
 
-        if (evaluated.decision === 'ask') {
-          return {
-            ok: false,
-            toolName: request.toolName,
-            tabId: resolvedTabId,
-            durationMs: Date.now() - startedAt,
-            errorCode: 'PERMISSION_REQUIRED',
-            permissionRequest: evaluated.permissionRequest,
-            error: `工具 ${request.toolName} 需要用户授权确认`
-          };
-        }
+      if (!request.skipPermissionCheck && evaluated.decision === 'ask') {
+        return {
+          ok: false,
+          toolName: request.toolName,
+          tabId: resolvedTabId,
+          durationMs: Date.now() - startedAt,
+          errorCode: 'PERMISSION_REQUIRED',
+          permissionRequest: evaluated.permissionRequest,
+          error: `工具 ${request.toolName} 需要用户授权确认`
+        };
       }
 
       const ctx: ToolExecutionContext = {

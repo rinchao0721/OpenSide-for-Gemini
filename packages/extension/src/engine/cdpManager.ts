@@ -337,6 +337,18 @@ export class CdpManager {
     return this.rawSendCommand<T>(tabId, method, params);
   }
 
+  private createSafeMatcher(pattern?: string): ((text: string) => boolean) | null {
+    if (!pattern) return null;
+    try {
+      const regex = new RegExp(pattern, 'i');
+      return (text: string) => regex.test(text);
+    } catch {
+      // 非法正则时降级为大小写不敏感子串匹配，避免过滤崩溃
+      const needle = pattern.toLowerCase();
+      return (text: string) => text.toLowerCase().includes(needle);
+    }
+  }
+
   getConsoleMessages(
     tabId: number,
     options?: { level?: string; pattern?: string; clear?: boolean }
@@ -347,14 +359,17 @@ export class CdpManager {
     }
 
     const levelFilter = options?.level?.toLowerCase();
-    const pattern = options?.pattern;
-    const regex = pattern ? new RegExp(pattern, 'i') : null;
+    const matcher = this.createSafeMatcher(options?.pattern);
 
     return entries.filter((entry) => {
       if (levelFilter && levelFilter !== 'all' && entry.level !== levelFilter) {
         return false;
       }
-      if (regex && !regex.test(entry.text) && !(entry.url && regex.test(entry.url))) {
+      if (
+        matcher &&
+        !matcher(entry.text) &&
+        !(entry.url && matcher(entry.url))
+      ) {
         return false;
       }
       return true;
@@ -370,13 +385,13 @@ export class CdpManager {
       this.networkBuffers.set(tabId, []);
     }
 
-    const regex = options?.urlPattern ? new RegExp(options.urlPattern, 'i') : null;
+    const matcher = this.createSafeMatcher(options?.urlPattern);
 
     return entries.filter((entry) => {
       if (options?.failedOnly && !entry.failed && (!entry.status || entry.status < 400)) {
         return false;
       }
-      if (regex && !regex.test(entry.url)) {
+      if (matcher && !matcher(entry.url)) {
         return false;
       }
       return true;

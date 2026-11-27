@@ -87,6 +87,9 @@ function initBackgroundEngine(): void {
   void offscreenManager.ensureOffscreenDocument();
 }
 
+// 顶层同步注册调试器事件监听，保证 MV3 Service Worker 冷启动唤醒首拍即捕获事件
+cdpManager.init();
+
 chrome.runtime.onInstalled.addListener(() => {
   chrome.sidePanel?.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
   initBackgroundEngine();

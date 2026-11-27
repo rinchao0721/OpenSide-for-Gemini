@@ -5,6 +5,7 @@ import {
   type BrowserToolName
 } from '@gemini-chrome/shared';
 import { SETTINGS_STORAGE_KEY } from '../securityGuard';
+import { cdpManager } from '../cdpManager';
 import { ALL_ENGINE_TOOLS, ToolRegistry } from '../toolRegistry';
 
 const ALL_EXPECTED_TOOLS: BrowserToolName[] = [
@@ -52,6 +53,25 @@ function createChromeMock() {
         groupId: -1,
         url: 'https://github.com/trending',
         title: 'GitHub Trending'
+      }
+    ],
+    [
+      2,
+      {
+        id: 2,
+        index: 1,
+        windowId: 100,
+        highlighted: false,
+        active: false,
+        pinned: false,
+        frozen: false,
+        incognito: false,
+        selected: false,
+        discarded: false,
+        autoDiscardable: true,
+        groupId: -1,
+        url: 'https://secure.bank.com/account',
+        title: 'Online Banking'
       }
     ]
   ]);
@@ -304,5 +324,32 @@ describe('toolRegistry', () => {
       sessionId
     });
     expect(cleared.ok).toBe(true);
+  });
+
+  it('即使设置 skipPermissionCheck=true，黑名单页面依然强制拦截', async () => {
+    const compRes = await registry.executeTool({
+      toolName: 'computer',
+      input: { action: 'screenshot' },
+      tabId: 2,
+      sessionId: 'sess-hard-block',
+      skipPermissionCheck: true
+    });
+    expect(compRes.ok).toBe(false);
+    expect(compRes.errorCode).toBe('DOMAIN_BLOCKED');
+
+    const jsRes = await registry.executeTool({
+      toolName: 'javascript_tool',
+      input: { code: 'document.title' },
+      tabId: 2,
+      sessionId: 'sess-hard-block',
+      skipPermissionCheck: true
+    });
+    expect(jsRes.ok).toBe(false);
+    expect(jsRes.errorCode).toBe('DOMAIN_BLOCKED');
+  });
+
+  it('Console/Network 过滤传入非法正则时不崩溃并降级为子串匹配', () => {
+    expect(() => cdpManager.getConsoleMessages(1, { pattern: '[unclosed' })).not.toThrow();
+    expect(() => cdpManager.getNetworkRequests(1, { urlPattern: '(broken' })).not.toThrow();
   });
 });
