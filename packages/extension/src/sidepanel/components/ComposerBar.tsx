@@ -9,8 +9,6 @@ import {
   Image as ImageIcon,
   Mic,
   Search,
-  Send,
-  Square,
   X
 } from 'lucide-react';
 import {
@@ -22,6 +20,7 @@ import {
   useState
 } from 'react';
 import { M3Tooltip } from '../../components/M3Tooltip';
+import { getT, useT } from '../../i18n';
 import { openExtensionOptionsPage } from '../../lib/chrome';
 import {
   checkShortcutDomainMatch,
@@ -48,6 +47,7 @@ export const ComposerBar = forwardRef<ComposerHandle>(function ComposerBar(
   _props,
   ref
 ) {
+  const { t, locale } = useT();
   const [slashOpen, setSlashOpen] = useState(false);
   const [slashQuery, setSlashQuery] = useState('');
   const [modelPopoverOpen, setModelPopoverOpen] = useState(false);
@@ -105,9 +105,9 @@ export const ComposerBar = forwardRef<ComposerHandle>(function ComposerBar(
   const currentProviderName =
     currentModelOption?.providerName ??
     providers.find((p) => p.id === activeProfile.roles.navigator.providerId)?.name ??
-    '未配置服务商';
+    t('sidepanel.composer.unconfiguredProvider');
   const currentModelDisplay =
-    activeProfile.roles.navigator.modelId || '选择模型';
+    activeProfile.roles.navigator.modelId || t('sidepanel.composer.selectModel');
 
   const isBusy = agentRunning;
 
@@ -121,7 +121,7 @@ export const ComposerBar = forwardRef<ComposerHandle>(function ComposerBar(
         orderedList: false
       }),
       Placeholder.configure({
-        placeholder: '输入指令，或输入 / 呼出快捷命令...'
+        placeholder: () => getT()('sidepanel.composer.placeholder')
       })
     ],
     content: '',
@@ -161,6 +161,13 @@ export const ComposerBar = forwardRef<ComposerHandle>(function ComposerBar(
       }
     }
   });
+
+  // 语言切换时触发 ProseMirror 重新计算占位符文本
+  useEffect(() => {
+    if (editor && !editor.isDestroyed) {
+      editor.view.dispatch(editor.state.tr);
+    }
+  }, [editor, locale]);
 
   useEffect(() => {
     return () => {
@@ -205,7 +212,7 @@ export const ComposerBar = forwardRef<ComposerHandle>(function ComposerBar(
 
   const handleSubmitOrStop = () => {
     if (agentRunning) {
-      stopAgentRun('用户已停止当前推理任务');
+      stopAgentRun(t('sidepanel.composer.stopReasonUser'));
       return;
     }
     const text = editor?.getText().trim() ?? '';
@@ -263,7 +270,7 @@ export const ComposerBar = forwardRef<ComposerHandle>(function ComposerBar(
 
     if (!isSpeechRecognitionSupported()) {
       setVoiceListening(false);
-      showToast('当前环境不支持 Web Speech API 语音听写，请直接输入指令。');
+      showToast(t('sidepanel.composer.voiceUnsupported'));
       return;
     }
 
@@ -298,7 +305,11 @@ export const ComposerBar = forwardRef<ComposerHandle>(function ComposerBar(
           dictationRef.current = null;
         }
       },
-      { lang: 'zh-CN', interimResults: true, continuous: true }
+      {
+        lang: locale === 'en' ? 'en-US' : 'zh-CN',
+        interimResults: true,
+        continuous: true
+      }
     );
 
     dictationRef.current = controller;
@@ -312,444 +323,481 @@ export const ComposerBar = forwardRef<ComposerHandle>(function ComposerBar(
 
   return (
     <div
-      className="relative shrink-0 px-2.5 pb-2.5 pt-2"
-      style={{
-        backgroundColor: 'var(--m3-bg)',
-        borderTop: '1px solid var(--m3-outline)'
-      }}
+      className="relative shrink-0 px-2.5 pb-2.5 pt-1.5"
+      style={{ backgroundColor: 'var(--m3-bg)' }}
     >
       {attachments.length > 0 ? (
         <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
           {attachments.map((att) => (
             <span
               key={att.id}
-              className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[10.5px] text-[var(--m3-text-2)]"
+              className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] text-[var(--m3-text-2)]"
               style={{ backgroundColor: 'var(--m3-surface-high)' }}
             >
               <span>{att.name}</span>
               <button
                 type="button"
                 onClick={() => removeAttachment(att.id)}
-                aria-label="移除附件"
+                aria-label={t('sidepanel.composer.removeAttachment')}
                 className="inline-flex cursor-pointer items-center border-0 bg-transparent p-0 text-[var(--m3-text-3)] hover:text-[var(--m3-err)]"
               >
-                <X size={11} />
+                <X size={12} />
               </button>
             </span>
           ))}
         </div>
       ) : null}
 
-      <div
-        className="flex flex-col gap-1.5 rounded-[18px] px-2.5 pb-2 pt-2 transition-shadow focus-within:shadow-[inset_0_0_0_1.5px_var(--m3-primary)]"
-        style={{ backgroundColor: 'var(--m3-surface)' }}
-      >
-        <div className="tiptap-editor-host px-0.5">
-          <EditorContent editor={editor} />
-        </div>
+      {/* 输入 / 呼出快捷命令的锚点 Popover */}
+      <Popover.Root open={slashOpen} onOpenChange={setSlashOpen}>
+        <Popover.Anchor asChild>
+          <div
+            className="flex flex-col gap-2.5 rounded-[24px] pb-2 pl-4 pr-3 pt-3 transition-shadow focus-within:shadow-[inset_0_0_0_1.5px_var(--m3-primary)]"
+            style={{ backgroundColor: 'var(--m3-surface)' }}
+          >
+            <div className="tiptap-editor-host [&_.ProseMirror]:!text-[13px]">
+              <EditorContent editor={editor} />
+            </div>
 
-        <div className="flex items-center justify-between gap-1">
-          <div className="flex min-w-0 flex-1 items-center gap-1">
-            {/* Slash 快捷菜单 Popover */}
-            <Popover.Root open={slashOpen} onOpenChange={setSlashOpen}>
-              <Popover.Trigger asChild>
-                <button
-                  type="button"
-                  title="快捷指令"
-                  className="inline-flex h-6 shrink-0 cursor-pointer items-center rounded-full border-0 px-2 text-[11px] font-medium transition-colors hover:bg-[var(--m3-surface-highest)]"
-                  style={{
-                    backgroundColor: 'var(--m3-surface-high)',
-                    color: 'var(--m3-text-2)'
+            <div className="flex items-center justify-between gap-1">
+              <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                {/* 单模型直选胶囊 */}
+                <Popover.Root
+                  open={modelPopoverOpen}
+                  onOpenChange={(nextOpen) => {
+                    setModelPopoverOpen(nextOpen);
+                    if (!nextOpen) setModelSearch('');
                   }}
                 >
-                  /
-                </button>
-              </Popover.Trigger>
-              <Popover.Portal>
-                <Popover.Content
-                  side="top"
-                  align="start"
-                  sideOffset={8}
-                  className="z-50 max-h-64 w-[310px] overflow-y-auto rounded-[14px] p-2 outline-none"
-                  style={{
-                    backgroundColor: 'var(--m3-bg)',
-                    color: 'var(--m3-text)',
-                    border: '1px solid var(--m3-outline)',
-                    boxShadow: 'var(--m3-shadow-pop)'
-                  }}
-                >
-                  <div className="px-2 py-1 text-[10px] font-semibold text-[var(--m3-text-3)]">
-                    常用快捷指令 Shortcuts
-                  </div>
-                  {filteredShortcuts.length > 0 ? (
-                    filteredShortcuts.map((item) => {
-                      const domainStatus = checkShortcutDomainMatch(
-                        item,
-                        activeTabInfo?.domain
-                      );
-                      const stepCount = item.recordedSteps?.length ?? 0;
-                      return (
-                        <button
-                          key={item.id}
-                          type="button"
-                          onClick={() =>
-                            handleInsertSlashCommand(item.command, item.boundDomain)
-                          }
-                          className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-[9px] border-0 bg-transparent px-2 py-1.5 text-left text-[11.5px] text-[var(--m3-text)] hover:bg-[var(--m3-surface)]"
-                        >
-                          <span className="min-w-0 truncate">
-                            <span className="font-mono font-medium text-[var(--m3-primary)]">
-                              {item.command}
-                            </span>{' '}
-                            {item.title}
-                          </span>
-                          <span className="flex shrink-0 items-center gap-1">
-                            {stepCount > 0 ? (
-                              <span
-                                className="rounded-full px-1.5 py-0.5 text-[9.5px] font-medium"
-                                style={{
-                                  backgroundColor: 'var(--m3-primary-container)',
-                                  color: 'var(--m3-on-primary-container)'
-                                }}
-                              >
-                                {stepCount} 步
-                              </span>
-                            ) : null}
-                            {item.boundDomain ? (
-                              <span
-                                className="max-w-[92px] truncate rounded-full px-1.5 py-0.5 font-mono text-[9.5px]"
-                                style={{
-                                  backgroundColor: domainStatus.ok
-                                    ? 'var(--m3-ok-bg)'
-                                    : 'var(--m3-surface-high)',
-                                  color: domainStatus.ok
-                                    ? 'var(--m3-ok)'
-                                    : 'var(--m3-text-3)'
-                                }}
-                              >
-                                {item.boundDomain}
-                              </span>
-                            ) : null}
-                          </span>
-                        </button>
-                      );
-                    })
-                  ) : (
-                    <div className="px-2 py-1.5 text-[11px] text-[var(--m3-text-3)]">
-                      未匹配到可用快捷指令
-                    </div>
-                  )}
-
-                  <div className="mt-1 px-2 py-1 text-[10px] font-semibold text-[var(--m3-text-3)]">
-                    自动化与工作流
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSlashOpen(false);
-                      if (recordingWorkflow) {
-                        void stopWorkflowRecording();
-                      } else {
-                        void startWorkflowRecording();
-                      }
-                    }}
-                    className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-[9px] border-0 bg-transparent px-2 py-1.5 text-left text-[11.5px] text-[var(--m3-text)] hover:bg-[var(--m3-surface)]"
-                  >
-                    <span>Record workflow</span>
-                    <span
-                      className="text-[10px] font-medium"
+                  <Popover.Trigger asChild>
+                    <button
+                      type="button"
+                      title={`${activeProfile.name} · ${currentProviderName}`}
+                      className="inline-flex h-8 max-w-[144px] min-w-0 shrink cursor-pointer items-center gap-1 rounded-full border-0 px-2.5 text-[11.5px] font-medium transition-colors hover:bg-[var(--m3-surface-high)]"
                       style={{
-                        color: recordingWorkflow
-                          ? 'var(--m3-err)'
-                          : 'var(--m3-primary)'
+                        backgroundColor: 'var(--m3-bg)',
+                        color: 'var(--m3-text-2)'
                       }}
                     >
-                      {recordingWorkflow
-                        ? `停止录制 (${workflowRecordingState?.stepCount ?? 0} 步)`
-                        : '录制操作'}
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSlashOpen(false);
-                      openExtensionOptionsPage('security');
-                    }}
-                    className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-[9px] border-0 bg-transparent px-2 py-1.5 text-left text-[11.5px] text-[var(--m3-text)] hover:bg-[var(--m3-surface)]"
-                  >
-                    <span>Schedule task</span>
-                    <span className="text-[10px] text-[var(--m3-primary)]">
-                      定时任务
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSlashOpen(false);
-                      void exportRecordedGif();
-                    }}
-                    className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-[9px] border-0 bg-transparent px-2 py-1.5 text-left text-[11.5px] text-[var(--m3-text)] hover:bg-[var(--m3-surface)]"
-                  >
-                    <span>导出操作 GIF</span>
-                    <span className="text-[10px] text-[var(--m3-text-3)]">
-                      回放导出
-                    </span>
-                  </button>
-                </Popover.Content>
-              </Popover.Portal>
-            </Popover.Root>
+                      <span className="truncate">{currentModelDisplay}</span>
+                      <ChevronDown size={14} className="shrink-0 opacity-70" />
+                    </button>
+                  </Popover.Trigger>
+                  <Popover.Portal>
+                    <Popover.Content
+                      side="top"
+                      align="start"
+                      sideOffset={8}
+                      className="z-50 flex max-h-80 w-[300px] max-w-[calc(100vw-20px)] flex-col rounded-[16px] p-2 outline-none"
+                      style={{
+                        backgroundColor: 'var(--m3-bg)',
+                        color: 'var(--m3-text)',
+                        boxShadow: 'var(--m3-shadow-pop)'
+                      }}
+                    >
+                      {/* 顶部模型搜索栏 */}
+                      <div className="relative mb-1.5 shrink-0">
+                        <Search
+                          size={14}
+                          className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--m3-text-3)]"
+                        />
+                        <input
+                          type="text"
+                          value={modelSearch}
+                          onChange={(e) => setModelSearch(e.target.value)}
+                          placeholder={t('sidepanel.composer.searchModelPlaceholder')}
+                          className="h-8 w-full rounded-full border border-transparent pl-8 pr-3 text-[11.5px] outline-none focus:border-[var(--m3-primary)]"
+                          style={{
+                            backgroundColor: 'var(--m3-surface)',
+                            color: 'var(--m3-text)'
+                          }}
+                        />
+                      </div>
 
-            {/* 单模型直选胶囊 */}
-            <Popover.Root
-              open={modelPopoverOpen}
-              onOpenChange={(nextOpen) => {
-                setModelPopoverOpen(nextOpen);
-                if (!nextOpen) setModelSearch('');
-              }}
-            >
-              <Popover.Trigger asChild>
+                      {/* 已启用模型列表 */}
+                      <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto">
+                        {filteredModels.length > 0 ? (
+                          filteredModels.map((m) => {
+                            const isActive = m.key === currentModelKey;
+                            return (
+                              <button
+                                key={m.key}
+                                type="button"
+                                onClick={() => {
+                                  updateActiveProfileRole(
+                                    'navigator',
+                                    keyToModelRef(m.key)
+                                  );
+                                  setModelPopoverOpen(false);
+                                  showToast(
+                                    t('sidepanel.composer.toastModelSwitched', {
+                                      label: m.label
+                                    })
+                                  );
+                                }}
+                                className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-[10px] border-0 px-2.5 py-2 text-left text-[12px] hover:bg-[var(--m3-surface)]"
+                                style={{
+                                  backgroundColor: isActive
+                                    ? 'var(--m3-primary-container)'
+                                    : 'transparent',
+                                  color: isActive
+                                    ? 'var(--m3-on-primary-container)'
+                                    : 'var(--m3-text)'
+                                }}
+                              >
+                                <span className="min-w-0 truncate font-mono text-[11.5px] font-medium">
+                                  {m.modelId}
+                                </span>
+                                <span className="flex shrink-0 items-center gap-1.5 text-[11px]">
+                                  <span className="max-w-[78px] truncate opacity-75">
+                                    {m.providerName}
+                                  </span>
+                                  {m.supportsVision ? (
+                                    <span
+                                      title={t('sidepanel.composer.visionSupported')}
+                                      className="inline-flex items-center"
+                                      style={{ color: 'var(--m3-primary)' }}
+                                    >
+                                      <ImageIcon size={14} />
+                                    </span>
+                                  ) : (
+                                    <span
+                                      className="rounded px-1.5 py-0.5 text-[11px]"
+                                      style={{
+                                        backgroundColor: 'var(--m3-surface-high)',
+                                        color: 'var(--m3-text-3)'
+                                      }}
+                                    >
+                                      {t('sidepanel.composer.textOnly')}
+                                    </span>
+                                  )}
+                                  {isActive ? <Check size={14} /> : null}
+                                </span>
+                              </button>
+                            );
+                          })
+                        ) : (
+                          <div className="px-2 py-3 text-center text-[11.5px] text-[var(--m3-text-3)]">
+                            {modelOptions.length === 0
+                              ? t('sidepanel.composer.noEnabledModels')
+                              : t('sidepanel.composer.noMatchedModels')}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* 底部场景方案切换 */}
+                      <div
+                        className="mt-1.5 shrink-0 pt-2"
+                        style={{ borderTop: '1px solid var(--m3-outline)' }}
+                      >
+                        <div className="mb-1.5 flex items-center justify-between px-1">
+                          <span className="text-[11px] font-semibold text-[var(--m3-text-3)]">
+                            {t('sidepanel.composer.profilesTitle')}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              createProfile();
+                              setModelPopoverOpen(false);
+                              showToast(t('sidepanel.composer.toastProfileCreated'));
+                            }}
+                            className="cursor-pointer border-0 bg-transparent p-0 text-[11px] font-semibold text-[var(--m3-primary)]"
+                          >
+                            {t('sidepanel.composer.newProfile')}
+                          </button>
+                        </div>
+                        <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
+                          {profiles.map((p) => {
+                            const isActive = p.id === activeProfile.id;
+                            return (
+                              <button
+                                key={p.id}
+                                type="button"
+                                onClick={() => {
+                                  setActiveProfile(p.id);
+                                  showToast(
+                                    t('sidepanel.composer.toastProfileSwitched', {
+                                      name: p.name
+                                    })
+                                  );
+                                }}
+                                className="inline-flex h-7 shrink-0 cursor-pointer items-center rounded-full border-0 px-2.5 text-[11px] font-medium whitespace-nowrap"
+                                style={{
+                                  backgroundColor: isActive
+                                    ? 'var(--m3-primary-container)'
+                                    : 'var(--m3-surface)',
+                                  color: isActive
+                                    ? 'var(--m3-on-primary-container)'
+                                    : 'var(--m3-text-2)'
+                                }}
+                              >
+                                {p.name}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </Popover.Content>
+                  </Popover.Portal>
+                </Popover.Root>
+
+                {/* 权限模式快切胶囊 */}
                 <button
                   type="button"
-                  title={`${activeProfile.name} · ${currentProviderName}`}
-                  className="inline-flex h-6 max-w-[156px] min-w-0 shrink cursor-pointer items-center gap-1 rounded-full border-0 px-2 text-[10.5px] font-medium transition-colors hover:bg-[var(--m3-surface-highest)]"
-                  style={{
-                    backgroundColor: 'var(--m3-surface-high)',
-                    color: 'var(--m3-text-2)'
+                  onClick={() => {
+                    const next =
+                      activeProfile.permissionMode === 'ask' ? 'auto' : 'ask';
+                    setActiveProfilePermissionMode(next);
+                    showToast(
+                      next === 'auto'
+                        ? t('sidepanel.composer.toastPermissionAuto')
+                        : t('sidepanel.composer.toastPermissionAsk')
+                    );
                   }}
+                  className="inline-flex h-8 shrink-0 cursor-pointer items-center rounded-full border-0 px-2.5 text-[11.5px] font-medium whitespace-nowrap transition-colors"
+                  style={{
+                    backgroundColor:
+                      activeProfile.permissionMode === 'auto'
+                        ? 'var(--m3-ok-bg)'
+                        : 'var(--m3-bg)',
+                    color:
+                      activeProfile.permissionMode === 'auto'
+                        ? 'var(--m3-ok)'
+                        : 'var(--m3-text-2)'
+                  }}
+                  title={t('sidepanel.composer.permissionTitle')}
                 >
-                  <span className="truncate">{currentModelDisplay}</span>
-                  <ChevronDown size={11} className="shrink-0 opacity-70" />
+                  {activeProfile.permissionMode === 'auto'
+                    ? t('sidepanel.composer.permissionAuto')
+                    : t('sidepanel.composer.permissionAsk')}
                 </button>
-              </Popover.Trigger>
-              <Popover.Portal>
-                <Popover.Content
-                  side="top"
-                  align="start"
-                  sideOffset={8}
-                  className="z-50 flex max-h-80 w-[320px] flex-col rounded-[14px] p-2 outline-none"
+              </div>
+
+              <div className="flex shrink-0 items-center gap-0.5">
+                <M3Tooltip label={t('sidepanel.composer.captureTooltip')}>
+                  <button
+                    type="button"
+                    onClick={() => void capturePageAttachment()}
+                    aria-label={t('sidepanel.composer.captureAria')}
+                    className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-[var(--m3-text-2)] transition-colors hover:bg-[var(--m3-surface-high)] hover:text-[var(--m3-text)]"
+                  >
+                    <Camera size={18} />
+                  </button>
+                </M3Tooltip>
+
+                <M3Tooltip
+                  label={
+                    voiceListening
+                      ? t('sidepanel.composer.voiceTooltipActive')
+                      : t('sidepanel.composer.voiceTooltipIdle')
+                  }
+                >
+                  <button
+                    type="button"
+                    onClick={handleVoiceClick}
+                    aria-label={t('sidepanel.composer.voiceAria')}
+                    className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-[var(--m3-text-2)] transition-colors hover:bg-[var(--m3-surface-high)] hover:text-[var(--m3-text)]"
+                  >
+                    {voiceListening ? (
+                      <span className="inline-flex h-3.5 items-center gap-0.5">
+                        <span className="voice-bar" />
+                        <span className="voice-bar" />
+                        <span className="voice-bar" />
+                      </span>
+                    ) : (
+                      <Mic size={18} />
+                    )}
+                  </button>
+                </M3Tooltip>
+
+                <button
+                  type="button"
+                  onClick={handleSubmitOrStop}
+                  aria-label={
+                    isBusy
+                      ? t('sidepanel.composer.stopAria')
+                      : t('sidepanel.composer.sendAria')
+                  }
+                  className="ml-0.5 grid h-9 w-9 shrink-0 cursor-pointer place-items-center rounded-full border-0 transition-transform duration-150 active:scale-[0.92]"
                   style={{
-                    backgroundColor: 'var(--m3-bg)',
-                    color: 'var(--m3-text)',
-                    border: '1px solid var(--m3-outline)',
-                    boxShadow: 'var(--m3-shadow-pop)'
+                    backgroundColor: isBusy ? 'var(--m3-err)' : 'var(--m3-primary)',
+                    color: isBusy ? '#FFFFFF' : 'var(--m3-on-primary)'
                   }}
                 >
-                  {/* 顶部模型搜索栏 */}
-                  <div className="relative mb-1.5 shrink-0">
-                    <Search
-                      size={12}
-                      className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--m3-text-3)]"
-                    />
-                    <input
-                      type="text"
-                      value={modelSearch}
-                      onChange={(e) => setModelSearch(e.target.value)}
-                      placeholder="搜索已启用模型或服务商..."
-                      className="h-7.5 w-full rounded-full border border-transparent pl-7 pr-3 text-[11px] outline-none focus:border-[var(--m3-primary)]"
-                      style={{
-                        backgroundColor: 'var(--m3-surface)',
-                        color: 'var(--m3-text)'
-                      }}
-                    />
-                  </div>
+                  {isBusy ? (
+                    <svg
+                      width={14}
+                      height={14}
+                      viewBox="0 0 24 24"
+                      aria-hidden="true"
+                    >
+                      <rect
+                        x="6"
+                        y="6"
+                        width="12"
+                        height="12"
+                        rx="2.5"
+                        fill="currentColor"
+                      />
+                    </svg>
+                  ) : (
+                    <svg
+                      width={18}
+                      height={18}
+                      viewBox="0 0 24 24"
+                      aria-hidden="true"
+                      style={{ transform: 'rotate(-45deg) translate(1px, 0px)' }}
+                    >
+                      <path
+                        d="M4 19.2V14.4L11 12 4 9.6V4.8L20.4 12Z"
+                        fill="currentColor"
+                        stroke="currentColor"
+                        strokeWidth={1.6}
+                        strokeLinejoin="round"
+                      />
+                    </svg>
+                  )}
+                </button>
+              </div>
+            </div>
+          </div>
+        </Popover.Anchor>
 
-                  {/* 已启用模型列表 */}
-                  <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto">
-                    {filteredModels.length > 0 ? (
-                      filteredModels.map((m) => {
-                        const isActive = m.key === currentModelKey;
-                        return (
-                          <button
-                            key={m.key}
-                            type="button"
-                            onClick={() => {
-                              updateActiveProfileRole(
-                                'navigator',
-                                keyToModelRef(m.key)
-                              );
-                              setModelPopoverOpen(false);
-                              showToast(`已切换模型：${m.label}`);
-                            }}
-                            className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-[9px] border-0 px-2 py-1.5 text-left text-[11.5px] hover:bg-[var(--m3-surface)]"
-                            style={{
-                              backgroundColor: isActive
-                                ? 'var(--m3-primary-container)'
-                                : 'transparent',
-                              color: isActive
-                                ? 'var(--m3-on-primary-container)'
-                                : 'var(--m3-text)'
-                            }}
-                          >
-                            <span className="min-w-0 truncate font-mono text-[11px] font-medium">
-                              {m.modelId}
-                            </span>
-                            <span className="flex shrink-0 items-center gap-1.5 text-[10px]">
-                              <span className="max-w-[84px] truncate opacity-75">
-                                {m.providerName}
-                              </span>
-                              {m.supportsVision ? (
-                                <span
-                                  title="支持图片读取"
-                                  className="inline-flex items-center"
-                                  style={{ color: 'var(--m3-primary)' }}
-                                >
-                                  <ImageIcon size={12} />
-                                </span>
-                              ) : (
-                                <span
-                                  className="rounded px-1 py-0.5 text-[9.5px]"
-                                  style={{
-                                    backgroundColor: 'var(--m3-surface-high)',
-                                    color: 'var(--m3-text-3)'
-                                  }}
-                                >
-                                  仅文本
-                                </span>
-                              )}
-                              {isActive ? <Check size={11} /> : null}
-                            </span>
-                          </button>
-                        );
-                      })
-                    ) : (
-                      <div className="px-2 py-2 text-center text-[11px] text-[var(--m3-text-3)]">
-                        {modelOptions.length === 0
-                          ? '暂无已启用模型，请在配置中心开启服务商'
-                          : '未找到匹配的已启用模型'}
-                      </div>
-                    )}
-                  </div>
-
-                  {/* 底部紧凑场景方案单行胶囊切换 */}
-                  <div
-                    className="mt-1.5 shrink-0 pt-2"
-                    style={{ borderTop: '1px solid var(--m3-outline)' }}
+        <Popover.Portal>
+          <Popover.Content
+            side="top"
+            align="start"
+            sideOffset={8}
+            onOpenAutoFocus={(e) => e.preventDefault()}
+            className="z-50 max-h-64 w-[300px] max-w-[calc(100vw-20px)] overflow-y-auto rounded-[16px] p-2 outline-none"
+            style={{
+              backgroundColor: 'var(--m3-bg)',
+              color: 'var(--m3-text)',
+              boxShadow: 'var(--m3-shadow-pop)'
+            }}
+          >
+            <div className="px-2 py-1 text-[11px] font-semibold text-[var(--m3-text-3)]">
+              {t('sidepanel.composer.slashTitle')}
+            </div>
+            {filteredShortcuts.length > 0 ? (
+              filteredShortcuts.map((item) => {
+                const domainStatus = checkShortcutDomainMatch(
+                  item,
+                  activeTabInfo?.domain
+                );
+                const stepCount = item.recordedSteps?.length ?? 0;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() =>
+                      handleInsertSlashCommand(item.command, item.boundDomain)
+                    }
+                    className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-[10px] border-0 bg-transparent px-2.5 py-2 text-left text-[12px] text-[var(--m3-text)] hover:bg-[var(--m3-surface)]"
                   >
-                    <div className="mb-1 flex items-center justify-between px-1">
-                      <span className="text-[10px] font-semibold text-[var(--m3-text-3)]">
-                        场景方案
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          createProfile();
-                          setModelPopoverOpen(false);
-                          showToast('已创建并切换至新方案');
-                        }}
-                        className="cursor-pointer border-0 bg-transparent p-0 text-[10px] font-semibold text-[var(--m3-primary)]"
-                      >
-                        + 新建
-                      </button>
-                    </div>
-                    <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
-                      {profiles.map((p) => {
-                        const isActive = p.id === activeProfile.id;
-                        return (
-                          <button
-                            key={p.id}
-                            type="button"
-                            onClick={() => {
-                              setActiveProfile(p.id);
-                              showToast(`已切换方案：${p.name}`);
-                            }}
-                            className="inline-flex h-6 shrink-0 cursor-pointer items-center rounded-full border-0 px-2.5 text-[10.5px] font-medium whitespace-nowrap"
-                            style={{
-                              backgroundColor: isActive
-                                ? 'var(--m3-primary-container)'
-                                : 'var(--m3-surface)',
-                              color: isActive
-                                ? 'var(--m3-on-primary-container)'
-                                : 'var(--m3-text-2)'
-                            }}
-                          >
-                            {p.name}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                </Popover.Content>
-              </Popover.Portal>
-            </Popover.Root>
+                    <span className="min-w-0 truncate">
+                      <span className="font-mono font-medium text-[var(--m3-primary)]">
+                        {item.command}
+                      </span>{' '}
+                      {item.title}
+                    </span>
+                    <span className="flex shrink-0 items-center gap-1">
+                      {stepCount > 0 ? (
+                        <span
+                          className="rounded-full px-1.5 py-0.5 text-[11px] font-medium"
+                          style={{
+                            backgroundColor: 'var(--m3-primary-container)',
+                            color: 'var(--m3-on-primary-container)'
+                          }}
+                        >
+                          {t('sidepanel.composer.slashSteps', {
+                            count: stepCount
+                          })}
+                        </span>
+                      ) : null}
+                      {item.boundDomain ? (
+                        <span
+                          className="max-w-[92px] truncate rounded-full px-1.5 py-0.5 font-mono text-[11px]"
+                          style={{
+                            backgroundColor: domainStatus.ok
+                              ? 'var(--m3-ok-bg)'
+                              : 'var(--m3-surface-high)',
+                            color: domainStatus.ok
+                              ? 'var(--m3-ok)'
+                              : 'var(--m3-text-3)'
+                          }}
+                        >
+                          {item.boundDomain}
+                        </span>
+                      ) : null}
+                    </span>
+                  </button>
+                );
+              })
+            ) : (
+              <div className="px-2 py-1.5 text-[11.5px] text-[var(--m3-text-3)]">
+                {t('sidepanel.composer.slashEmpty')}
+              </div>
+            )}
 
-            {/* 权限模式快切胶囊 */}
+            <div className="mt-1 px-2 py-1 text-[11px] font-semibold text-[var(--m3-text-3)]">
+              {t('sidepanel.composer.slashAutomationTitle')}
+            </div>
             <button
               type="button"
               onClick={() => {
-                const next =
-                  activeProfile.permissionMode === 'ask' ? 'auto' : 'ask';
-                setActiveProfilePermissionMode(next);
-                showToast(
-                  next === 'auto' ? '已切换为自动托管' : '已切换为执行前询问'
-                );
+                setSlashOpen(false);
+                if (recordingWorkflow) {
+                  void stopWorkflowRecording();
+                } else {
+                  void startWorkflowRecording();
+                }
               }}
-              className="inline-flex h-6 shrink-0 cursor-pointer items-center rounded-full border-0 px-2 text-[10.5px] font-medium transition-colors"
-              style={{
-                backgroundColor:
-                  activeProfile.permissionMode === 'auto'
-                    ? 'var(--m3-ok-bg)'
-                    : 'var(--m3-surface-high)',
-                color:
-                  activeProfile.permissionMode === 'auto'
-                    ? 'var(--m3-ok)'
-                    : 'var(--m3-text-2)'
-              }}
-              title="切换执行权限模式"
+              className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-[10px] border-0 bg-transparent px-2.5 py-2 text-left text-[12px] text-[var(--m3-text)] hover:bg-[var(--m3-surface)]"
             >
-              {activeProfile.permissionMode === 'auto'
-                ? '自动托管'
-                : '执行前询问'}
+              <span>{t('sidepanel.composer.slashRecordLabel')}</span>
+              <span
+                className="text-[11px] font-medium"
+                style={{
+                  color: recordingWorkflow ? 'var(--m3-err)' : 'var(--m3-primary)'
+                }}
+              >
+                {recordingWorkflow
+                  ? t('sidepanel.composer.slashRecordActive', {
+                      count: workflowRecordingState?.stepCount ?? 0
+                    })
+                  : t('sidepanel.composer.slashRecordIdle')}
+              </span>
             </button>
-          </div>
-
-          <div className="flex shrink-0 items-center gap-1">
-            <M3Tooltip label="附加当前页截屏">
-              <button
-                type="button"
-                onClick={() => void capturePageAttachment()}
-                aria-label="附加截屏"
-                className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-[var(--m3-text-2)] hover:bg-[var(--m3-surface-high)] hover:text-[var(--m3-text)]"
-              >
-                <Camera size={14} />
-              </button>
-            </M3Tooltip>
-
-            <M3Tooltip label={voiceListening ? '点击完成转写' : '语音听写'}>
-              <button
-                type="button"
-                onClick={handleVoiceClick}
-                aria-label="语音听写"
-                className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-[var(--m3-text-2)] hover:bg-[var(--m3-surface-high)] hover:text-[var(--m3-text)]"
-              >
-                {voiceListening ? (
-                  <span className="inline-flex h-3 items-center gap-0.5">
-                    <span className="voice-bar" />
-                    <span className="voice-bar" />
-                    <span className="voice-bar" />
-                  </span>
-                ) : (
-                  <Mic size={14} />
-                )}
-              </button>
-            </M3Tooltip>
-
             <button
               type="button"
-              onClick={handleSubmitOrStop}
-              aria-label={isBusy ? '停止当前任务' : '发送消息'}
-              className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border-0 transition-transform hover:scale-105"
-              style={{
-                backgroundColor: isBusy
-                  ? 'var(--m3-err)'
-                  : 'var(--m3-primary)',
-                color: isBusy ? '#FFFFFF' : 'var(--m3-on-primary)'
+              onClick={() => {
+                setSlashOpen(false);
+                openExtensionOptionsPage('security');
               }}
+              className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-[10px] border-0 bg-transparent px-2.5 py-2 text-left text-[12px] text-[var(--m3-text)] hover:bg-[var(--m3-surface)]"
             >
-              {isBusy ? <Square size={11} fill="currentColor" /> : <Send size={13} />}
+              <span>{t('sidepanel.composer.slashScheduleLabel')}</span>
+              <span className="text-[11px] text-[var(--m3-primary)]">
+                {t('sidepanel.composer.slashScheduleAction')}
+              </span>
             </button>
-          </div>
-        </div>
-      </div>
+            <button
+              type="button"
+              onClick={() => {
+                setSlashOpen(false);
+                void exportRecordedGif();
+              }}
+              className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-[10px] border-0 bg-transparent px-2.5 py-2 text-left text-[12px] text-[var(--m3-text)] hover:bg-[var(--m3-surface)]"
+            >
+              <span>{t('sidepanel.composer.slashGifLabel')}</span>
+              <span className="text-[11px] text-[var(--m3-text-3)]">
+                {t('sidepanel.composer.slashGifAction')}
+              </span>
+            </button>
+          </Popover.Content>
+        </Popover.Portal>
+      </Popover.Root>
     </div>
   );
 });

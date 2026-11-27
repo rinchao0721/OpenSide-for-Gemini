@@ -1,10 +1,14 @@
+import { useState } from 'react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import {
   Check,
+  ChevronDown,
   History,
+  Languages,
   Loader2,
   Minimize2,
   Moon,
+  MoreHorizontal,
   Plus,
   Settings,
   SlidersHorizontal,
@@ -13,9 +17,13 @@ import {
 } from 'lucide-react';
 import { GeminiLogo } from '../../components/GeminiLogo';
 import { M3Tooltip } from '../../components/M3Tooltip';
+import { useT } from '../../i18n';
 import { openExtensionOptionsPage } from '../../lib/chrome';
 import { useSessionStore } from '../../stores/sessionStore';
-import { useSettingsStore } from '../../stores/settingsStore';
+import {
+  useSettingsStore,
+  type UiLanguagePreference
+} from '../../stores/settingsStore';
 
 interface SidepanelHeaderProps {
   drawerOpen: boolean;
@@ -30,22 +38,31 @@ export function SidepanelHeader({
   onToggleDrawer,
   onToggleToolsDrawer
 }: SidepanelHeaderProps) {
+  const { t } = useT();
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [langExpanded, setLangExpanded] = useState(false);
+
   const themeMode = useSettingsStore((s) => s.themeMode);
   const toggleThemeMode = useSettingsStore((s) => s.toggleThemeMode);
+  const uiLanguage = useSettingsStore((s) => s.uiLanguage);
+  const setUiLanguage = useSettingsStore((s) => s.setUiLanguage);
   const developerMode = useSettingsStore((s) => s.developerMode);
   const bridgeRuntime = useSettingsStore((s) => s.bridgeRuntime);
 
   const clientCount = bridgeRuntime.connectedClients.length;
-  const mcpBadgeText =
+  const mcpStatusText =
     !bridgeRuntime.nativePermissionGranted && !bridgeRuntime.nativeMessagingReady
-      ? 'MCP 未启用'
+      ? t('sidepanel.header.mcpNotEnabled')
       : !bridgeRuntime.nativeMessagingReady
-        ? 'MCP 未连接'
+        ? t('sidepanel.header.mcpDisconnected')
         : !bridgeRuntime.wsListening
-          ? '本地宿主在线'
+          ? t('sidepanel.header.mcpHostOnline')
           : clientCount > 0
-            ? `MCP · ${clientCount} 已连接`
-            : 'MCP 服务已监听';
+            ? t('sidepanel.header.mcpConnectedCount', { n: clientCount })
+            : t('sidepanel.header.mcpListening');
+
+  const showMcpShortText =
+    bridgeRuntime.nativePermissionGranted && !bridgeRuntime.nativeMessagingReady;
 
   const mcpDotColor =
     bridgeRuntime.nativeMessagingReady && bridgeRuntime.wsListening
@@ -62,105 +79,71 @@ export function SidepanelHeader({
   const createNewSession = useSessionStore((s) => s.createNewSession);
   const compactActiveSession = useSessionStore((s) => s.compactActiveSession);
 
+  const currentLangLabel =
+    uiLanguage === 'zh'
+      ? t('common.language.zh')
+      : uiLanguage === 'en'
+        ? t('common.language.en')
+        : t('common.language.system');
+
+  const languageOptions: { value: UiLanguagePreference; label: string }[] = [
+    { value: 'system', label: t('common.language.system') },
+    { value: 'zh', label: t('common.language.zh') },
+    { value: 'en', label: t('common.language.en') }
+  ];
+
   return (
     <header
-      className="relative z-20 flex shrink-0 items-center justify-between gap-1.5 px-3 py-2.5"
-      style={{
-        backgroundColor: 'var(--m3-bg)',
-        borderBottom: '1px solid var(--m3-outline)'
-      }}
+      className="relative z-20 flex shrink-0 items-center justify-between gap-2 py-2.5 pl-3.5 pr-2"
+      style={{ backgroundColor: 'var(--m3-bg)' }}
     >
-      <div className="flex min-w-0 items-center gap-1.5">
-        <GeminiLogo size={16} />
-        <span className="text-[13.5px] font-semibold text-[var(--m3-text)]">
-          OpenSide
+      <div className="flex min-w-0 items-center gap-2">
+        <GeminiLogo size={18} />
+        <span className="text-[14px] font-semibold text-[var(--m3-text)]">
+          {t('common.appName')}
         </span>
 
-        <M3Tooltip label="打开 MCP 桥接设置">
+        <M3Tooltip label={t('sidepanel.header.mcpTooltip', { status: mcpStatusText })}>
           <button
             type="button"
             onClick={() => openExtensionOptionsPage('mcp')}
-            className="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border-0 px-2 py-0.5 text-[10.5px] font-medium transition-colors hover:bg-[var(--m3-surface-high)]"
-            style={{
-              backgroundColor: 'var(--m3-surface)',
-              color: 'var(--m3-text-2)'
-            }}
+            aria-label={t('sidepanel.header.mcpTooltip', { status: mcpStatusText })}
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border-0 bg-transparent px-1.5 py-1 text-[11px] font-medium text-[var(--m3-text-2)] transition-colors hover:bg-[var(--m3-surface-high)]"
           >
             <span
-              className="h-1.5 w-1.5 rounded-full"
+              className="h-1.5 w-1.5 shrink-0 rounded-full"
               style={{ backgroundColor: mcpDotColor }}
             />
-            <span>{mcpBadgeText}</span>
+            {showMcpShortText ? (
+              <span className="whitespace-nowrap">
+                {t('sidepanel.header.mcpDisconnectedShort')}
+              </span>
+            ) : null}
           </button>
         </M3Tooltip>
       </div>
 
       <div className="flex shrink-0 items-center gap-0.5">
-        <M3Tooltip label={compactingSession ? '正在压缩摘要...' : '压缩摘要（精简上下文）'}>
+        <M3Tooltip label={t('sidepanel.header.newChat')}>
           <button
             type="button"
-            disabled={compactingSession || agentRunning}
-            onClick={() => void compactActiveSession()}
-            aria-label="压缩会话摘要"
-            className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-[var(--m3-text-2)] transition-colors hover:bg-[var(--m3-surface-high)] hover:text-[var(--m3-text)] disabled:cursor-not-allowed disabled:opacity-45"
+            onClick={createNewSession}
+            aria-label={t('sidepanel.header.newChat')}
+            className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-[var(--m3-text-2)] transition-colors hover:bg-[var(--m3-surface-high)] hover:text-[var(--m3-text)]"
           >
-            {compactingSession ? (
-              <Loader2 size={13} className="animate-spin text-[var(--m3-primary)]" />
-            ) : (
-              <Minimize2 size={13} />
-            )}
-          </button>
-        </M3Tooltip>
-
-        {developerMode ? (
-          <M3Tooltip label="工具调试台">
-            <button
-              type="button"
-              onClick={onToggleToolsDrawer}
-              aria-label="工具调试台"
-              className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border-0 transition-colors"
-              style={{
-                backgroundColor: toolsDrawerOpen
-                  ? 'var(--m3-primary-container)'
-                  : 'transparent',
-                color: toolsDrawerOpen
-                  ? 'var(--m3-on-primary-container)'
-                  : 'var(--m3-text-2)'
-              }}
-            >
-              <Wrench size={14} />
-            </button>
-          </M3Tooltip>
-        ) : null}
-
-        <M3Tooltip label="快捷 Profile 与审批抽屉">
-          <button
-            type="button"
-            onClick={onToggleDrawer}
-            aria-label="快捷配置抽屉"
-            className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border-0 transition-colors"
-            style={{
-              backgroundColor: drawerOpen
-                ? 'var(--m3-primary-container)'
-                : 'transparent',
-              color: drawerOpen
-                ? 'var(--m3-on-primary-container)'
-                : 'var(--m3-text-2)'
-            }}
-          >
-            <SlidersHorizontal size={14} />
+            <Plus size={18} />
           </button>
         </M3Tooltip>
 
         <DropdownMenu.Root>
-          <M3Tooltip label="会话历史">
+          <M3Tooltip label={t('sidepanel.header.history')}>
             <DropdownMenu.Trigger asChild>
               <button
                 type="button"
-                aria-label="会话历史"
-                className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-[var(--m3-text-2)] transition-colors hover:bg-[var(--m3-surface-high)] hover:text-[var(--m3-text)]"
+                aria-label={t('sidepanel.header.history')}
+                className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-[var(--m3-text-2)] transition-colors hover:bg-[var(--m3-surface-high)] hover:text-[var(--m3-text)]"
               >
-                <History size={14} />
+                <History size={18} />
               </button>
             </DropdownMenu.Trigger>
           </M3Tooltip>
@@ -169,16 +152,15 @@ export function SidepanelHeader({
             <DropdownMenu.Content
               align="end"
               sideOffset={6}
-              className="z-50 w-60 rounded-[14px] p-1.5 outline-none"
+              className="z-50 w-64 rounded-[14px] p-1.5 outline-none"
               style={{
                 backgroundColor: 'var(--m3-bg)',
                 color: 'var(--m3-text)',
-                border: '1px solid var(--m3-outline)',
                 boxShadow: 'var(--m3-shadow-pop)'
               }}
             >
-              <div className="px-2 py-1 text-[10px] font-semibold tracking-wide text-[var(--m3-text-3)]">
-                近期会话
+              <div className="px-2.5 py-1 text-[11px] font-semibold tracking-wide text-[var(--m3-text-3)]">
+                {t('sidepanel.header.recentSessions')}
               </div>
               {sessions.map((sess) => {
                 const isActive = sess.id === activeSessionId;
@@ -186,7 +168,7 @@ export function SidepanelHeader({
                   <DropdownMenu.Item
                     key={sess.id}
                     onSelect={() => selectSession(sess.id)}
-                    className="flex cursor-pointer select-none items-center justify-between gap-2 rounded-[9px] px-2 py-1.5 text-[11.5px] outline-none data-[highlighted]:bg-[var(--m3-surface)]"
+                    className="flex cursor-pointer select-none items-center justify-between gap-2 rounded-[10px] px-2.5 py-2 text-[12.5px] outline-none data-[highlighted]:bg-[var(--m3-surface)]"
                     style={{
                       backgroundColor: isActive
                         ? 'var(--m3-primary-container)'
@@ -198,10 +180,12 @@ export function SidepanelHeader({
                   >
                     <span className="truncate font-medium">{sess.title}</span>
                     {isActive ? (
-                      <Check size={13} className="shrink-0" />
+                      <Check size={14} className="shrink-0" />
                     ) : (
-                      <span className="shrink-0 text-[10px] text-[var(--m3-text-3)]">
-                        {sess.messages.length} 条
+                      <span className="shrink-0 text-[11px] text-[var(--m3-text-3)]">
+                        {t('sidepanel.header.messageCount', {
+                          n: sess.messages.length
+                        })}
                       </span>
                     )}
                   </DropdownMenu.Item>
@@ -211,38 +195,226 @@ export function SidepanelHeader({
           </DropdownMenu.Portal>
         </DropdownMenu.Root>
 
-        <M3Tooltip label="新建对话">
-          <button
-            type="button"
-            onClick={createNewSession}
-            aria-label="新建对话"
-            className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-[var(--m3-text-2)] transition-colors hover:bg-[var(--m3-surface-high)] hover:text-[var(--m3-text)]"
-          >
-            <Plus size={15} />
-          </button>
-        </M3Tooltip>
+        <DropdownMenu.Root
+          open={moreOpen}
+          onOpenChange={(nextOpen) => {
+            setMoreOpen(nextOpen);
+            if (!nextOpen) setLangExpanded(false);
+          }}
+        >
+          <M3Tooltip label={t('sidepanel.header.more')}>
+            <DropdownMenu.Trigger asChild>
+              <button
+                type="button"
+                aria-label={t('sidepanel.header.more')}
+                className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border-0 text-[var(--m3-text-2)] transition-colors hover:bg-[var(--m3-surface-high)] hover:text-[var(--m3-text)]"
+                style={{
+                  backgroundColor:
+                    moreOpen || drawerOpen || toolsDrawerOpen
+                      ? 'var(--m3-surface-high)'
+                      : 'transparent'
+                }}
+              >
+                <MoreHorizontal size={18} />
+              </button>
+            </DropdownMenu.Trigger>
+          </M3Tooltip>
 
-        <M3Tooltip label={themeMode === 'light' ? '切换到深色模式' : '切换到浅色模式'}>
-          <button
-            type="button"
-            onClick={toggleThemeMode}
-            aria-label="切换主题"
-            className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-[var(--m3-text-2)] transition-colors hover:bg-[var(--m3-surface-high)] hover:text-[var(--m3-text)]"
-          >
-            {themeMode === 'light' ? <Moon size={14} /> : <Sun size={14} />}
-          </button>
-        </M3Tooltip>
+          <DropdownMenu.Portal>
+            <DropdownMenu.Content
+              align="end"
+              sideOffset={6}
+              className="z-50 w-56 max-w-[calc(100vw-20px)] rounded-[14px] p-1.5 outline-none"
+              style={{
+                backgroundColor: 'var(--m3-bg)',
+                color: 'var(--m3-text)',
+                boxShadow: 'var(--m3-shadow-pop)'
+              }}
+            >
+              <DropdownMenu.Item
+                disabled={compactingSession || agentRunning}
+                onSelect={() => void compactActiveSession()}
+                className="flex cursor-pointer select-none items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-[12.5px] outline-none data-[disabled]:cursor-not-allowed data-[disabled]:opacity-45 data-[highlighted]:bg-[var(--m3-surface)]"
+              >
+                {compactingSession ? (
+                  <Loader2
+                    size={16}
+                    className="shrink-0 animate-spin text-[var(--m3-primary)]"
+                  />
+                ) : (
+                  <Minimize2
+                    size={16}
+                    className="shrink-0 text-[var(--m3-text-2)]"
+                  />
+                )}
+                <span className="truncate">
+                  {compactingSession
+                    ? t('sidepanel.header.compacting')
+                    : t('sidepanel.header.compactContext')}
+                </span>
+              </DropdownMenu.Item>
 
-        <M3Tooltip label="打开完整设置中心">
-          <button
-            type="button"
-            onClick={openExtensionOptionsPage}
-            aria-label="打开完整设置"
-            className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-[var(--m3-text-2)] transition-colors hover:bg-[var(--m3-surface-high)] hover:text-[var(--m3-text)]"
-          >
-            <Settings size={14} />
-          </button>
-        </M3Tooltip>
+              <DropdownMenu.Item
+                onSelect={onToggleDrawer}
+                className="flex cursor-pointer select-none items-center justify-between gap-2 rounded-[10px] px-2.5 py-2 text-[12.5px] outline-none data-[highlighted]:bg-[var(--m3-surface)]"
+                style={{
+                  backgroundColor: drawerOpen
+                    ? 'var(--m3-primary-container)'
+                    : undefined,
+                  color: drawerOpen
+                    ? 'var(--m3-on-primary-container)'
+                    : 'var(--m3-text)'
+                }}
+              >
+                <span className="flex min-w-0 items-center gap-2.5">
+                  <SlidersHorizontal
+                    size={16}
+                    className="shrink-0"
+                    style={{
+                      color: drawerOpen
+                        ? 'var(--m3-on-primary-container)'
+                        : 'var(--m3-text-2)'
+                    }}
+                  />
+                  <span className="truncate">
+                    {t('sidepanel.header.quickSettings')}
+                  </span>
+                </span>
+                {drawerOpen ? <Check size={14} className="shrink-0" /> : null}
+              </DropdownMenu.Item>
+
+              {developerMode ? (
+                <DropdownMenu.Item
+                  onSelect={onToggleToolsDrawer}
+                  className="flex cursor-pointer select-none items-center justify-between gap-2 rounded-[10px] px-2.5 py-2 text-[12.5px] outline-none data-[highlighted]:bg-[var(--m3-surface)]"
+                  style={{
+                    backgroundColor: toolsDrawerOpen
+                      ? 'var(--m3-primary-container)'
+                      : undefined,
+                    color: toolsDrawerOpen
+                      ? 'var(--m3-on-primary-container)'
+                      : 'var(--m3-text)'
+                  }}
+                >
+                  <span className="flex min-w-0 items-center gap-2.5">
+                    <Wrench
+                      size={16}
+                      className="shrink-0"
+                      style={{
+                        color: toolsDrawerOpen
+                          ? 'var(--m3-on-primary-container)'
+                          : 'var(--m3-text-2)'
+                      }}
+                    />
+                    <span className="truncate">
+                      {t('sidepanel.header.toolsDebugger')}
+                    </span>
+                  </span>
+                  {toolsDrawerOpen ? (
+                    <Check size={14} className="shrink-0" />
+                  ) : null}
+                </DropdownMenu.Item>
+              ) : null}
+
+              <DropdownMenu.Separator
+                className="mx-2 my-1 h-px"
+                style={{ backgroundColor: 'var(--m3-outline)' }}
+              />
+
+              <DropdownMenu.Item
+                onSelect={toggleThemeMode}
+                className="flex cursor-pointer select-none items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-[12.5px] outline-none data-[highlighted]:bg-[var(--m3-surface)]"
+              >
+                {themeMode === 'light' ? (
+                  <Moon size={16} className="shrink-0 text-[var(--m3-text-2)]" />
+                ) : (
+                  <Sun size={16} className="shrink-0 text-[var(--m3-text-2)]" />
+                )}
+                <span className="truncate">
+                  {themeMode === 'light'
+                    ? t('common.theme.dark')
+                    : t('common.theme.light')}
+                </span>
+              </DropdownMenu.Item>
+
+              <DropdownMenu.Item
+                onSelect={(e) => {
+                  e.preventDefault();
+                  setLangExpanded((v) => !v);
+                }}
+                className="flex cursor-pointer select-none items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-[12.5px] outline-none data-[highlighted]:bg-[var(--m3-surface)]"
+                style={{
+                  backgroundColor: langExpanded ? 'var(--m3-surface)' : undefined
+                }}
+              >
+                <Languages
+                  size={16}
+                  className="shrink-0 text-[var(--m3-text-2)]"
+                />
+                <span className="truncate">{t('common.language.label')}</span>
+                <span className="ml-auto shrink-0 text-[11px] text-[var(--m3-text-3)]">
+                  {currentLangLabel}
+                </span>
+                <ChevronDown
+                  size={14}
+                  className="shrink-0 text-[var(--m3-text-3)] transition-transform duration-150"
+                  style={{
+                    transform: langExpanded ? 'rotate(180deg)' : 'rotate(0deg)'
+                  }}
+                />
+              </DropdownMenu.Item>
+
+              {langExpanded ? (
+                <DropdownMenu.RadioGroup
+                  value={uiLanguage}
+                  onValueChange={(val) =>
+                    setUiLanguage(val as UiLanguagePreference)
+                  }
+                >
+                  {languageOptions.map((opt) => {
+                    const selected = uiLanguage === opt.value;
+                    return (
+                      <DropdownMenu.RadioItem
+                        key={opt.value}
+                        value={opt.value}
+                        className="flex cursor-pointer select-none items-center justify-between gap-2 rounded-[10px] py-1.5 pl-9 pr-2.5 text-[12px] outline-none data-[highlighted]:bg-[var(--m3-surface)]"
+                        style={{
+                          color: selected
+                            ? 'var(--m3-primary)'
+                            : 'var(--m3-text)',
+                          fontWeight: selected ? 600 : 400
+                        }}
+                      >
+                        <span>{opt.label}</span>
+                        <DropdownMenu.ItemIndicator>
+                          <Check size={14} className="shrink-0" />
+                        </DropdownMenu.ItemIndicator>
+                      </DropdownMenu.RadioItem>
+                    );
+                  })}
+                </DropdownMenu.RadioGroup>
+              ) : null}
+
+              <DropdownMenu.Separator
+                className="mx-2 my-1 h-px"
+                style={{ backgroundColor: 'var(--m3-outline)' }}
+              />
+
+              <DropdownMenu.Item
+                onSelect={() => openExtensionOptionsPage()}
+                className="flex cursor-pointer select-none items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-[12.5px] outline-none data-[highlighted]:bg-[var(--m3-surface)]"
+              >
+                <Settings
+                  size={16}
+                  className="shrink-0 text-[var(--m3-text-2)]"
+                />
+                <span className="truncate">
+                  {t('sidepanel.header.allSettings')}
+                </span>
+              </DropdownMenu.Item>
+            </DropdownMenu.Content>
+          </DropdownMenu.Portal>
+        </DropdownMenu.Root>
       </div>
     </header>
   );
