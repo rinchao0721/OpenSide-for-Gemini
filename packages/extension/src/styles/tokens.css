@@ -1,0 +1,58 @@
+/* Material Design 3 双主题颜色系统（零渐变、零紫色） */
+[data-gemini-mode="light"] {
+  --m3-bg: #FFFFFF;
+  --m3-surface-low: #F8FAFD;
+  --m3-surface: #F0F4F9;
+  --m3-surface-high: #E9EEF6;
+  --m3-surface-highest: #DDE3EA;
+  --m3-outline: rgba(31, 31, 31, 0.10);
+  --m3-text: #1F1F1F;
+  --m3-text-2: #444746;
+  --m3-text-3: #747775;
+  --m3-primary: #0B57D0;
+  --m3-primary-hover: #0842A0;
+  --m3-primary-container: #D3E3FD;
+  --m3-on-primary-container: #041E49;
+  --m3-on-primary: #FFFFFF;
+  --m3-star: #1A73E8;
+  --m3-tab-group: #1A73E8;
+  --m3-tab-group-text: #FFFFFF;
+  --m3-ok: #146C2E;
+  --m3-ok-bg: #E6F4EA;
+  --m3-warn: #B06000;
+  --m3-warn-bg: #FEF7E0;
+  --m3-err: #B3261E;
+  --m3-err-bg: #FCE8E6;
+  --m3-shadow-pop: 0 8px 24px rgba(31, 31, 31, 0.12);
+  --m3-shadow-shell: 0 6px 24px rgba(31, 31, 31, 0.08);
+  --m3-scrim: rgba(31, 31, 31, 0.24);
+}
+
+[data-gemini-mode="dark"] {
+  --m3-bg: #131314;
+  --m3-surface-low: #191A1C;
+  --m3-surface: #1E1F20;
+  --m3-surface-high: #282A2C;
+  --m3-surface-highest: #333537;
+  --m3-outline: rgba(227, 227, 227, 0.10);
+  --m3-text: #E3E3E3;
+  --m3-text-2: #C4C7C5;
+  --m3-text-3: #8E918F;
+  --m3-primary: #A8C7FA;
+  --m3-primary-hover: #D3E3FD;
+  --m3-primary-container: #0842A0;
+  --m3-on-primary-container: #D3E3FD;
+  --m3-on-primary: #041E49;
+  --m3-star: #A8C7FA;
+  --m3-tab-group: #8AB4F8;
+  --m3-tab-group-text: #041E49;
+  --m3-ok: #81C995;
+  --m3-ok-bg: rgba(129, 201, 149, 0.14);
+  --m3-warn: #FDD663;
+  --m3-warn-bg: rgba(253, 214, 99, 0.14);
+  --m3-err: #F28B82;
+  --m3-err-bg: rgba(242, 139, 130, 0.14);
+  --m3-shadow-pop: 0 10px 28px rgba(0, 0, 0, 0.45);
+  --m3-shadow-shell: 0 10px 30px rgba(0, 0, 0, 0.35);
+  --m3-scrim: rgba(0, 0, 0, 0.45);
+}

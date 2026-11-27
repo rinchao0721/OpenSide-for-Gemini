@@ -1,0 +1,113 @@
+@import "tailwindcss";
+@import "./tokens.css";
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background-color: var(--m3-bg);
+  color: var(--m3-text);
+  font-family: "Google Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+button,
+input,
+textarea,
+select {
+  font-family: inherit;
+}
+
+/* 细滚动条与克制表面分层 */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--m3-surface-highest) transparent;
+}
+
+@keyframes timeline-block-enter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes voice-wave {
+  0%,
+  100% {
+    transform: scaleY(0.45);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.msg-enter {
+  animation: timeline-block-enter 0.2s ease;
+}
+
+.voice-bar {
+  width: 2px;
+  height: 10px;
+  border-radius: 2px;
+  background: var(--m3-primary);
+  animation: voice-wave 0.65s ease-in-out infinite;
+}
+
+.voice-bar:nth-child(2) {
+  animation-delay: 0.15s;
+}
+
+.voice-bar:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+/* Tiptap 编辑器样式 */
+.tiptap-editor-host .ProseMirror {
+  outline: none;
+  min-height: 22px;
+  max-height: 88px;
+  overflow-y: auto;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--m3-text);
+  word-break: break-word;
+}
+
+.tiptap-editor-host .ProseMirror p {
+  margin: 0;
+}
+
+.tiptap-editor-host .ProseMirror p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  float: left;
+  color: var(--m3-text-3);
+  pointer-events: none;
+  height: 0;
+}
+
+/* 折叠面板动画 */
+.tl-body-wrap {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 0.2s cubic-bezier(0.19, 1, 0.22, 1);
+}
+
+.tl-body-wrap[data-open="true"] {
+  grid-template-rows: 1fr;
+}
+
+.tl-body-inner {
+  overflow: hidden;
+}
