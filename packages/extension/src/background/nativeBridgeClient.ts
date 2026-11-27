@@ -9,10 +9,13 @@ import {
   type BrowserToolName,
   type CliStreamChunkEvent,
   type ExtensionRuntimeMessage,
+  type ExternalMcpPermissionItem,
   type ExternalMcpToolDescriptor,
   type HostToBridgeMessage,
   type McpBridgeStatus,
   type McpServerEntry,
+  type PermissionDecision,
+  type PermissionRequest,
   type ToolDefinition,
   type ToolExecutionRequest,
   type ToolExecutionResult
@@ -22,7 +25,10 @@ import { toolRegistry } from '../engine/toolRegistry';
 
 const DEFAULT_CHUNK_TTL_MS = 30_000;
 const DEFAULT_RPC_TIMEOUT_MS = 15_000;
-const EXTERNAL_TOOL_CALL_TIMEOUT_MS = 65_000;
+const EXTERNAL_TOOL_CALL_TIMEOUT_MS = 75_000;
+export const MCP_PERMISSION_WAIT_TIMEOUT_MS = 60_000;
+export const MCP_PERMISSION_NOTIFICATION_PREFIX = 'gemini_mcp_perm::';
+export const MAX_PAIRING_ATTEMPTS = 5;
 const EXTERNAL_TOOLS_CACHE_TTL_MS = 5_000;
 const DEFAULT_RECONNECT_BASE_MS = 1_000;
 const DEFAULT_RECONNECT_MAX_MS = 16_000;
@@ -370,6 +376,8 @@ export class NativeBridgeClient {
   private readonly chunkAssembler = new BridgeChunkAssembler();
   private readonly pendingRpcs = new Map<string, PendingRpcEntry<HostToBridgeMessage>>();
   private readonly pendingPairings = new Map<string, BridgePairingRequest>();
+  private readonly pairingFailureCounts = new Map<string, number>();
+  private readonly rejectedByAttempts = new Set<string>();
   private readonly cliRunListeners = new Map<
     string,
     (event: CliStreamChunkEvent) => void
@@ -378,6 +386,16 @@ export class NativeBridgeClient {
   private readonly abortedPendingCliRuns = new Set<string>();
   private readonly stateListeners = new Set<(state: BridgeRuntimeState) => void>();
   private readonly externalToolCache = new Map<string, CachedExternalTool>();
+  private readonly pendingMcpPermissions = new Map<
+    string,
+    {
+      clientName: string;
+      permissionRequest: PermissionRequest;
+      notificationId: string;
+      timer: ReturnType<typeof setTimeout>;
+      resolve: (decision: PermissionDecision) => void;
+    }
+  >();
 
   private port: chrome.runtime.Port | null = null;
   private nativePermissionGranted = false;
@@ -611,6 +629,12 @@ export class NativeBridgeClient {
     );
   }
 
+  wasPairingRejectedForAttempts(requestId: string): boolean {
+    const normalizedId = requestId.trim();
+    if (!normalizedId) return false;
+    return this.rejectedByAttempts.has(normalizedId);
+  }
+
   resolvePairingDecision(
     requestId: string,
     approved: boolean,
@@ -631,9 +655,32 @@ export class NativeBridgeClient {
         !inputCode ||
         !constantTimeEqual(normalizePairCode(pending.pairCode), inputCode)
       ) {
+        if (pending) {
+          const nextCount = (this.pairingFailureCounts.get(normalizedId) ?? 0) + 1;
+          this.pairingFailureCounts.set(normalizedId, nextCount);
+          if (nextCount >= MAX_PAIRING_ATTEMPTS) {
+            this.rejectedByAttempts.add(normalizedId);
+            this.pairingFailureCounts.delete(normalizedId);
+            this.postToHost({
+              type: 'BRIDGE_PAIRING_DECISION',
+              requestId: normalizedId,
+              approved: false
+            });
+            this.pendingPairings.delete(normalizedId);
+            this.runtimeState = {
+              ...this.runtimeState,
+              pendingPairings: this.runtimeState.pendingPairings.filter(
+                (item) => item.requestId !== normalizedId
+              )
+            };
+            this.emitStateUpdate();
+          }
+        }
         return false;
       }
     }
+    this.pairingFailureCounts.delete(normalizedId);
+    this.rejectedByAttempts.delete(normalizedId);
     const sent = this.postToHost({
       type: 'BRIDGE_PAIRING_DECISION',
       requestId: normalizedId,
@@ -697,7 +744,6 @@ export class NativeBridgeClient {
       modelId: string;
       prompt: string;
       systemPrompt?: string;
-      cwd?: string;
     },
     onEvent: (event: CliStreamChunkEvent) => void
   ): void {
@@ -754,7 +800,6 @@ export class NativeBridgeClient {
       modelId: string;
       prompt: string;
       systemPrompt?: string;
-      cwd?: string;
     },
     onEvent: (event: CliStreamChunkEvent) => void
   ): void {
@@ -764,8 +809,7 @@ export class NativeBridgeClient {
       runId: req.runId,
       modelId: req.modelId,
       prompt: req.prompt,
-      systemPrompt: req.systemPrompt,
-      cwd: req.cwd
+      systemPrompt: req.systemPrompt
     });
     if (!sent) {
       this.cliRunListeners.delete(req.runId);
@@ -1164,6 +1208,11 @@ export class NativeBridgeClient {
       }
 
       case 'BRIDGE_PAIRING_REQUEST': {
+        const alreadyPending =
+          this.pendingPairings.has(msg.pairing.requestId) ||
+          Array.from(this.pendingPairings.values()).some(
+            (item) => item.clientName === msg.pairing.clientName
+          );
         this.pendingPairings.set(msg.pairing.requestId, msg.pairing);
         if (
           !this.runtimeState.pendingPairings.some(
@@ -1176,7 +1225,9 @@ export class NativeBridgeClient {
           };
           this.emitStateUpdate();
         }
-        void this.deps.openPairingTab(msg.pairing).catch(() => {});
+        if (!alreadyPending) {
+          void this.deps.openPairingTab(msg.pairing).catch(() => {});
+        }
         break;
       }
 
@@ -1200,26 +1251,7 @@ export class NativeBridgeClient {
       }
 
       case 'BRIDGE_TOOL_CALL_REQUEST': {
-        void this.deps
-          .executeTool({
-            toolName: msg.toolName as BrowserToolName,
-            input: msg.args ?? {},
-            sessionId: `mcp-${msg.clientId}`
-          })
-          .then((result) => {
-            this.postToHost({
-              type: 'BRIDGE_TOOL_CALL_RESPONSE',
-              requestId: msg.requestId,
-              result
-            });
-          })
-          .catch((err) => {
-            this.postToHost({
-              type: 'BRIDGE_TOOL_CALL_RESPONSE',
-              requestId: msg.requestId,
-              error: err instanceof Error ? err.message : String(err)
-            });
-          });
+        void this.handleBridgeToolCallRequest(msg);
         break;
       }
 
@@ -1246,6 +1278,247 @@ export class NativeBridgeClient {
         }
         break;
       }
+    }
+  }
+
+  getPendingMcpPermissions(): ExternalMcpPermissionItem[] {
+    return Array.from(this.pendingMcpPermissions.entries()).map(
+      ([requestId, entry]) => ({
+        requestId,
+        clientName: entry.clientName,
+        permissionRequest: entry.permissionRequest,
+        status: 'pending'
+      })
+    );
+  }
+
+  resolveMcpPermissionDecision(
+    requestId: string,
+    decision: PermissionDecision
+  ): boolean {
+    const entry = this.pendingMcpPermissions.get(requestId);
+    if (!entry) {
+      return false;
+    }
+    clearTimeout(entry.timer);
+    this.pendingMcpPermissions.delete(requestId);
+    this.clearMcpPermissionNotification(entry.notificationId);
+    this.deps.onBroadcastRuntimeMessage({
+      type: 'MCP_PERMISSION_RESOLVED',
+      requestId,
+      decision
+    });
+    entry.resolve(decision);
+    return true;
+  }
+
+  async handleNotificationClicked(notificationId: string): Promise<boolean> {
+    if (!notificationId.startsWith(MCP_PERMISSION_NOTIFICATION_PREFIX)) {
+      return false;
+    }
+    if (
+      typeof chrome !== 'undefined' &&
+      chrome.windows?.getLastFocused &&
+      chrome.sidePanel?.open
+    ) {
+      const win = await chrome.windows.getLastFocused().catch(() => null);
+      if (typeof win?.id === 'number') {
+        await chrome.sidePanel.open({ windowId: win.id }).catch(() => {});
+      }
+    }
+    return true;
+  }
+
+  handleNotificationButtonClicked(
+    notificationId: string,
+    buttonIndex: number
+  ): boolean {
+    if (!notificationId.startsWith(MCP_PERMISSION_NOTIFICATION_PREFIX)) {
+      return false;
+    }
+    const requestId = notificationId.slice(MCP_PERMISSION_NOTIFICATION_PREFIX.length);
+    const decision: PermissionDecision = buttonIndex === 0 ? 'allow_once' : 'deny';
+    this.resolveMcpPermissionDecision(requestId, decision);
+    return true;
+  }
+
+  private clearMcpPermissionNotification(notificationId: string): void {
+    if (typeof chrome === 'undefined' || !chrome.notifications?.clear) {
+      return;
+    }
+    try {
+      Promise.resolve(chrome.notifications.clear(notificationId)).catch(() => {});
+    } catch {
+      // 忽略通知清理异常
+    }
+  }
+
+  private async showMcpPermissionNotification(
+    notificationId: string,
+    clientName: string,
+    permissionRequest: PermissionRequest
+  ): Promise<void> {
+    if (typeof chrome === 'undefined' || !chrome.notifications?.create) {
+      return;
+    }
+    try {
+      const iconUrl = chrome.runtime?.getURL
+        ? chrome.runtime.getURL('icons/icon-128.png')
+        : 'icons/icon-128.png';
+      const body = `${clientName} 请求在 ${permissionRequest.domain} 执行「${permissionRequest.actionLabel}」（${permissionRequest.targetLabel}）`;
+      await chrome.notifications.create(notificationId, {
+        type: 'basic',
+        iconUrl,
+        title: '外部客户端请求操作授权',
+        message: body.slice(0, 200),
+        buttons: [{ title: '允许一次' }, { title: '拒绝' }]
+      });
+    } catch {
+      // 忽略通知权限或创建失败
+    }
+  }
+
+  private async addAllowedDomainToStorage(domain: string): Promise<void> {
+    const clean = domain.trim().toLowerCase().replace(/^www\./, '');
+    if (!clean || typeof chrome === 'undefined' || !chrome.storage?.local) {
+      return;
+    }
+    try {
+      const stored = await chrome.storage.local.get(SETTINGS_STORAGE_KEY);
+      const raw = (stored?.[SETTINGS_STORAGE_KEY] ?? {}) as Record<string, unknown>;
+      const rawSecurity =
+        raw.security && typeof raw.security === 'object' && !Array.isArray(raw.security)
+          ? (raw.security as Record<string, unknown>)
+          : {};
+      const existing = Array.isArray(rawSecurity.allowedDomains)
+        ? rawSecurity.allowedDomains.filter((d): d is string => typeof d === 'string')
+        : [];
+      if (existing.includes(clean)) {
+        return;
+      }
+      await chrome.storage.local.set({
+        [SETTINGS_STORAGE_KEY]: {
+          ...raw,
+          security: {
+            ...rawSecurity,
+            allowedDomains: [...existing, clean]
+          }
+        }
+      });
+    } catch {
+      // 忽略白名单写入异常
+    }
+  }
+
+  private waitForMcpPermissionDecision(
+    requestId: string,
+    clientName: string,
+    permissionRequest: PermissionRequest
+  ): Promise<PermissionDecision> {
+    if (this.pendingMcpPermissions.has(requestId)) {
+      this.resolveMcpPermissionDecision(requestId, 'deny');
+    }
+    const notificationId = `${MCP_PERMISSION_NOTIFICATION_PREFIX}${requestId}`;
+
+    return new Promise<PermissionDecision>((resolve) => {
+      const timer = setTimeout(() => {
+        this.resolveMcpPermissionDecision(requestId, 'deny');
+      }, MCP_PERMISSION_WAIT_TIMEOUT_MS);
+
+      this.pendingMcpPermissions.set(requestId, {
+        clientName,
+        permissionRequest,
+        notificationId,
+        timer,
+        resolve
+      });
+
+      this.deps.onBroadcastRuntimeMessage({
+        type: 'MCP_PERMISSION_REQUEST',
+        requestId,
+        clientName,
+        permissionRequest
+      });
+      void this.showMcpPermissionNotification(
+        notificationId,
+        clientName,
+        permissionRequest
+      );
+    });
+  }
+
+  private async handleBridgeToolCallRequest(msg: {
+    requestId: string;
+    clientId: string;
+    clientName: string;
+    toolName: string;
+    args?: Record<string, unknown>;
+  }): Promise<void> {
+    try {
+      const initialResult = await this.deps.executeTool({
+        toolName: msg.toolName as BrowserToolName,
+        input: msg.args ?? {},
+        sessionId: `mcp-${msg.clientId}`
+      });
+
+      if (
+        !initialResult.ok &&
+        initialResult.errorCode === 'PERMISSION_REQUIRED' &&
+        initialResult.permissionRequest
+      ) {
+        const decision = await this.waitForMcpPermissionDecision(
+          msg.requestId,
+          msg.clientName,
+          initialResult.permissionRequest
+        );
+
+        if (decision === 'deny') {
+          this.postToHost({
+            type: 'BRIDGE_TOOL_CALL_RESPONSE',
+            requestId: msg.requestId,
+            result: {
+              ok: false,
+              toolName: msg.toolName as BrowserToolName,
+              durationMs: initialResult.durationMs,
+              errorCode: 'PERMISSION_DENIED',
+              error: '用户拒绝了本次外部操作授权，或授权请求已超时'
+            }
+          });
+          return;
+        }
+
+        if (decision === 'allow_domain') {
+          await this.addAllowedDomainToStorage(
+            initialResult.permissionRequest.domain
+          );
+        }
+
+        const retryResult = await this.deps.executeTool({
+          toolName: msg.toolName as BrowserToolName,
+          input: msg.args ?? {},
+          sessionId: `mcp-${msg.clientId}`,
+          skipPermissionCheck: true
+        });
+
+        this.postToHost({
+          type: 'BRIDGE_TOOL_CALL_RESPONSE',
+          requestId: msg.requestId,
+          result: retryResult
+        });
+        return;
+      }
+
+      this.postToHost({
+        type: 'BRIDGE_TOOL_CALL_RESPONSE',
+        requestId: msg.requestId,
+        result: initialResult
+      });
+    } catch (err) {
+      this.postToHost({
+        type: 'BRIDGE_TOOL_CALL_RESPONSE',
+        requestId: msg.requestId,
+        error: err instanceof Error ? err.message : String(err)
+      });
     }
   }
 
@@ -1311,6 +1584,8 @@ export class NativeBridgeClient {
   private cleanupAfterDisconnect(reason?: string, preservePermission = true): void {
     this.chunkAssembler.clear();
     this.pendingPairings.clear();
+    this.pairingFailureCounts.clear();
+    this.rejectedByAttempts.clear();
     this.externalToolCache.clear();
     this.externalToolCacheAt = 0;
     this.pendingCliStarts.clear();
@@ -1334,6 +1609,18 @@ export class NativeBridgeClient {
       } catch {
         // 忽略通知异常
       }
+    }
+
+    for (const [reqId, entry] of this.pendingMcpPermissions.entries()) {
+      clearTimeout(entry.timer);
+      this.pendingMcpPermissions.delete(reqId);
+      this.clearMcpPermissionNotification(entry.notificationId);
+      this.deps.onBroadcastRuntimeMessage({
+        type: 'MCP_PERMISSION_RESOLVED',
+        requestId: reqId,
+        decision: 'deny'
+      });
+      entry.resolve('deny');
     }
 
     const granted = preservePermission ? this.nativePermissionGranted : false;

@@ -323,14 +323,18 @@ export async function submitPairingDecision(
   requestId: string,
   approved: boolean,
   pairCode?: string
-): Promise<{ ok: boolean; error?: string }> {
+): Promise<{ ok: boolean; error?: string; locked?: boolean }> {
   if (!hasChromeRuntime()) {
     return {
       ok: false,
       error: '当前处于普通网页预览环境，无法提交配对决定。'
     };
   }
-  const response = await sendRuntimeMessage<{ ok?: boolean; error?: string }>({
+  const response = await sendRuntimeMessage<{
+    ok?: boolean;
+    error?: string;
+    locked?: boolean;
+  }>({
     type: 'BRIDGE_PAIRING_DECISION',
     requestId,
     approved,
@@ -339,7 +343,11 @@ export async function submitPairingDecision(
   if (!response) {
     return { ok: false, error: '未收到 Service Worker 响应' };
   }
-  return { ok: Boolean(response.ok), error: response.error };
+  return {
+    ok: Boolean(response.ok),
+    error: response.error,
+    locked: Boolean(response.locked)
+  };
 }
 
 export async function revokeBridgeClient(

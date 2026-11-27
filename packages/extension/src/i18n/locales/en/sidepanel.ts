@@ -92,6 +92,7 @@ export const sidepanel: WidenDict<typeof zhSidepanel> = {
     permissionDoneOnce: 'Allowed once',
     permissionDoneDomain: 'Added to site allowlist',
     permissionDoneDeny: 'Denied',
+    externalClientActor: 'External client "{name}"',
     openOptions: 'Open settings'
   },
   composer: {

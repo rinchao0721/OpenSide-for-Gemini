@@ -6,15 +6,28 @@ import {
   type ScheduledTaskItem
 } from '@gemini-chrome/shared';
 import { SETTINGS_STORAGE_KEY } from '../../engine/securityGuard';
+
+const { mockRunAgentLoop } = vi.hoisted(() => ({
+  mockRunAgentLoop: vi.fn()
+}));
+
+vi.mock('../../llm/agentRunner', () => ({
+  runAgentLoop: mockRunAgentLoop
+}));
+
 import {
   computeNextScheduledTime,
   SCHEDULED_ALARM_PREFIX,
+  SCHEDULED_KEEPALIVE_INTERVAL_MS,
+  SCHEDULED_RUN_TIMEOUT_MS,
   schedulerManager
 } from '../schedulerManager';
 
 describe('schedulerManager', () => {
   afterEach(() => {
+    vi.useRealTimers();
     vi.unstubAllGlobals();
+    mockRunAgentLoop.mockReset();
   });
 
   describe('computeNextScheduledTime', () => {
@@ -182,5 +195,209 @@ describe('schedulerManager', () => {
       scheduledTasks: ScheduledTaskItem[];
     };
     expect(updatedSettings.scheduledTasks[0].lastRunStatus).toBe('notified');
+  });
+
+  function setupSilentRunChromeMock(tasks: ScheduledTaskItem[]) {
+    const providers = DEFAULT_PROVIDERS.map((p) =>
+      p.id === DEFAULT_PROFILES[0].roles.navigator.providerId
+        ? { ...p, apiKey: 'test-key', enabled: true }
+        : p
+    );
+    const storageState: Record<string, unknown> = {
+      [SETTINGS_STORAGE_KEY]: {
+        providers,
+        profiles: DEFAULT_PROFILES,
+        activeProfileId: DEFAULT_PROFILES[0].id,
+        scheduledTasks: tasks
+      }
+    };
+
+    const getPlatformInfo = vi.fn(async () => ({ os: 'win' }));
+    const notifCreate = vi.fn(async () => 'notif-1');
+
+    vi.stubGlobal('chrome', {
+      runtime: {
+        getURL: (p: string) => `chrome-extension://ext/${p}`,
+        getPlatformInfo
+      },
+      storage: {
+        local: {
+          get: vi.fn(async (key: string) => ({ [key]: storageState[key] })),
+          set: vi.fn(async (patch: Record<string, unknown>) => {
+            Object.assign(storageState, patch);
+          })
+        }
+      },
+      tabs: {
+        create: vi.fn(async () => ({ id: 101 })),
+        remove: vi.fn(async () => {})
+      },
+      notifications: {
+        create: notifCreate
+      }
+    });
+
+    return { storageState, getPlatformInfo, notifCreate };
+  }
+
+  it('abortAllRuns 可中止正在执行的定时任务并记录“已手动停止”', async () => {
+    const tasks: ScheduledTaskItem[] = [
+      {
+        id: 'task-abort',
+        title: '后台巡检',
+        cronLabel: '每 15 分钟',
+        prompt: '检查状态',
+        enabled: true,
+        executionMode: 'silent',
+        playSound: false
+      }
+    ];
+    const { storageState, notifCreate } = setupSilentRunChromeMock(tasks);
+
+    let capturedSignal: AbortSignal | undefined;
+    mockRunAgentLoop.mockImplementation(async (opts: { signal?: AbortSignal }) => {
+      capturedSignal = opts.signal;
+      await new Promise<void>((resolve) => {
+        if (opts.signal?.aborted) {
+          resolve();
+          return;
+        }
+        opts.signal?.addEventListener('abort', () => resolve(), { once: true });
+      });
+      return {
+        ok: false,
+        stopReason: 'aborted',
+        finalText: '',
+        stepsUsed: 1,
+        totalUsage: {}
+      };
+    });
+
+    const runPromise = schedulerManager.runTaskById('task-abort');
+    await vi.waitFor(() => {
+      expect(mockRunAgentLoop).toHaveBeenCalledTimes(1);
+    });
+    expect(capturedSignal).toBeDefined();
+    expect(capturedSignal?.aborted).toBe(false);
+
+    const abortedCount = schedulerManager.abortAllRuns();
+    expect(abortedCount).toBe(1);
+    expect(capturedSignal?.aborted).toBe(true);
+
+    const outcome = await runPromise;
+    expect(outcome.ok).toBe(false);
+    expect(outcome.status).toBe('error');
+    expect(outcome.summary).toBe('已手动停止');
+
+    const updatedSettings = storageState[SETTINGS_STORAGE_KEY] as {
+      scheduledTasks: ScheduledTaskItem[];
+    };
+    expect(updatedSettings.scheduledTasks[0].lastRunStatus).toBe('error');
+    expect(updatedSettings.scheduledTasks[0].lastRunSummary).toBe('已手动停止');
+    expect(notifCreate).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({
+        title: '定时任务已停止：后台巡检',
+        message: '已手动停止'
+      })
+    );
+  });
+
+  it('定时任务超时自动中止并清除保活定时器', async () => {
+    vi.useFakeTimers();
+    const tasks: ScheduledTaskItem[] = [
+      {
+        id: 'task-timeout',
+        title: '长耗时任务',
+        cronLabel: '每天 09:00',
+        prompt: '一直等待',
+        enabled: true,
+        executionMode: 'silent',
+        playSound: false
+      }
+    ];
+    const { storageState, getPlatformInfo, notifCreate } = setupSilentRunChromeMock(tasks);
+
+    mockRunAgentLoop.mockImplementation(async (opts: { signal?: AbortSignal }) => {
+      await new Promise<void>((resolve) => {
+        if (opts.signal?.aborted) {
+          resolve();
+          return;
+        }
+        opts.signal?.addEventListener('abort', () => resolve(), { once: true });
+      });
+      return {
+        ok: false,
+        stopReason: 'aborted',
+        finalText: '',
+        stepsUsed: 1,
+        totalUsage: {}
+      };
+    });
+
+    const runPromise = schedulerManager.runTaskById('task-timeout');
+    await vi.advanceTimersByTimeAsync(SCHEDULED_KEEPALIVE_INTERVAL_MS * 2);
+    expect(getPlatformInfo).toHaveBeenCalledTimes(2);
+
+    await vi.advanceTimersByTimeAsync(SCHEDULED_RUN_TIMEOUT_MS);
+    const outcome = await runPromise;
+
+    expect(outcome.ok).toBe(false);
+    expect(outcome.status).toBe('error');
+    expect(outcome.summary).toContain('执行超时');
+
+    const updatedSettings = storageState[SETTINGS_STORAGE_KEY] as {
+      scheduledTasks: ScheduledTaskItem[];
+    };
+    expect(updatedSettings.scheduledTasks[0].lastRunStatus).toBe('error');
+    expect(updatedSettings.scheduledTasks[0].lastRunSummary).toContain('执行超时');
+    expect(notifCreate).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({
+        title: '定时任务执行失败：长耗时任务',
+        message: expect.stringContaining('执行超时')
+      })
+    );
+
+    const callsAfterFinish = getPlatformInfo.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(SCHEDULED_KEEPALIVE_INTERVAL_MS * 3);
+    expect(getPlatformInfo).toHaveBeenCalledTimes(callsAfterFinish);
+  });
+
+  it('正常结束时清除保活定时器不再触发', async () => {
+    vi.useFakeTimers();
+    const tasks: ScheduledTaskItem[] = [
+      {
+        id: 'task-ok',
+        title: '快速任务',
+        cronLabel: '每 15 分钟',
+        prompt: '完成',
+        enabled: true,
+        executionMode: 'silent',
+        playSound: false
+      }
+    ];
+    const { getPlatformInfo } = setupSilentRunChromeMock(tasks);
+
+    mockRunAgentLoop.mockImplementation(async () => {
+      await new Promise((resolve) => setTimeout(resolve, SCHEDULED_KEEPALIVE_INTERVAL_MS + 100));
+      return {
+        ok: true,
+        stopReason: 'completed',
+        finalText: '完成总结',
+        stepsUsed: 1,
+        totalUsage: {}
+      };
+    });
+
+    const runPromise = schedulerManager.runTaskById('task-ok');
+    await vi.advanceTimersByTimeAsync(SCHEDULED_KEEPALIVE_INTERVAL_MS + 200);
+    const outcome = await runPromise;
+
+    expect(outcome.ok).toBe(true);
+    expect(getPlatformInfo).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(SCHEDULED_KEEPALIVE_INTERVAL_MS * 3);
+    expect(getPlatformInfo).toHaveBeenCalledTimes(1);
   });
 });

@@ -25,7 +25,6 @@ export interface LocalCliBridgeAdapter {
       modelId: string;
       prompt: string;
       systemPrompt?: string;
-      cwd?: string;
     },
     onEvent: (event: CliStreamChunkEvent) => void
   ) => void;

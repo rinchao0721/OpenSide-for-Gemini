@@ -1,5 +1,8 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import type { IncomingMessage } from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
 import { WebSocket, WebSocketServer } from 'ws';
 import {
   BRIDGE_DEFAULT_WS_PORT,
@@ -8,6 +11,35 @@ import {
   type ToolDefinition,
   type ToolExecutionResult
 } from '@gemini-chrome/shared';
+
+export const WS_MAX_PAYLOAD_BYTES = 16 * 1024 * 1024;
+export const MAX_PENDING_PAIRINGS = 3;
+
+export interface BridgeTokenPathEnv {
+  platform?: NodeJS.Platform;
+  env?: NodeJS.ProcessEnv;
+  homedir?: () => string;
+}
+
+/**
+ * 解析本地桥接令牌持久化路径（Windows: %LOCALAPPDATA%\OpenSide\bridge-tokens.json，其它平台: ~/.openside/bridge-tokens.json）。
+ */
+export function resolveBridgeTokensPath(options: BridgeTokenPathEnv = {}): string {
+  const platform = options.platform ?? process.platform;
+  const env = options.env ?? process.env;
+  const homedir = options.homedir ?? os.homedir;
+
+  if (platform === 'win32') {
+    const localAppData =
+      env.LOCALAPPDATA?.trim() || path.join(homedir(), 'AppData', 'Local');
+    return path.join(localAppData, 'OpenSide', 'bridge-tokens.json');
+  }
+  return path.join(homedir(), '.openside', 'bridge-tokens.json');
+}
+
+function hashToken(token: string): string {
+  return crypto.createHash('sha256').update(token, 'utf8').digest('hex');
+}
 
 // WS 客户端 <-> 本地宿主通信协议
 export type WsClientToHostMessage =
@@ -99,6 +131,7 @@ export interface WsBridgeServerOptions {
   port?: number;
   pairingTimeoutMs?: number;
   rpcTimeoutMs?: number;
+  tokenStorePath?: string | null;
   callbacks?: WsBridgeServerCallbacks;
 }
 
@@ -150,6 +183,7 @@ export class WsBridgeServer {
   private enabled = false;
   private readonly pairingTimeoutMs: number;
   private readonly rpcTimeoutMs: number;
+  private readonly tokenStorePath: string | null;
   private readonly callbacks: WsBridgeServerCallbacks;
 
   private readonly issuedTokens = new Map<string, IssuedTokenRecord>();
@@ -161,8 +195,13 @@ export class WsBridgeServer {
     this.desiredPort = options.port ?? BRIDGE_DEFAULT_WS_PORT;
     this.boundPort = this.desiredPort;
     this.pairingTimeoutMs = options.pairingTimeoutMs ?? 120_000;
-    this.rpcTimeoutMs = options.rpcTimeoutMs ?? 60_000;
+    this.rpcTimeoutMs = options.rpcTimeoutMs ?? 75_000;
+    this.tokenStorePath =
+      options.tokenStorePath === undefined
+        ? resolveBridgeTokensPath()
+        : options.tokenStorePath;
     this.callbacks = options.callbacks ?? {};
+    this.loadPersistedTokens();
   }
 
   get isListening(): boolean {
@@ -212,6 +251,7 @@ export class WsBridgeServer {
       const wss = new WebSocketServer({
         host: '127.0.0.1',
         port,
+        maxPayload: WS_MAX_PAYLOAD_BYTES,
         // 拒绝任何携带网页 Origin 头的握手请求，阻断跨站 WebSocket 劫持
         verifyClient: (info, done) => {
           if (isOriginHeaderPresent(info.req)) {
@@ -325,15 +365,17 @@ export class WsBridgeServer {
     }
 
     const token = crypto.randomBytes(24).toString('hex');
+    const tokenHash = hashToken(token);
     const clientId = crypto.randomUUID();
     const clientName = pending.pairing.clientName;
     const now = Date.now();
 
-    this.issuedTokens.set(token, {
+    this.issuedTokens.set(tokenHash, {
       clientId,
       clientName,
       issuedAt: now
     });
+    this.persistTokens();
 
     if (conn) {
       conn.authenticated = true;
@@ -354,12 +396,18 @@ export class WsBridgeServer {
 
   revokeClient(clientId: string): boolean {
     let found = false;
+    let tokenRemoved = false;
 
-    for (const [token, record] of this.issuedTokens.entries()) {
+    for (const [tokenHash, record] of this.issuedTokens.entries()) {
       if (record.clientId === clientId) {
-        this.issuedTokens.delete(token);
+        this.issuedTokens.delete(tokenHash);
         found = true;
+        tokenRemoved = true;
       }
+    }
+
+    if (tokenRemoved) {
+      this.persistTokens();
     }
 
     for (const [socket, conn] of this.connections.entries()) {
@@ -536,7 +584,8 @@ export class WsBridgeServer {
         : 'External MCP Client';
 
     if (typeof msg.token === 'string' && msg.token.trim()) {
-      const tokenRecord = this.issuedTokens.get(msg.token.trim());
+      const tokenHash = hashToken(msg.token.trim());
+      const tokenRecord = this.issuedTokens.get(tokenHash);
       if (tokenRecord) {
         conn.authenticated = true;
         conn.clientId = tokenRecord.clientId;
@@ -559,6 +608,29 @@ export class WsBridgeServer {
         requestId: existing.pairing.requestId,
         pairCode: existing.pairing.pairCode
       });
+      return;
+    }
+
+    // 同名请求仍在等待时拒绝新连接，不得转移原请求，否则令牌会发给抢占者
+    for (const existing of this.pendingPairings.values()) {
+      if (existing.pairing.clientName === clientName && existing.socket !== socket) {
+        this.safeSend(socket, {
+          type: 'pairing_rejected',
+          requestId: '',
+          reason: '同名客户端已有待审批的配对请求，请先完成或关闭该请求'
+        });
+        socket.close(4003, 'Duplicate pending pairing');
+        return;
+      }
+    }
+
+    if (this.pendingPairings.size >= MAX_PENDING_PAIRINGS) {
+      this.safeSend(socket, {
+        type: 'pairing_rejected',
+        requestId: '',
+        reason: '当前待审批配对请求过多，请稍后再试'
+      });
+      socket.close(4003, 'Too many pending pairings');
       return;
     }
 
@@ -683,6 +755,85 @@ export class WsBridgeServer {
     this.connections.delete(socket);
     if (hadAuth || hadPending) {
       this.callbacks.onStateChange?.();
+    }
+  }
+
+  private loadPersistedTokens(): void {
+    if (!this.tokenStorePath) {
+      return;
+    }
+    try {
+      if (!fs.existsSync(this.tokenStorePath)) {
+        return;
+      }
+      const raw = fs.readFileSync(this.tokenStorePath, 'utf8');
+      const parsed = JSON.parse(raw) as { tokens?: unknown } | unknown[];
+      const list = Array.isArray(parsed)
+        ? parsed
+        : parsed && typeof parsed === 'object' && Array.isArray(parsed.tokens)
+          ? parsed.tokens
+          : null;
+      if (!list) {
+        throw new Error('令牌文件格式无效');
+      }
+      for (const item of list) {
+        if (!item || typeof item !== 'object') continue;
+        const rec = item as Record<string, unknown>;
+        if (
+          typeof rec.tokenHash === 'string' &&
+          rec.tokenHash.length > 0 &&
+          typeof rec.clientId === 'string' &&
+          rec.clientId.length > 0 &&
+          typeof rec.clientName === 'string' &&
+          typeof rec.issuedAt === 'number' &&
+          Number.isFinite(rec.issuedAt)
+        ) {
+          this.issuedTokens.set(rec.tokenHash, {
+            clientId: rec.clientId,
+            clientName: rec.clientName,
+            issuedAt: rec.issuedAt
+          });
+        }
+      }
+    } catch (err) {
+      this.issuedTokens.clear();
+      console.error('[gemini-chrome-host] 读取令牌持久化文件失败，已视为空:', err);
+    }
+  }
+
+  private persistTokens(): void {
+    if (!this.tokenStorePath) {
+      return;
+    }
+    try {
+      const dir = path.dirname(this.tokenStorePath);
+      fs.mkdirSync(dir, { recursive: true });
+      const payload = JSON.stringify(
+        {
+          version: 1,
+          tokens: Array.from(this.issuedTokens.entries()).map(
+            ([tokenHash, record]) => ({
+              tokenHash,
+              clientId: record.clientId,
+              clientName: record.clientName,
+              issuedAt: record.issuedAt
+            })
+          )
+        },
+        null,
+        2
+      );
+      const tmpPath = `${this.tokenStorePath}.${process.pid}.${Date.now()}.tmp`;
+      fs.writeFileSync(tmpPath, payload, {
+        encoding: 'utf8',
+        mode: process.platform !== 'win32' ? 0o600 : undefined
+      });
+      fs.renameSync(tmpPath, this.tokenStorePath);
+      if (process.platform !== 'win32') {
+        fs.chmodSync(this.tokenStorePath, 0o600);
+      }
+    } catch (err) {
+      console.error('[gemini-chrome-host] 写入令牌持久化文件失败:', err);
     }
   }
 

@@ -105,6 +105,9 @@ export function PairingApp() {
         approved ? activePairCode : undefined
       );
       if (!res.ok) {
+        if (res.locked) {
+          setDecision('rejected');
+        }
         setErrorMessage(res.error || t('pages.pairing.errors.submitFailed'));
         return;
       }

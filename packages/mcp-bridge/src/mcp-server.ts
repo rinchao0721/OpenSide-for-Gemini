@@ -110,7 +110,7 @@ class BridgeWsClient {
     const reply = await this.sendRequest(
       { type: 'tools_call', id, toolName, args },
       id,
-      60_000
+      75_000
     );
     if (reply.type !== 'tools_call_result') {
       throw new Error('收到非预期的 tools_call 响应');

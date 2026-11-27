@@ -19,7 +19,10 @@ import { tabGroupManager } from '../engine/tabGroupManager';
 import { toolRegistry } from '../engine/toolRegistry';
 import { registerLocalCliBridgeAdapter } from '../llm/providers/geminiCliProvider';
 import { authorizeRuntimeMessage } from './messageSecurity';
-import { nativeBridgeClient } from './nativeBridgeClient';
+import {
+  MCP_PERMISSION_NOTIFICATION_PREFIX,
+  nativeBridgeClient
+} from './nativeBridgeClient';
 import { schedulerManager } from './schedulerManager';
 import { workflowRecorderManager } from './workflowRecorderManager';
 
@@ -149,8 +152,18 @@ chrome.alarms?.onAlarm?.addListener((alarm) => {
 });
 
 chrome.notifications?.onClicked?.addListener((notificationId) => {
+  if (notificationId.startsWith(MCP_PERMISSION_NOTIFICATION_PREFIX)) {
+    void nativeBridgeClient.handleNotificationClicked(notificationId);
+    return;
+  }
   void schedulerManager.handleNotificationClicked(notificationId);
 });
+
+chrome.notifications?.onButtonClicked?.addListener(
+  (notificationId, buttonIndex) => {
+    nativeBridgeClient.handleNotificationButtonClicked(notificationId, buttonIndex);
+  }
+);
 
 chrome.runtime.onInstalled.addListener(() => {
   chrome.sidePanel?.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
@@ -206,8 +219,7 @@ chrome.runtime.onConnect?.addListener((port) => {
           runId: msg.runId,
           modelId: msg.modelId,
           prompt: msg.prompt,
-          systemPrompt: msg.systemPrompt,
-          cwd: msg.cwd
+          systemPrompt: msg.systemPrompt
         },
         (event) => {
           postToPort({ type: 'CLI_STREAM_EVENT', event });
@@ -248,6 +260,7 @@ chrome.commands?.onCommand.addListener((command) => {
 
   if (command === 'stop-agent') {
     toolRegistry.abortAll();
+    schedulerManager.abortAllRuns();
     if (workflowRecorderManager.getState().recording) {
       void workflowRecorderManager.stopRecording();
     }
@@ -313,6 +326,7 @@ chrome.runtime.onMessage.addListener(
 
     if (message.type === 'USER_STOP_AGENT') {
       toolRegistry.abortAll();
+      schedulerManager.abortAllRuns();
       if (workflowRecorderManager.getState().recording) {
         void workflowRecorderManager.stopRecording();
       }
@@ -541,16 +555,24 @@ chrome.runtime.onMessage.addListener(
         message.approved,
         message.pairCode
       );
-      sendResponse(
-        ok
-          ? { ok: true }
-          : {
-              ok: false,
-              error: message.approved
-                ? '配对码校验失败或请求已失效，请核对终端显示的配对码'
-                : '未连接到本地桥接宿主或配对请求已失效'
-            }
-      );
+      if (ok) {
+        sendResponse({ ok: true });
+      } else if (
+        nativeBridgeClient.wasPairingRejectedForAttempts(message.requestId)
+      ) {
+        sendResponse({
+          ok: false,
+          locked: true,
+          error: '配对码错误次数过多，本次配对已拒绝'
+        });
+      } else {
+        sendResponse({
+          ok: false,
+          error: message.approved
+            ? '配对码校验失败或请求已失效，请核对终端显示的配对码'
+            : '未连接到本地桥接宿主或配对请求已失效'
+        });
+      }
       return false;
     }
 
@@ -612,6 +634,23 @@ chrome.runtime.onMessage.addListener(
           })
         );
       return true;
+    }
+
+    if (message.type === 'MCP_PERMISSION_DECISION') {
+      const handled = nativeBridgeClient.resolveMcpPermissionDecision(
+        message.requestId,
+        message.decision
+      );
+      sendResponse({ ok: handled });
+      return false;
+    }
+
+    if (message.type === 'GET_PENDING_MCP_PERMISSIONS') {
+      sendResponse({
+        ok: true,
+        items: nativeBridgeClient.getPendingMcpPermissions()
+      });
+      return false;
     }
 
     if (message.type === 'BRIDGE_EXTERNAL_MCP_CALL_TOOL') {

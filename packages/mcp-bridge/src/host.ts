@@ -193,8 +193,7 @@ export function startNativeHost(
             runId: msg.runId,
             modelId: msg.modelId,
             prompt: msg.prompt,
-            systemPrompt: msg.systemPrompt,
-            cwd: msg.cwd
+            systemPrompt: msg.systemPrompt
           },
           (event) => {
             sendMessage({

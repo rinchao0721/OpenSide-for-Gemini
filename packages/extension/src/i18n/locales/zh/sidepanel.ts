@@ -89,6 +89,7 @@ export const sidepanel = {
     permissionDoneOnce: '已允许本次操作',
     permissionDoneDomain: '已写入本站白名单并放行',
     permissionDoneDeny: '已拒绝该操作',
+    externalClientActor: '外部客户端「{name}」',
     openOptions: '打开配置中心'
   },
   composer: {

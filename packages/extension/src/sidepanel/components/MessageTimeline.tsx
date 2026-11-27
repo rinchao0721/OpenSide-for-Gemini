@@ -13,7 +13,9 @@ import {
 } from 'lucide-react';
 import type {
   ChatMessage,
+  ExternalMcpPermissionItem,
   PermissionDecision,
+  PermissionRequest,
   PlanApprovalState,
   ToolCallRecord
 } from '@gemini-chrome/shared';
@@ -25,8 +27,13 @@ interface MessageTimelineProps {
   credentialGuideMessageIds?: string[];
   needsModelSetup?: boolean;
   setupHint?: string;
+  externalPermissions?: ExternalMcpPermissionItem[];
   onPlanDecision: (messageId: string, state: PlanApprovalState) => void;
   onPermissionDecision: (messageId: string, decision: PermissionDecision) => void;
+  onExternalPermissionDecision?: (
+    requestId: string,
+    decision: PermissionDecision
+  ) => void;
   onFocusComposerForAdjust: () => void;
   onApplySuggestion?: (prompt: string) => void;
   onOpenOptions?: () => void;
@@ -294,13 +301,103 @@ function CodeBlockView({ lang, code }: { lang: string; code: string }) {
   );
 }
 
+function PermissionRequestCard({
+  actorLabel,
+  permissionRequest,
+  onDecision
+}: {
+  actorLabel: string;
+  permissionRequest: PermissionRequest;
+  onDecision: (decision: PermissionDecision) => void;
+}) {
+  const { t } = useT();
+  return (
+    <div
+      className="flex flex-col gap-2.5 rounded-[16px] p-3"
+      style={{ backgroundColor: 'var(--m3-warn-bg)' }}
+    >
+      <div
+        className="flex items-center gap-1.5 text-[12.5px] font-semibold"
+        style={{ color: 'var(--m3-warn)' }}
+      >
+        <ShieldAlert size={16} className="shrink-0" />
+        <span>
+          {permissionRequest.actionLabel}：{permissionRequest.domain}
+        </span>
+      </div>
+      <div className="text-[12px] leading-relaxed text-[var(--m3-text)]">
+        {actorLabel} {t('sidepanel.timeline.permissionPromptPrefix')}
+        <span
+          className="rounded px-1.5 py-0.5 font-mono text-[11.5px]"
+          style={{
+            backgroundColor: 'var(--m3-bg)',
+            color: 'var(--m3-primary)'
+          }}
+        >
+          {permissionRequest.targetLabel}
+        </span>
+        {t('sidepanel.timeline.permissionPromptSuffix')}
+      </div>
+      {permissionRequest.status === 'pending' ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => onDecision('allow_once')}
+            className="inline-flex h-9 cursor-pointer items-center rounded-full border-0 px-3.5 text-[12px] font-medium"
+            style={{
+              backgroundColor: 'var(--m3-primary)',
+              color: 'var(--m3-on-primary)'
+            }}
+          >
+            {t('sidepanel.timeline.permissionAllowOnce')}
+          </button>
+          <button
+            type="button"
+            onClick={() => onDecision('allow_domain')}
+            className="inline-flex h-9 cursor-pointer items-center rounded-full border-0 px-3.5 text-[12px] font-medium"
+            style={{
+              backgroundColor: 'var(--m3-primary-container)',
+              color: 'var(--m3-on-primary-container)'
+            }}
+          >
+            {t('sidepanel.timeline.permissionAllowDomain')}
+          </button>
+          <button
+            type="button"
+            onClick={() => onDecision('deny')}
+            className="inline-flex h-9 cursor-pointer items-center rounded-full border-0 px-3.5 text-[12px] font-medium"
+            style={{
+              backgroundColor: 'var(--m3-err-bg)',
+              color: 'var(--m3-err)'
+            }}
+          >
+            {t('sidepanel.timeline.permissionDeny')}
+          </button>
+        </div>
+      ) : (
+        <div>
+          <StatusTag tone={permissionRequest.status === 'deny' ? 'err' : 'ok'}>
+            {permissionRequest.status === 'allow_once'
+              ? t('sidepanel.timeline.permissionDoneOnce')
+              : permissionRequest.status === 'allow_domain'
+                ? t('sidepanel.timeline.permissionDoneDomain')
+                : t('sidepanel.timeline.permissionDoneDeny')}
+          </StatusTag>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function MessageTimeline({
   messages,
   credentialGuideMessageIds = [],
   needsModelSetup = false,
   setupHint,
+  externalPermissions = [],
   onPlanDecision,
   onPermissionDecision,
+  onExternalPermissionDecision,
   onFocusComposerForAdjust,
   onApplySuggestion,
   onOpenOptions
@@ -310,7 +407,7 @@ export function MessageTimeline({
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-  }, [messages]);
+  }, [messages, externalPermissions]);
 
   const emptySuggestions = [
     {
@@ -333,7 +430,7 @@ export function MessageTimeline({
     }
   ];
 
-  if (messages.length === 0) {
+  if (messages.length === 0 && externalPermissions.length === 0) {
     return (
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto px-4 py-6">
         <div className="flex w-full max-w-[340px] flex-col items-center gap-2.5 text-center">
@@ -525,83 +622,11 @@ export function MessageTimeline({
             ) : null}
 
             {msg.permissionRequest ? (
-              <div
-                className="flex flex-col gap-2.5 rounded-[16px] p-3"
-                style={{ backgroundColor: 'var(--m3-warn-bg)' }}
-              >
-                <div
-                  className="flex items-center gap-1.5 text-[12.5px] font-semibold"
-                  style={{ color: 'var(--m3-warn)' }}
-                >
-                  <ShieldAlert size={16} className="shrink-0" />
-                  <span>
-                    {msg.permissionRequest.actionLabel}：
-                    {msg.permissionRequest.domain}
-                  </span>
-                </div>
-                <div className="text-[12px] leading-relaxed text-[var(--m3-text)]">
-                  {t('common.appName')} {t('sidepanel.timeline.permissionPromptPrefix')}
-                  <span
-                    className="rounded px-1.5 py-0.5 font-mono text-[11.5px]"
-                    style={{
-                      backgroundColor: 'var(--m3-bg)',
-                      color: 'var(--m3-primary)'
-                    }}
-                  >
-                    {msg.permissionRequest.targetLabel}
-                  </span>
-                  {t('sidepanel.timeline.permissionPromptSuffix')}
-                </div>
-                {msg.permissionRequest.status === 'pending' ? (
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => onPermissionDecision(msg.id, 'allow_once')}
-                      className="inline-flex h-9 cursor-pointer items-center rounded-full border-0 px-3.5 text-[12px] font-medium"
-                      style={{
-                        backgroundColor: 'var(--m3-primary)',
-                        color: 'var(--m3-on-primary)'
-                      }}
-                    >
-                      {t('sidepanel.timeline.permissionAllowOnce')}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onPermissionDecision(msg.id, 'allow_domain')}
-                      className="inline-flex h-9 cursor-pointer items-center rounded-full border-0 px-3.5 text-[12px] font-medium"
-                      style={{
-                        backgroundColor: 'var(--m3-primary-container)',
-                        color: 'var(--m3-on-primary-container)'
-                      }}
-                    >
-                      {t('sidepanel.timeline.permissionAllowDomain')}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onPermissionDecision(msg.id, 'deny')}
-                      className="inline-flex h-9 cursor-pointer items-center rounded-full border-0 px-3.5 text-[12px] font-medium"
-                      style={{
-                        backgroundColor: 'var(--m3-err-bg)',
-                        color: 'var(--m3-err)'
-                      }}
-                    >
-                      {t('sidepanel.timeline.permissionDeny')}
-                    </button>
-                  </div>
-                ) : (
-                  <div>
-                    <StatusTag
-                      tone={msg.permissionRequest.status === 'deny' ? 'err' : 'ok'}
-                    >
-                      {msg.permissionRequest.status === 'allow_once'
-                        ? t('sidepanel.timeline.permissionDoneOnce')
-                        : msg.permissionRequest.status === 'allow_domain'
-                          ? t('sidepanel.timeline.permissionDoneDomain')
-                          : t('sidepanel.timeline.permissionDoneDeny')}
-                    </StatusTag>
-                  </div>
-                )}
-              </div>
+              <PermissionRequestCard
+                actorLabel={t('common.appName')}
+                permissionRequest={msg.permissionRequest}
+                onDecision={(decision) => onPermissionDecision(msg.id, decision)}
+              />
             ) : null}
 
             {lines.length > 0 ? (
@@ -644,6 +669,26 @@ export function MessageTimeline({
           </div>
         );
       })}
+      {externalPermissions.map((item) => (
+        <div
+          key={item.requestId}
+          className="flex flex-col gap-1.5 rounded-2xl px-3.5 py-2.5"
+          style={{ backgroundColor: 'var(--m3-surface-low)' }}
+        >
+          <PermissionRequestCard
+            actorLabel={t('sidepanel.timeline.externalClientActor', {
+              name: item.clientName
+            })}
+            permissionRequest={{
+              ...item.permissionRequest,
+              status: item.status
+            }}
+            onDecision={(decision) =>
+              onExternalPermissionDecision?.(item.requestId, decision)
+            }
+          />
+        </div>
+      ))}
       <div ref={endRef} />
     </div>
   );
