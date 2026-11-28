@@ -1,6 +1,17 @@
-import { useEffect, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useReducer,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type TouchEvent,
+  type WheelEvent
+} from 'react';
 import {
   AlertTriangle,
+  ArrowDown,
   Check,
   ChevronDown,
   Copy,
@@ -22,8 +33,19 @@ import type {
 import { GeminiLogo } from '../../components/GeminiLogo';
 import { useT, type TFunction } from '../../i18n';
 import { MarkdownContent } from './MarkdownContent';
+import {
+  buildContentSnapshot,
+  collectBlockKeys,
+  hasNewTimelineContent,
+  INITIAL_TIMELINE_SCROLL_STATE,
+  isNearBottom,
+  isScrollable,
+  reduceTimelineScrollState
+} from './timelineScrollState';
 
 interface MessageTimelineProps {
+  sessionId?: string;
+  agentRunning?: boolean;
   messages: ChatMessage[];
   credentialGuideMessageIds?: string[];
   needsModelSetup?: boolean;
@@ -390,7 +412,16 @@ function PermissionRequestCard({
   );
 }
 
+function prefersReducedMotion(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return false;
+  }
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
 export function MessageTimeline({
+  sessionId = 'default',
+  agentRunning = false,
   messages,
   credentialGuideMessageIds = [],
   needsModelSetup = false,
@@ -404,11 +435,253 @@ export function MessageTimeline({
   onOpenOptions
 }: MessageTimelineProps) {
   const { t } = useT();
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
 
+  const [scrollState, dispatchScroll] = useReducer(
+    reduceTimelineScrollState,
+    INITIAL_TIMELINE_SCROLL_STATE
+  );
+  const isFollowingRef = useRef(scrollState.isFollowing);
+  isFollowingRef.current = scrollState.isFollowing;
+
+  const programmaticLockUntilRef = useRef(0);
+  const smoothScrollingRef = useRef(false);
+  const smoothTimerRef = useRef<number | null>(null);
+  const rafIdRef = useRef<number | null>(null);
+  const touchStartYRef = useRef<number | null>(null);
+
+  const initializedSessionRef = useRef<string | null>(null);
+  const knownBlockKeysRef = useRef<Set<string>>(new Set());
+  const prevSnapshotRef = useRef(buildContentSnapshot(messages, externalPermissions));
+  const prevAgentRunningRef = useRef(agentRunning);
+  const prevSessionForScrollRef = useRef<string | null>(null);
+
+  const isEmpty = messages.length === 0 && externalPermissions.length === 0;
+
+  // 切换会话或首次渲染时记录已有项，避免历史消息和卡片播放入场动画
+  if (initializedSessionRef.current !== sessionId) {
+    initializedSessionRef.current = sessionId;
+    knownBlockKeysRef.current = new Set(
+      collectBlockKeys(messages, externalPermissions)
+    );
+  }
+
+  const getEnterClass = (key: string): string =>
+    knownBlockKeysRef.current.has(key) ? '' : 'msg-enter';
+
   useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    for (const key of collectBlockKeys(messages, externalPermissions)) {
+      knownBlockKeysRef.current.add(key);
+    }
   }, [messages, externalPermissions]);
+
+  const cancelProgrammaticLocks = useCallback(() => {
+    programmaticLockUntilRef.current = 0;
+    smoothScrollingRef.current = false;
+    if (smoothTimerRef.current !== null) {
+      window.clearTimeout(smoothTimerRef.current);
+      smoothTimerRef.current = null;
+    }
+  }, []);
+
+  const applyInstantScrollToBottom = useCallback(() => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    programmaticLockUntilRef.current = performance.now() + 120;
+    el.scrollTop = el.scrollHeight;
+  }, []);
+
+  const scheduleInstantScrollToBottom = useCallback(() => {
+    if (rafIdRef.current !== null) return;
+    rafIdRef.current = window.requestAnimationFrame(() => {
+      rafIdRef.current = null;
+      if (!isFollowingRef.current) return;
+      applyInstantScrollToBottom();
+    });
+  }, [applyInstantScrollToBottom]);
+
+  useEffect(() => {
+    return () => {
+      if (rafIdRef.current !== null) {
+        window.cancelAnimationFrame(rafIdRef.current);
+      }
+      if (smoothTimerRef.current !== null) {
+        window.clearTimeout(smoothTimerRef.current);
+      }
+    };
+  }, []);
+
+  // 会话切换或首次加载直接瞬时定位到底，不播放动画
+  useLayoutEffect(() => {
+    if (prevSessionForScrollRef.current === sessionId) return;
+    prevSessionForScrollRef.current = sessionId;
+    prevSnapshotRef.current = buildContentSnapshot(messages, externalPermissions);
+    prevAgentRunningRef.current = agentRunning;
+    cancelProgrammaticLocks();
+    isFollowingRef.current = true;
+    dispatchScroll({ type: 'RESET_FOR_SESSION' });
+    applyInstantScrollToBottom();
+    scheduleInstantScrollToBottom();
+  }, [
+    sessionId,
+    messages,
+    externalPermissions,
+    agentRunning,
+    cancelProgrammaticLocks,
+    applyInstantScrollToBottom,
+    scheduleInstantScrollToBottom
+  ]);
+
+  // 监听内容增长、新消息、新运行与权限卡片出现
+  useEffect(() => {
+    const nextSnapshot = buildContentSnapshot(messages, externalPermissions);
+    const prevSnapshot = prevSnapshotRef.current;
+    const prevRunning = prevAgentRunningRef.current;
+    prevSnapshotRef.current = nextSnapshot;
+    prevAgentRunningRef.current = agentRunning;
+
+    const userSentNewMessage =
+      nextSnapshot.messageCount > prevSnapshot.messageCount &&
+      nextSnapshot.lastMessageRole === 'user';
+    const agentJustStarted = !prevRunning && agentRunning;
+
+    if (userSentNewMessage || agentJustStarted) {
+      cancelProgrammaticLocks();
+      isFollowingRef.current = true;
+      dispatchScroll({ type: 'FORCE_SCROLL_TO_BOTTOM' });
+      scheduleInstantScrollToBottom();
+      return;
+    }
+
+    if (hasNewTimelineContent(prevSnapshot, nextSnapshot)) {
+      if (isFollowingRef.current) {
+        scheduleInstantScrollToBottom();
+      } else {
+        dispatchScroll({ type: 'NEW_CONTENT_ARRIVED' });
+      }
+    }
+  }, [
+    messages,
+    externalPermissions,
+    agentRunning,
+    cancelProgrammaticLocks,
+    scheduleInstantScrollToBottom
+  ]);
+
+  // 监听内容区与滚动容器尺寸变化（Markdown 渲染、卡片展开、图片加载等）
+  useEffect(() => {
+    if (isEmpty) return;
+    const container = scrollContainerRef.current;
+    const content = contentRef.current;
+    if (!container || !content || typeof ResizeObserver === 'undefined') {
+      return;
+    }
+    const observer = new ResizeObserver(() => {
+      if (isFollowingRef.current) {
+        scheduleInstantScrollToBottom();
+      }
+    });
+    observer.observe(content);
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, [isEmpty, sessionId, scheduleInstantScrollToBottom]);
+
+  const handleScroll = useCallback(() => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+
+    if (smoothScrollingRef.current) {
+      if (isNearBottom(el, 4)) {
+        cancelProgrammaticLocks();
+        dispatchScroll({
+          type: 'SCROLL_POSITION_CHANGED',
+          atBottom: true,
+          canScroll: isScrollable(el),
+          isProgrammatic: false
+        });
+      }
+      return;
+    }
+
+    const isProgrammatic = performance.now() < programmaticLockUntilRef.current;
+    if (isProgrammatic) return;
+
+    dispatchScroll({
+      type: 'SCROLL_POSITION_CHANGED',
+      atBottom: isNearBottom(el),
+      canScroll: isScrollable(el),
+      isProgrammatic: false
+    });
+  }, [cancelProgrammaticLocks]);
+
+  const handleWheel = useCallback(
+    (e: WheelEvent<HTMLDivElement>) => {
+      if (e.deltaY >= 0) return;
+      const el = scrollContainerRef.current;
+      if (!el) return;
+      cancelProgrammaticLocks();
+      dispatchScroll({ type: 'USER_SCROLL_UP', canScroll: isScrollable(el) });
+    },
+    [cancelProgrammaticLocks]
+  );
+
+  const handleTouchStart = useCallback((e: TouchEvent<HTMLDivElement>) => {
+    touchStartYRef.current = e.touches[0]?.clientY ?? null;
+  }, []);
+
+  const handleTouchMove = useCallback(
+    (e: TouchEvent<HTMLDivElement>) => {
+      if (touchStartYRef.current === null) return;
+      const currentY = e.touches[0]?.clientY;
+      if (typeof currentY !== 'number') return;
+      if (currentY - touchStartYRef.current > 4) {
+        const el = scrollContainerRef.current;
+        if (!el) return;
+        cancelProgrammaticLocks();
+        dispatchScroll({ type: 'USER_SCROLL_UP', canScroll: isScrollable(el) });
+      }
+    },
+    [cancelProgrammaticLocks]
+  );
+
+  const handleKeyDown = useCallback(
+    (e: KeyboardEvent<HTMLDivElement>) => {
+      if (e.key !== 'PageUp' && e.key !== 'ArrowUp' && e.key !== 'Home') {
+        return;
+      }
+      const el = scrollContainerRef.current;
+      if (!el) return;
+      cancelProgrammaticLocks();
+      dispatchScroll({ type: 'USER_SCROLL_UP', canScroll: isScrollable(el) });
+    },
+    [cancelProgrammaticLocks]
+  );
+
+  const handlePointerDown = useCallback(() => {
+    cancelProgrammaticLocks();
+  }, [cancelProgrammaticLocks]);
+
+  const handleScrollToBottomClick = useCallback(() => {
+    const el = scrollContainerRef.current;
+    cancelProgrammaticLocks();
+    isFollowingRef.current = true;
+    dispatchScroll({ type: 'FORCE_SCROLL_TO_BOTTOM' });
+    if (!el) return;
+
+    if (prefersReducedMotion() || typeof el.scrollTo !== 'function') {
+      applyInstantScrollToBottom();
+      return;
+    }
+
+    smoothScrollingRef.current = true;
+    smoothTimerRef.current = window.setTimeout(() => {
+      smoothScrollingRef.current = false;
+      smoothTimerRef.current = null;
+    }, 700);
+    el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+  }, [applyInstantScrollToBottom, cancelProgrammaticLocks]);
 
   const emptySuggestions = [
     {
@@ -431,7 +704,7 @@ export function MessageTimeline({
     }
   ];
 
-  if (messages.length === 0 && externalPermissions.length === 0) {
+  if (isEmpty) {
     return (
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto px-4 py-6">
         <div className="flex w-full max-w-[340px] flex-col items-center gap-2.5 text-center">
@@ -502,178 +775,249 @@ export function MessageTimeline({
     );
   }
 
+  const scrollButtonLabel = scrollState.hasUnreadContent
+    ? t('sidepanel.timeline.scrollToBottomUnread')
+    : t('sidepanel.timeline.scrollToBottom');
+
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto px-3 py-2.5">
-      {messages.map((msg) => {
-        if (msg.role === 'user') {
-          return (
-            <div key={msg.id} className="msg-enter flex flex-col items-end gap-1">
-              {msg.attachments && msg.attachments.length > 0 ? (
-                <div className="flex flex-wrap justify-end gap-1">
-                  {msg.attachments.map((att) => (
-                    <span
-                      key={att.id}
-                      className="rounded-full px-2.5 py-0.5 text-[11px] text-[var(--m3-text-2)]"
-                      style={{ backgroundColor: 'var(--m3-surface-high)' }}
-                    >
-                      {att.name}
-                    </span>
-                  ))}
-                </div>
-              ) : null}
-              <div
-                className="max-w-[88%] break-words rounded-[18px] rounded-br-sm px-3.5 py-2 text-[12.5px] leading-relaxed text-[var(--m3-text)]"
-                style={{ backgroundColor: 'var(--m3-surface)' }}
-              >
-                {msg.text}
-              </div>
-            </div>
-          );
-        }
+    <div className="relative flex min-h-0 flex-1 flex-col">
+      <div
+        ref={scrollContainerRef}
+        tabIndex={-1}
+        onScroll={handleScroll}
+        onWheel={handleWheel}
+        onTouchStart={handleTouchStart}
+        onTouchMove={handleTouchMove}
+        onKeyDown={handleKeyDown}
+        onPointerDown={handlePointerDown}
+        className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3 py-2.5 outline-none"
+      >
+        <div ref={contentRef} className="flex flex-col gap-2.5">
+          {messages.map((msg) => {
+            const msgAnimClass = getEnterClass(`msg:${msg.id}`);
+            const isNewMsg = Boolean(msgAnimClass);
 
-        const hasAssistantText = Boolean(msg.text && msg.text.trim().length > 0);
-        const showOpenOptions = credentialGuideMessageIds.includes(msg.id);
-
-        return (
-          <div key={msg.id} className="msg-enter flex flex-col gap-2">
-            {msg.thinking ? (
-              <ThinkingBlock
-                durationLabel={msg.thinking.durationLabel}
-                steps={msg.thinking.steps}
-              />
-            ) : null}
-
-            {msg.plan ? (
-              <div
-                className="flex flex-col gap-2.5 rounded-[16px] p-3"
-                style={{ backgroundColor: 'var(--m3-surface-low)' }}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[12.5px] font-semibold text-[var(--m3-text)]">
-                    {t('sidepanel.timeline.planTitle')}
-                  </span>
-                  <StatusTag
-                    tone={
-                      msg.plan.state === 'approved'
-                        ? 'ok'
-                        : msg.plan.state === 'rejected'
-                          ? 'warn'
-                          : 'neutral'
-                    }
+            if (msg.role === 'user') {
+              return (
+                <div
+                  key={msg.id}
+                  className={`${msgAnimClass ? `${msgAnimClass} ` : ''}flex flex-col items-end gap-1`}
+                >
+                  {msg.attachments && msg.attachments.length > 0 ? (
+                    <div className="flex flex-wrap justify-end gap-1">
+                      {msg.attachments.map((att) => (
+                        <span
+                          key={att.id}
+                          className="rounded-full px-2.5 py-0.5 text-[11px] text-[var(--m3-text-2)]"
+                          style={{ backgroundColor: 'var(--m3-surface-high)' }}
+                        >
+                          {att.name}
+                        </span>
+                      ))}
+                    </div>
+                  ) : null}
+                  <div
+                    className="max-w-[88%] break-words rounded-[18px] rounded-br-sm px-3.5 py-2 text-[12.5px] leading-relaxed text-[var(--m3-text)]"
+                    style={{ backgroundColor: 'var(--m3-surface)' }}
                   >
-                    {msg.plan.state === 'approved'
-                      ? t('sidepanel.timeline.planApproved')
-                      : msg.plan.state === 'rejected'
-                        ? t('sidepanel.timeline.planRejected')
-                        : t('sidepanel.timeline.planPending')}
-                  </StatusTag>
+                    {msg.text}
+                  </div>
                 </div>
-                <ol className="m-0 list-decimal space-y-1 pl-4 text-[12px] leading-relaxed text-[var(--m3-text-2)]">
-                  {msg.plan.steps.map((step) => (
-                    <li
-                      key={step.id}
-                      style={{
-                        color:
-                          step.status === 'active'
-                            ? 'var(--m3-primary)'
-                            : undefined,
-                        fontWeight: step.status === 'active' ? 500 : undefined
-                      }}
-                    >
-                      {step.title}
-                    </li>
-                  ))}
-                </ol>
-                {msg.plan.state === 'pending' ? (
-                  <div className="flex flex-wrap items-center gap-2">
+              );
+            }
+
+            const hasAssistantText = Boolean(msg.text && msg.text.trim().length > 0);
+            const showOpenOptions = credentialGuideMessageIds.includes(msg.id);
+            const blockAnim = (key: string) => (isNewMsg ? '' : getEnterClass(key));
+
+            return (
+              <div
+                key={msg.id}
+                className={`${msgAnimClass ? `${msgAnimClass} ` : ''}flex flex-col gap-2`}
+              >
+                {msg.thinking ? (
+                  <div className={blockAnim(`thinking:${msg.id}`) || undefined}>
+                    <ThinkingBlock
+                      durationLabel={msg.thinking.durationLabel}
+                      steps={msg.thinking.steps}
+                    />
+                  </div>
+                ) : null}
+
+                {msg.plan ? (
+                  <div
+                    className={`${blockAnim(`plan:${msg.id}`) ? `${blockAnim(`plan:${msg.id}`)} ` : ''}flex flex-col gap-2.5 rounded-[16px] p-3`}
+                    style={{ backgroundColor: 'var(--m3-surface-low)' }}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[12.5px] font-semibold text-[var(--m3-text)]">
+                        {t('sidepanel.timeline.planTitle')}
+                      </span>
+                      <StatusTag
+                        tone={
+                          msg.plan.state === 'approved'
+                            ? 'ok'
+                            : msg.plan.state === 'rejected'
+                              ? 'warn'
+                              : 'neutral'
+                        }
+                      >
+                        {msg.plan.state === 'approved'
+                          ? t('sidepanel.timeline.planApproved')
+                          : msg.plan.state === 'rejected'
+                            ? t('sidepanel.timeline.planRejected')
+                            : t('sidepanel.timeline.planPending')}
+                      </StatusTag>
+                    </div>
+                    <ol className="m-0 list-decimal space-y-1 pl-4 text-[12px] leading-relaxed text-[var(--m3-text-2)]">
+                      {msg.plan.steps.map((step) => (
+                        <li
+                          key={step.id}
+                          style={{
+                            color:
+                              step.status === 'active'
+                                ? 'var(--m3-primary)'
+                                : undefined,
+                            fontWeight: step.status === 'active' ? 500 : undefined
+                          }}
+                        >
+                          {step.title}
+                        </li>
+                      ))}
+                    </ol>
+                    {msg.plan.state === 'pending' ? (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => onPlanDecision(msg.id, 'approved')}
+                          className="inline-flex h-9 cursor-pointer items-center rounded-full border-0 px-4 text-[12px] font-medium transition-opacity hover:opacity-90"
+                          style={{
+                            backgroundColor: 'var(--m3-primary)',
+                            color: 'var(--m3-on-primary)'
+                          }}
+                        >
+                          {t('sidepanel.timeline.planApproveBtn')}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onPlanDecision(msg.id, 'rejected');
+                            onFocusComposerForAdjust();
+                          }}
+                          className="inline-flex h-9 cursor-pointer items-center rounded-full border-0 px-4 text-[12px] font-medium transition-colors hover:bg-[var(--m3-surface-highest)]"
+                          style={{
+                            backgroundColor: 'var(--m3-surface-high)',
+                            color: 'var(--m3-text)'
+                          }}
+                        >
+                          {t('sidepanel.timeline.planAdjustBtn')}
+                        </button>
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
+
+                {msg.toolCalls && msg.toolCalls.length > 0 ? (
+                  <div className={blockAnim(`tool:${msg.id}`) || undefined}>
+                    <ToolTimelineBlock toolCalls={msg.toolCalls} />
+                  </div>
+                ) : null}
+
+                {msg.permissionRequest ? (
+                  <div className={blockAnim(`perm:${msg.id}`) || undefined}>
+                    <PermissionRequestCard
+                      actorLabel={t('common.appName')}
+                      permissionRequest={msg.permissionRequest}
+                      onDecision={(decision) => onPermissionDecision(msg.id, decision)}
+                    />
+                  </div>
+                ) : null}
+
+                {hasAssistantText ? <MarkdownContent content={msg.text} /> : null}
+
+                {showOpenOptions && onOpenOptions ? (
+                  <div>
                     <button
                       type="button"
-                      onClick={() => onPlanDecision(msg.id, 'approved')}
-                      className="inline-flex h-9 cursor-pointer items-center rounded-full border-0 px-4 text-[12px] font-medium transition-opacity hover:opacity-90"
+                      onClick={onOpenOptions}
+                      className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full border-0 px-4 text-[12px] font-medium transition-opacity hover:opacity-90"
                       style={{
-                        backgroundColor: 'var(--m3-primary)',
-                        color: 'var(--m3-on-primary)'
+                        backgroundColor: 'var(--m3-primary-container)',
+                        color: 'var(--m3-on-primary-container)'
                       }}
                     >
-                      {t('sidepanel.timeline.planApproveBtn')}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onPlanDecision(msg.id, 'rejected');
-                        onFocusComposerForAdjust();
-                      }}
-                      className="inline-flex h-9 cursor-pointer items-center rounded-full border-0 px-4 text-[12px] font-medium transition-colors hover:bg-[var(--m3-surface-highest)]"
-                      style={{
-                        backgroundColor: 'var(--m3-surface-high)',
-                        color: 'var(--m3-text)'
-                      }}
-                    >
-                      {t('sidepanel.timeline.planAdjustBtn')}
+                      <Settings size={14} />
+                      <span>{t('sidepanel.timeline.openOptions')}</span>
                     </button>
                   </div>
                 ) : null}
+
+                {msg.codeBlock ? (
+                  <div className={blockAnim(`code:${msg.id}`) || undefined}>
+                    <CodeBlockView lang={msg.codeBlock.lang} code={msg.codeBlock.code} />
+                  </div>
+                ) : null}
               </div>
-            ) : null}
-
-            {msg.toolCalls && msg.toolCalls.length > 0 ? (
-              <ToolTimelineBlock toolCalls={msg.toolCalls} />
-            ) : null}
-
-            {msg.permissionRequest ? (
-              <PermissionRequestCard
-                actorLabel={t('common.appName')}
-                permissionRequest={msg.permissionRequest}
-                onDecision={(decision) => onPermissionDecision(msg.id, decision)}
-              />
-            ) : null}
-
-            {hasAssistantText ? <MarkdownContent content={msg.text} /> : null}
-
-            {showOpenOptions && onOpenOptions ? (
-              <div>
-                <button
-                  type="button"
-                  onClick={onOpenOptions}
-                  className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full border-0 px-4 text-[12px] font-medium transition-opacity hover:opacity-90"
-                  style={{
-                    backgroundColor: 'var(--m3-primary-container)',
-                    color: 'var(--m3-on-primary-container)'
+            );
+          })}
+          {externalPermissions.map((item) => {
+            const extAnimClass = getEnterClass(`ext:${item.requestId}`);
+            return (
+              <div
+                key={item.requestId}
+                className={`${extAnimClass ? `${extAnimClass} ` : ''}flex flex-col gap-1.5 rounded-2xl px-3.5 py-2.5`}
+                style={{ backgroundColor: 'var(--m3-surface-low)' }}
+              >
+                <PermissionRequestCard
+                  actorLabel={t('sidepanel.timeline.externalClientActor', {
+                    name: item.clientName
+                  })}
+                  permissionRequest={{
+                    ...item.permissionRequest,
+                    status: item.status
                   }}
-                >
-                  <Settings size={14} />
-                  <span>{t('sidepanel.timeline.openOptions')}</span>
-                </button>
+                  onDecision={(decision) =>
+                    onExternalPermissionDecision?.(item.requestId, decision)
+                  }
+                />
               </div>
-            ) : null}
-
-            {msg.codeBlock ? (
-              <CodeBlockView lang={msg.codeBlock.lang} code={msg.codeBlock.code} />
-            ) : null}
-          </div>
-        );
-      })}
-      {externalPermissions.map((item) => (
-        <div
-          key={item.requestId}
-          className="flex flex-col gap-1.5 rounded-2xl px-3.5 py-2.5"
-          style={{ backgroundColor: 'var(--m3-surface-low)' }}
-        >
-          <PermissionRequestCard
-            actorLabel={t('sidepanel.timeline.externalClientActor', {
-              name: item.clientName
-            })}
-            permissionRequest={{
-              ...item.permissionRequest,
-              status: item.status
-            }}
-            onDecision={(decision) =>
-              onExternalPermissionDecision?.(item.requestId, decision)
-            }
-          />
+            );
+          })}
+          <div ref={endRef} />
         </div>
-      ))}
-      <div ref={endRef} />
+      </div>
+
+      <button
+        type="button"
+        onClick={handleScrollToBottomClick}
+        aria-label={scrollButtonLabel}
+        title={scrollButtonLabel}
+        aria-hidden={!scrollState.showScrollButton}
+        tabIndex={scrollState.showScrollButton ? 0 : -1}
+        className={`scroll-bottom-btn absolute right-3 bottom-3 z-10 inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border hover:bg-[var(--m3-surface-highest)] ${
+          scrollState.showScrollButton
+            ? 'translate-y-0 opacity-100'
+            : 'pointer-events-none translate-y-2 opacity-0'
+        }`}
+        style={{
+          backgroundColor: 'var(--m3-surface-high)',
+          borderColor: 'var(--m3-outline)',
+          color: 'var(--m3-text)',
+          boxShadow: 'var(--m3-shadow-pop)'
+        }}
+      >
+        <ArrowDown size={18} />
+        {scrollState.hasUnreadContent ? (
+          <span
+            aria-hidden="true"
+            className="absolute -top-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2"
+            style={{
+              backgroundColor: 'var(--m3-primary)',
+              borderColor: 'var(--m3-bg)'
+            }}
+          />
+        ) : null}
+      </button>
     </div>
   );
 }

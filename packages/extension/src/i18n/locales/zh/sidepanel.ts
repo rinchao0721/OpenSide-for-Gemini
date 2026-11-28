@@ -95,7 +95,9 @@ export const sidepanel = {
     externalClientActor: '外部客户端「{name}」',
     openOptions: '打开配置中心',
     copyCode: '复制代码',
-    copiedCode: '已复制'
+    copiedCode: '已复制',
+    scrollToBottom: '回到底部',
+    scrollToBottomUnread: '回到底部（有新内容）'
   },
   composer: {
     placeholder: '问点什么，或输入 / 调出命令',

@@ -478,6 +478,8 @@ export function SidepanelApp() {
         ) : null}
 
         <MessageTimeline
+          sessionId={activeSession.id}
+          agentRunning={agentRunning}
           messages={activeSession.messages}
           credentialGuideMessageIds={credentialGuideMessageIds}
           needsModelSetup={needsModelSetup}

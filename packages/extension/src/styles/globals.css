@@ -35,7 +35,7 @@ select {
 @keyframes timeline-block-enter {
   from {
     opacity: 0;
-    transform: translateY(4px);
+    transform: translateY(5px);
   }
   to {
     opacity: 1;
@@ -54,7 +54,14 @@ select {
 }
 
 .msg-enter {
-  animation: timeline-block-enter 0.2s ease;
+  animation: timeline-block-enter 160ms ease-out;
+}
+
+.scroll-bottom-btn {
+  transition:
+    opacity 160ms ease-out,
+    transform 160ms ease-out,
+    background-color 150ms ease;
 }
 
 .voice-bar {
@@ -101,7 +108,7 @@ select {
 .tl-body-wrap {
   display: grid;
   grid-template-rows: 0fr;
-  transition: grid-template-rows 0.2s cubic-bezier(0.19, 1, 0.22, 1);
+  transition: grid-template-rows 190ms cubic-bezier(0.2, 0, 0, 1);
 }
 
 .tl-body-wrap[data-open="true"] {
@@ -109,5 +116,18 @@ select {
 }
 
 .tl-body-inner {
+  min-height: 0;
   overflow: hidden;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .msg-enter,
+  .voice-bar {
+    animation: none !important;
+  }
+
+  .tl-body-wrap,
+  .scroll-bottom-btn {
+    transition: none !important;
+  }
 }

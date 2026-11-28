@@ -98,7 +98,9 @@ export const sidepanel: WidenDict<typeof zhSidepanel> = {
     externalClientActor: 'External client "{name}"',
     openOptions: 'Open settings',
     copyCode: 'Copy code',
-    copiedCode: 'Copied'
+    copiedCode: 'Copied',
+    scrollToBottom: 'Scroll to bottom',
+    scrollToBottomUnread: 'Scroll to bottom (new content)'
   },
   composer: {
     placeholder: 'Ask anything, or type / for commands',
