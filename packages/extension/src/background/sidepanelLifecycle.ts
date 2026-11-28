@@ -12,9 +12,24 @@ export interface LifecycleCleanupDeps {
   isTabAttached: (tabId: number) => boolean;
   getSessionGroupTabIds: (sessionId: string) => Promise<number[]>;
   stopVisualIndicator: (tabId: number) => Promise<void>;
+  restoreGroupOnPanelClose?: (windowId: number) => Promise<void>;
 }
 
+// 等待面板重载或切换标签后重新连接，超时仍无连接才视为用户手动关闭
+export const PANEL_CLOSE_SETTLE_MS = 1500;
+
 const activeSessionTabs = new Map<string, Set<number>>();
+const livePortsByWindow = new Map<number, number>();
+
+function adjustWindowPortCount(windowId: number, delta: number): number {
+  const next = Math.max(0, (livePortsByWindow.get(windowId) ?? 0) + delta);
+  if (next === 0) {
+    livePortsByWindow.delete(windowId);
+  } else {
+    livePortsByWindow.set(windowId, next);
+  }
+  return next;
+}
 
 export function trackSessionTabForLifecycle(sessionId: string, tabId?: number): void {
   if (!sessionId || typeof tabId !== 'number') return;
@@ -39,11 +54,20 @@ export function attachSidepanelLifecyclePort(
   }
 
   let runningSessionId: string | null = null;
+  let boundWindowId: number | null = null;
   const portTabIds = new Set<number>();
 
   port.onMessage.addListener((raw: unknown) => {
     if (!raw || typeof raw !== 'object') return;
     const msg = raw as SidepanelLifecyclePortMessage;
+
+    if (msg.type === 'SIDEPANEL_BIND_WINDOW') {
+      if (boundWindowId === null && Number.isInteger(msg.windowId) && msg.windowId >= 0) {
+        boundWindowId = msg.windowId;
+        adjustWindowPortCount(boundWindowId, 1);
+      }
+      return;
+    }
 
     if (msg.type === 'SIDEPANEL_RUN_STARTED') {
       runningSessionId = msg.sessionId;
@@ -75,6 +99,17 @@ export function attachSidepanelLifecyclePort(
   });
 
   port.onDisconnect.addListener(() => {
+    if (boundWindowId !== null && deps.restoreGroupOnPanelClose) {
+      const windowId = boundWindowId;
+      const restore = deps.restoreGroupOnPanelClose;
+      boundWindowId = null;
+      adjustWindowPortCount(windowId, -1);
+      setTimeout(() => {
+        if (livePortsByWindow.has(windowId)) return;
+        void restore(windowId).catch(() => {});
+      }, PANEL_CLOSE_SETTLE_MS);
+    }
+
     if (!runningSessionId) return;
     const sessionId = runningSessionId;
     const extraTabs = activeSessionTabs.get(sessionId);
@@ -120,6 +155,7 @@ export function createDefaultLifecycleDeps(
       const ctx = await tabGroupManager.getTabsContext(sessionId);
       return ctx.tabs.map((t) => t.tabId).filter((id) => id >= 0);
     },
-    stopVisualIndicator
+    stopVisualIndicator,
+    restoreGroupOnPanelClose: (windowId) => tabGroupManager.dissolveActiveGroup(windowId)
   };
 }

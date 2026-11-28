@@ -428,6 +428,20 @@ export class TabGroupManager {
     await chrome.tabs.remove(tabId);
   }
 
+  async dissolveActiveGroup(windowId: number): Promise<void> {
+    await this.ensureSessionStateLoaded();
+    const [active] = await chrome.tabs.query({ active: true, windowId }).catch(() => []);
+    const groupId = typeof active?.groupId === 'number' ? active.groupId : -1;
+    if (!this.isExtensionGroup(groupId)) return;
+
+    const tabs = await chrome.tabs.query({ groupId }).catch(() => []);
+    const tabIds = tabs.map((t) => t.id).filter((id): id is number => typeof id === 'number');
+    // 分组清空后由 tabGroups.onRemoved 统一回收会话映射
+    if (tabIds.length > 0) {
+      await chrome.tabs.ungroup(tabIds).catch(() => {});
+    }
+  }
+
   async resolveTargetTab(
     sessionId: string,
     explicitTabId?: number

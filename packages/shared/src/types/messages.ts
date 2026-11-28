@@ -239,6 +239,10 @@ export type SidepanelLifecyclePortMessage =
       type: 'SIDEPANEL_TRACK_TAB';
       sessionId: string;
       tabId: number;
+    }
+  | {
+      type: 'SIDEPANEL_BIND_WINDOW';
+      windowId: number;
     };
 
 // Sidepanel <-> Service Worker 长连接 Port 流式消息（本地 Gemini CLI 与实时桥接事件）

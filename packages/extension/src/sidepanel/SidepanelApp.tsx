@@ -129,6 +129,15 @@ export function SidepanelApp() {
           name: SIDEPANEL_LIFECYCLE_PORT_NAME
         });
         setSidepanelLifecyclePort(lifecyclePort);
+        const boundPort = lifecyclePort;
+        void getOwnWindowId().then((windowId) => {
+          if (windowId === null) return;
+          try {
+            boundPort.postMessage({ type: 'SIDEPANEL_BIND_WINDOW', windowId });
+          } catch {
+            // 面板已关闭
+          }
+        });
       }
 
       chrome.runtime
