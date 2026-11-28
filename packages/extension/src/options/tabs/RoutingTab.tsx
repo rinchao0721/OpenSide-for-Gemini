@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ChevronDown, Copy, Plus, Trash2 } from 'lucide-react';
+import { ChevronDown } from 'lucide-react';
 import { M3Select } from '../../components/M3Select';
 import { M3Switch } from '../../components/M3Switch';
 import { useT } from '../../i18n';
@@ -10,42 +10,35 @@ import {
   useSettingsStore
 } from '../../stores/settingsStore';
 
-export function RoutingTab({ onNotify }: { onNotify: (msg: string) => void }) {
+export function RoutingTab({ onNotify: _onNotify }: { onNotify: (msg: string) => void }) {
   const { t } = useT();
   const providers = useSettingsStore((s) => s.providers);
-  const profiles = useSettingsStore((s) => s.profiles);
-  const activeProfileId = useSettingsStore((s) => s.activeProfileId);
+  const agentConfig = useSettingsStore((s) => s.agentConfig);
 
-  const setActiveProfile = useSettingsStore((s) => s.setActiveProfile);
-  const createProfile = useSettingsStore((s) => s.createProfile);
-  const cloneActiveProfile = useSettingsStore((s) => s.cloneActiveProfile);
-  const deleteProfile = useSettingsStore((s) => s.deleteProfile);
-  const updateActiveProfile = useSettingsStore((s) => s.updateActiveProfile);
-  const setActiveProfilePermissionMode = useSettingsStore(
-    (s) => s.setActiveProfilePermissionMode
+  const updateAgentConfig = useSettingsStore((s) => s.updateAgentConfig);
+  const setAgentPermissionMode = useSettingsStore(
+    (s) => s.setAgentPermissionMode
   );
   const setUseSeparateRoleModels = useSettingsStore(
     (s) => s.setUseSeparateRoleModels
   );
-  const updateActiveProfileRole = useSettingsStore((s) => s.updateActiveProfileRole);
+  const updateAgentRole = useSettingsStore((s) => s.updateAgentRole);
   const setNavigatorThinkingLevel = useSettingsStore(
     (s) => s.setNavigatorThinkingLevel
   );
   const setPlannerThinkingLevel = useSettingsStore(
     (s) => s.setPlannerThinkingLevel
   );
-  const updateActiveProfileAutoApprove = useSettingsStore(
-    (s) => s.updateActiveProfileAutoApprove
+  const updateAgentAutoApprove = useSettingsStore(
+    (s) => s.updateAgentAutoApprove
   );
 
-  const activeProfile =
-    profiles.find((p) => p.id === activeProfileId) ?? profiles[0];
-  const useSeparate = Boolean(activeProfile.roles.useSeparateRoleModels);
+  const useSeparate = Boolean(agentConfig.roles.useSeparateRoleModels);
   const [advancedOpen, setAdvancedOpen] = useState(useSeparate);
 
   useEffect(() => {
     setAdvancedOpen(useSeparate);
-  }, [activeProfile.id, useSeparate]);
+  }, [useSeparate]);
 
   const modelOptions = getEnabledModelOptions(providers).map((m) => ({
     value: m.key,
@@ -58,124 +51,6 @@ export function RoutingTab({ onNotify }: { onNotify: (msg: string) => void }) {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto p-4">
-      {/* 方案管理 */}
-      <section
-        className="flex flex-col gap-3 rounded-[16px] p-4"
-        style={{ backgroundColor: 'var(--m3-surface-low)' }}
-      >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="text-[14px] font-semibold text-[var(--m3-text)]">
-            {t('options.routing.profiles.sectionTitle')}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => {
-                createProfile();
-                onNotify(t('options.routing.notify.created'));
-              }}
-              className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border-0 px-3.5 text-[12px] font-medium"
-              style={{
-                backgroundColor: 'var(--m3-primary-container)',
-                color: 'var(--m3-on-primary-container)'
-              }}
-            >
-              <Plus size={14} />
-              <span>{t('options.routing.profiles.newBtn')}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                cloneActiveProfile();
-                onNotify(t('options.routing.notify.cloned'));
-              }}
-              className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border-0 px-3.5 text-[12px] font-medium"
-              style={{
-                backgroundColor: 'var(--m3-surface-high)',
-                color: 'var(--m3-text)'
-              }}
-            >
-              <Copy size={13} />
-              <span>{t('options.routing.profiles.cloneBtn')}</span>
-            </button>
-            <button
-              type="button"
-              disabled={profiles.length <= 1}
-              onClick={() => {
-                deleteProfile(activeProfile.id);
-                onNotify(t('options.routing.notify.deleted'));
-              }}
-              className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border-0 px-3.5 text-[12px] font-medium disabled:cursor-not-allowed disabled:opacity-45"
-              style={{
-                backgroundColor: 'var(--m3-err-bg)',
-                color: 'var(--m3-err)'
-              }}
-            >
-              <Trash2 size={13} />
-              <span>{t('options.routing.profiles.deleteBtn')}</span>
-            </button>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-1.5">
-          {profiles.map((p) => {
-            const isActive = p.id === activeProfile.id;
-            return (
-              <button
-                key={p.id}
-                type="button"
-                onClick={() => setActiveProfile(p.id)}
-                className="inline-flex h-8 cursor-pointer items-center rounded-full border-0 px-3.5 text-[12px] font-medium transition-colors"
-                style={{
-                  backgroundColor: isActive
-                    ? 'var(--m3-primary)'
-                    : 'var(--m3-surface-high)',
-                  color: isActive ? 'var(--m3-on-primary)' : 'var(--m3-text)'
-                }}
-              >
-                {p.name}
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-          <div>
-            <label className="mb-1.5 block text-[11.5px] font-medium text-[var(--m3-text-2)]">
-              {t('options.routing.profiles.nameLabel')}
-            </label>
-            <input
-              type="text"
-              value={activeProfile.name}
-              onChange={(e) => updateActiveProfile({ name: e.target.value })}
-              className="h-9 w-full rounded-[10px] border border-transparent px-3 text-[12.5px] outline-none focus:border-[var(--m3-primary)]"
-              style={{
-                backgroundColor: 'var(--m3-bg)',
-                color: 'var(--m3-text)'
-              }}
-            />
-          </div>
-          <div>
-            <label className="mb-1.5 block text-[11.5px] font-medium text-[var(--m3-text-2)]">
-              {t('options.routing.profiles.descriptionLabel')}
-            </label>
-            <input
-              type="text"
-              value={activeProfile.description ?? ''}
-              onChange={(e) =>
-                updateActiveProfile({ description: e.target.value })
-              }
-              className="h-9 w-full rounded-[10px] border border-transparent px-3 text-[12.5px] outline-none focus:border-[var(--m3-primary)]"
-              style={{
-                backgroundColor: 'var(--m3-bg)',
-                color: 'var(--m3-text)'
-              }}
-            />
-          </div>
-        </div>
-      </section>
-
       {/* 默认模型 */}
       <section
         className="flex flex-col gap-3 rounded-[16px] p-4"
@@ -195,7 +70,7 @@ export function RoutingTab({ onNotify }: { onNotify: (msg: string) => void }) {
             >
               {(['off', 'low', 'medium', 'high'] as const).map((level) => {
                 const currentLevel =
-                  activeProfile.roles.navigatorThinking ?? 'medium';
+                  agentConfig.roles.navigatorThinking ?? 'medium';
                 const isActive = currentLevel === level;
                 return (
                   <button
@@ -227,9 +102,9 @@ export function RoutingTab({ onNotify }: { onNotify: (msg: string) => void }) {
           </label>
           <M3Select
             ariaLabel={t('options.routing.defaultModel.currentModelAria')}
-            value={modelRefToKey(activeProfile.roles.navigator)}
+            value={modelRefToKey(agentConfig.roles.navigator)}
             onValueChange={(val) =>
-              updateActiveProfileRole('navigator', keyToModelRef(val))
+              updateAgentRole('navigator', keyToModelRef(val))
             }
             options={modelOptions}
             placeholder={t('options.routing.defaultModel.noModelsPlaceholder')}
@@ -284,9 +159,9 @@ export function RoutingTab({ onNotify }: { onNotify: (msg: string) => void }) {
               <M3Select
                 ariaLabel={t('options.routing.advanced.plannerAria')}
                 disabled={!useSeparate}
-                value={modelRefToKey(activeProfile.roles.planner)}
+                value={modelRefToKey(agentConfig.roles.planner)}
                 onValueChange={(val) =>
-                  updateActiveProfileRole('planner', keyToModelRef(val))
+                  updateAgentRole('planner', keyToModelRef(val))
                 }
                 options={modelOptions}
                 placeholder={t('options.routing.defaultModel.noModelsPlaceholder')}
@@ -305,8 +180,8 @@ export function RoutingTab({ onNotify }: { onNotify: (msg: string) => void }) {
               >
                 {(['off', 'low', 'medium', 'high'] as const).map((level) => {
                   const currentPlannerLevel =
-                    activeProfile.roles.plannerThinkingLevel ??
-                    (activeProfile.roles.plannerThinking ? 'medium' : 'off');
+                    agentConfig.roles.plannerThinkingLevel ??
+                    (agentConfig.roles.plannerThinking ? 'medium' : 'off');
                   const isActive = currentPlannerLevel === level;
                   return (
                     <button
@@ -339,9 +214,9 @@ export function RoutingTab({ onNotify }: { onNotify: (msg: string) => void }) {
               <M3Select
                 ariaLabel={t('options.routing.advanced.smallFastAria')}
                 disabled={!useSeparate}
-                value={modelRefToKey(activeProfile.roles.smallFast)}
+                value={modelRefToKey(agentConfig.roles.smallFast)}
                 onValueChange={(val) =>
-                  updateActiveProfileRole('smallFast', keyToModelRef(val))
+                  updateAgentRole('smallFast', keyToModelRef(val))
                 }
                 options={modelOptions}
                 placeholder={t('options.routing.defaultModel.noModelsPlaceholder')}
@@ -367,15 +242,15 @@ export function RoutingTab({ onNotify }: { onNotify: (msg: string) => void }) {
           >
             <button
               type="button"
-              onClick={() => setActiveProfilePermissionMode('ask')}
+              onClick={() => setAgentPermissionMode('ask')}
               className="cursor-pointer rounded-full border-0 px-3 py-1 text-[11.5px] font-medium"
               style={{
                 backgroundColor:
-                  activeProfile.permissionMode === 'ask'
+                  agentConfig.permissionMode === 'ask'
                     ? 'var(--m3-bg)'
                     : 'transparent',
                 color:
-                  activeProfile.permissionMode === 'ask'
+                  agentConfig.permissionMode === 'ask'
                     ? 'var(--m3-primary)'
                     : 'var(--m3-text-2)'
               }}
@@ -384,15 +259,15 @@ export function RoutingTab({ onNotify }: { onNotify: (msg: string) => void }) {
             </button>
             <button
               type="button"
-              onClick={() => setActiveProfilePermissionMode('auto')}
+              onClick={() => setAgentPermissionMode('auto')}
               className="cursor-pointer rounded-full border-0 px-3 py-1 text-[11.5px] font-medium"
               style={{
                 backgroundColor:
-                  activeProfile.permissionMode === 'auto'
+                  agentConfig.permissionMode === 'auto'
                     ? 'var(--m3-bg)'
                     : 'transparent',
                 color:
-                  activeProfile.permissionMode === 'auto'
+                  agentConfig.permissionMode === 'auto'
                     ? 'var(--m3-primary)'
                     : 'var(--m3-text-2)'
               }}
@@ -401,15 +276,15 @@ export function RoutingTab({ onNotify }: { onNotify: (msg: string) => void }) {
             </button>
             <button
               type="button"
-              onClick={() => setActiveProfilePermissionMode('full')}
+              onClick={() => setAgentPermissionMode('full')}
               className="cursor-pointer rounded-full border-0 px-3 py-1 text-[11.5px] font-medium"
               style={{
                 backgroundColor:
-                  activeProfile.permissionMode === 'full'
+                  agentConfig.permissionMode === 'full'
                     ? 'var(--m3-bg)'
                     : 'transparent',
                 color:
-                  activeProfile.permissionMode === 'full'
+                  agentConfig.permissionMode === 'full'
                     ? 'var(--m3-warn)'
                     : 'var(--m3-text-2)'
               }}
@@ -427,9 +302,9 @@ export function RoutingTab({ onNotify }: { onNotify: (msg: string) => void }) {
             <span>{t('options.routing.automation.readPage')}</span>
             <M3Switch
               ariaLabel={t('options.routing.automation.readPageAria')}
-              checked={activeProfile.autoApprove.readPage}
+              checked={agentConfig.autoApprove.readPage}
               onCheckedChange={(v) =>
-                updateActiveProfileAutoApprove('readPage', v)
+                updateAgentAutoApprove('readPage', v)
               }
             />
           </div>
@@ -440,9 +315,9 @@ export function RoutingTab({ onNotify }: { onNotify: (msg: string) => void }) {
             <span>{t('options.routing.automation.clickAndInput')}</span>
             <M3Switch
               ariaLabel={t('options.routing.automation.clickAndInputAria')}
-              checked={activeProfile.autoApprove.clickAndInput}
+              checked={agentConfig.autoApprove.clickAndInput}
               onCheckedChange={(v) =>
-                updateActiveProfileAutoApprove('clickAndInput', v)
+                updateAgentAutoApprove('clickAndInput', v)
               }
             />
           </div>
@@ -453,9 +328,9 @@ export function RoutingTab({ onNotify }: { onNotify: (msg: string) => void }) {
             <span>{t('options.routing.automation.formSubmit')}</span>
             <M3Switch
               ariaLabel={t('options.routing.automation.formSubmitAria')}
-              checked={activeProfile.autoApprove.formSubmit}
+              checked={agentConfig.autoApprove.formSubmit}
               onCheckedChange={(v) =>
-                updateActiveProfileAutoApprove('formSubmit', v)
+                updateAgentAutoApprove('formSubmit', v)
               }
             />
           </div>
@@ -466,9 +341,9 @@ export function RoutingTab({ onNotify }: { onNotify: (msg: string) => void }) {
             <span>{t('options.routing.automation.executeJs')}</span>
             <M3Switch
               ariaLabel={t('options.routing.automation.executeJsAria')}
-              checked={activeProfile.autoApprove.executeJs}
+              checked={agentConfig.autoApprove.executeJs}
               onCheckedChange={(v) =>
-                updateActiveProfileAutoApprove('executeJs', v)
+                updateAgentAutoApprove('executeJs', v)
               }
             />
           </div>
@@ -478,7 +353,7 @@ export function RoutingTab({ onNotify }: { onNotify: (msg: string) => void }) {
           <div>
             <label className="mb-1.5 block text-[11.5px] font-medium text-[var(--m3-text-2)]">
               {t('options.routing.automation.temperatureLabel', {
-                value: activeProfile.temperature
+                value: agentConfig.temperature
               })}
             </label>
             <input
@@ -486,9 +361,9 @@ export function RoutingTab({ onNotify }: { onNotify: (msg: string) => void }) {
               min={0}
               max={1}
               step={0.1}
-              value={activeProfile.temperature}
+              value={agentConfig.temperature}
               onChange={(e) =>
-                updateActiveProfile({ temperature: Number(e.target.value) })
+                updateAgentConfig({ temperature: Number(e.target.value) })
               }
               className="w-full accent-[var(--m3-primary)]"
             />
@@ -500,20 +375,20 @@ export function RoutingTab({ onNotify }: { onNotify: (msg: string) => void }) {
               </label>
               <M3Switch
                 ariaLabel={t('options.routing.automation.limitMaxStepsAria')}
-                checked={activeProfile.maxSteps > 0}
+                checked={agentConfig.maxSteps > 0}
                 onCheckedChange={(checked) =>
-                  updateActiveProfile({ maxSteps: checked ? 50 : 0 })
+                  updateAgentConfig({ maxSteps: checked ? 50 : 0 })
                 }
               />
             </div>
-            {activeProfile.maxSteps > 0 ? (
+            {agentConfig.maxSteps > 0 ? (
               <input
                 type="number"
                 min={5}
                 max={200}
-                value={activeProfile.maxSteps}
+                value={agentConfig.maxSteps}
                 onChange={(e) =>
-                  updateActiveProfile({
+                  updateAgentConfig({
                     maxSteps: Math.max(5, Math.min(200, Number(e.target.value) || 50))
                   })
                 }
@@ -533,9 +408,9 @@ export function RoutingTab({ onNotify }: { onNotify: (msg: string) => void }) {
               type="number"
               min={0}
               max={5}
-              value={activeProfile.maxRetries}
+              value={agentConfig.maxRetries}
               onChange={(e) =>
-                updateActiveProfile({
+                updateAgentConfig({
                   maxRetries: Math.max(0, Math.min(5, Number(e.target.value) || 0))
                 })
               }

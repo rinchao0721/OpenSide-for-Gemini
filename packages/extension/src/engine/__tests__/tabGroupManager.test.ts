@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  DEFAULT_PROFILES,
+  DEFAULT_AGENT_CONFIG,
   DEFAULT_PROVIDERS,
   EXTENSION_GROUP_IDS_SESSION_KEY,
   type ProviderConfig
@@ -158,7 +158,7 @@ describe('tabGroupManager 标签组绑定与模型标题', () => {
     ];
     const title = formatTabGroupTitle(providers, {
       roles: {
-        ...DEFAULT_PROFILES[0].roles,
+        ...DEFAULT_AGENT_CONFIG.roles,
         navigator: {
           providerId: providers[0].id,
           modelId: 'very-long-model-id'

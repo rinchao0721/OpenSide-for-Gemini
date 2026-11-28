@@ -60,13 +60,12 @@ export const ComposerBar = forwardRef<ComposerHandle>(function ComposerBar(
   const voiceBaseTextRef = useRef('');
 
   const providers = useSettingsStore((s) => s.providers);
-  const profiles = useSettingsStore((s) => s.profiles);
-  const activeProfileId = useSettingsStore((s) => s.activeProfileId);
+  const agentConfig = useSettingsStore((s) => s.agentConfig);
   const shortcuts = useSettingsStore((s) => s.shortcuts);
-  const setActiveProfilePermissionMode = useSettingsStore(
-    (s) => s.setActiveProfilePermissionMode
+  const setAgentPermissionMode = useSettingsStore(
+    (s) => s.setAgentPermissionMode
   );
-  const updateActiveProfileRole = useSettingsStore((s) => s.updateActiveProfileRole);
+  const updateAgentRole = useSettingsStore((s) => s.updateAgentRole);
   const setNavigatorThinkingLevel = useSettingsStore(
     (s) => s.setNavigatorThinkingLevel
   );
@@ -99,8 +98,6 @@ export const ComposerBar = forwardRef<ComposerHandle>(function ComposerBar(
         ? t('sidepanel.composer.permissionAuto')
         : t('sidepanel.composer.permissionAsk');
 
-  const activeProfile =
-    profiles.find((p) => p.id === activeProfileId) ?? profiles[0];
   const modelOptions = useMemo(() => getEnabledModelOptions(providers), [providers]);
   const filteredModels = useMemo(() => {
     const q = modelSearch.trim().toLowerCase();
@@ -112,18 +109,18 @@ export const ComposerBar = forwardRef<ComposerHandle>(function ComposerBar(
     );
   }, [modelOptions, modelSearch]);
 
-  const currentModelKey = modelRefToKey(activeProfile.roles.navigator);
+  const currentModelKey = modelRefToKey(agentConfig.roles.navigator);
   const currentModelOption = modelOptions.find((m) => m.key === currentModelKey);
   const currentModelSupportsThinking = Boolean(
     currentModelOption?.capabilities.includes('thinking')
   );
-  const currentThinkingLevel = activeProfile.roles.navigatorThinking ?? 'medium';
+  const currentThinkingLevel = agentConfig.roles.navigatorThinking ?? 'medium';
   const currentProviderName =
     currentModelOption?.providerName ??
-    providers.find((p) => p.id === activeProfile.roles.navigator.providerId)?.name ??
+    providers.find((p) => p.id === agentConfig.roles.navigator.providerId)?.name ??
     t('sidepanel.composer.unconfiguredProvider');
   const currentModelDisplay =
-    activeProfile.roles.navigator.modelId || t('sidepanel.composer.selectModel');
+    agentConfig.roles.navigator.modelId || t('sidepanel.composer.selectModel');
 
   const isCurrentSessionRunning =
     agentRunning && runningSessionId === activeSessionId;
@@ -423,7 +420,7 @@ export const ComposerBar = forwardRef<ComposerHandle>(function ComposerBar(
                   <Popover.Trigger asChild>
                     <button
                       type="button"
-                      title={`${activeProfile.name} · ${currentProviderName}`}
+                      title={currentProviderName}
                       className="inline-flex h-8 max-w-[144px] min-w-0 shrink cursor-pointer items-center gap-1 rounded-full border-0 px-2.5 text-[11.5px] font-medium transition-colors hover:bg-[var(--m3-surface-high)]"
                       style={{
                         backgroundColor: 'var(--m3-bg)',
@@ -475,7 +472,7 @@ export const ComposerBar = forwardRef<ComposerHandle>(function ComposerBar(
                                 key={m.key}
                                 type="button"
                                 onClick={() => {
-                                  updateActiveProfileRole(
+                                  updateAgentRole(
                                     'navigator',
                                     keyToModelRef(m.key)
                                   );
@@ -571,21 +568,21 @@ export const ComposerBar = forwardRef<ComposerHandle>(function ComposerBar(
                       className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-full border-0 px-2.5 text-[11.5px] font-medium whitespace-nowrap transition-colors"
                       style={{
                         backgroundColor:
-                          activeProfile.permissionMode === 'full'
+                          agentConfig.permissionMode === 'full'
                             ? 'var(--m3-warn-bg)'
-                            : activeProfile.permissionMode === 'auto'
+                            : agentConfig.permissionMode === 'auto'
                               ? 'var(--m3-ok-bg)'
                               : 'var(--m3-bg)',
                         color:
-                          activeProfile.permissionMode === 'full'
+                          agentConfig.permissionMode === 'full'
                             ? 'var(--m3-warn)'
-                            : activeProfile.permissionMode === 'auto'
+                            : agentConfig.permissionMode === 'auto'
                               ? 'var(--m3-ok)'
                               : 'var(--m3-text-2)'
                       }}
                       title={t('sidepanel.composer.permissionTitle')}
                     >
-                      {permissionLabel(activeProfile.permissionMode)}
+                      {permissionLabel(agentConfig.permissionMode)}
                       <ChevronDown size={12} className="shrink-0 opacity-70" />
                     </button>
                   </Popover.Trigger>
@@ -602,7 +599,7 @@ export const ComposerBar = forwardRef<ComposerHandle>(function ComposerBar(
                       }}
                     >
                       {(['ask', 'auto', 'full'] as const).map((mode) => {
-                        const active = activeProfile.permissionMode === mode;
+                        const active = agentConfig.permissionMode === mode;
                         return (
                           <button
                             key={mode}
@@ -614,7 +611,7 @@ export const ComposerBar = forwardRef<ComposerHandle>(function ComposerBar(
                                 setFullAccessConfirmOpen(true);
                                 return;
                               }
-                              void setActiveProfilePermissionMode(mode);
+                              void setAgentPermissionMode(mode);
                               showToast(
                                 mode === 'auto'
                                   ? t('sidepanel.composer.toastPermissionAuto')
@@ -888,7 +885,7 @@ export const ComposerBar = forwardRef<ComposerHandle>(function ComposerBar(
             type="button"
             onClick={() => {
               setFullAccessConfirmOpen(false);
-              void setActiveProfilePermissionMode('full');
+              void setAgentPermissionMode('full');
               showToast(t('sidepanel.composer.toastPermissionFull'));
             }}
             className="h-9 cursor-pointer rounded-full border-0 px-5 text-[12.5px] font-medium"

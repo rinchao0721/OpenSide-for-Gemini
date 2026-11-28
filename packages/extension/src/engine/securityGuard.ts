@@ -1,7 +1,7 @@
 import {
-  DEFAULT_PROFILES,
+  DEFAULT_AGENT_CONFIG,
   DEFAULT_SECURITY_CONFIG,
-  type AgentProfile,
+  type AgentConfig,
   type BrowserToolName,
   type PermissionRequest,
   type SecurityConfig
@@ -56,7 +56,8 @@ const PURE_META_TOOLS: ReadonlySet<BrowserToolName> = new Set([
 
 interface StoredSettingsShape {
   security?: Partial<SecurityConfig>;
-  profiles?: AgentProfile[];
+  agentConfig?: AgentConfig;
+  profiles?: Array<AgentConfig & { id?: string }>;
   activeProfileId?: string;
 }
 
@@ -378,7 +379,7 @@ export function evaluateToolPermission(
   toolName: BrowserToolName,
   input: Record<string, unknown>,
   domain: string,
-  profile: AgentProfile,
+  agentConfig: AgentConfig,
   security: SecurityConfig
 ): ToolPermissionEvaluation {
   // navigate 优先校检目标 URL 安全性
@@ -396,9 +397,9 @@ export function evaluateToolPermission(
     const whitelisted = isDomainWhitelisted(targetUrl, security);
     if (
       whitelisted ||
-      profile.permissionMode === 'auto' ||
-      profile.permissionMode === 'full' ||
-      profile.autoApprove.clickAndInput
+      agentConfig.permissionMode === 'auto' ||
+      agentConfig.permissionMode === 'full' ||
+      agentConfig.autoApprove.clickAndInput
     ) {
       return { decision: 'allow' };
     }
@@ -471,7 +472,7 @@ export function evaluateToolPermission(
         stepTool,
         stepInput,
         domain,
-        profile,
+        agentConfig,
         security
       );
       if (evaluated.decision === 'block') {
@@ -508,12 +509,12 @@ export function evaluateToolPermission(
   }
 
   const whitelisted = isDomainWhitelisted(trimmedDomain, security);
-  const isFull = profile.permissionMode === 'full';
-  const isAuto = profile.permissionMode === 'auto' || isFull;
+  const isFull = agentConfig.permissionMode === 'full';
+  const isAuto = agentConfig.permissionMode === 'auto' || isFull;
 
   // 只读与标签管理工具
   if (READ_AND_META_TOOLS.has(toolName)) {
-    if (isAuto || profile.autoApprove.readPage || whitelisted) {
+    if (isAuto || agentConfig.autoApprove.readPage || whitelisted) {
       return { decision: 'allow' };
     }
     return {
@@ -524,7 +525,7 @@ export function evaluateToolPermission(
 
   // JS 注入工具独立受 autoApprove.executeJs 控制
   if (toolName === 'javascript_tool') {
-    if (isFull || profile.autoApprove.executeJs) {
+    if (isFull || agentConfig.autoApprove.executeJs) {
       return { decision: 'allow' };
     }
     return {
@@ -537,7 +538,7 @@ export function evaluateToolPermission(
   if (toolName === 'computer') {
     const action = typeof input.action === 'string' ? input.action : '';
     if (action === 'screenshot' || action === 'zoom' || action === 'wait') {
-      if (isAuto || profile.autoApprove.readPage || whitelisted) {
+      if (isAuto || agentConfig.autoApprove.readPage || whitelisted) {
         return { decision: 'allow' };
       }
       return {
@@ -549,7 +550,7 @@ export function evaluateToolPermission(
 
   // 表单显式提交受 autoApprove.formSubmit 控制
   if (toolName === 'form_input' && input.submit === true) {
-    if (isFull || whitelisted || profile.autoApprove.formSubmit) {
+    if (isFull || whitelisted || agentConfig.autoApprove.formSubmit) {
       return { decision: 'allow' };
     }
     return {
@@ -560,7 +561,7 @@ export function evaluateToolPermission(
 
   // 文件上传风险等级更高，仍可由白名单或自动模式+点击放行
   if (toolName === 'file_upload' || toolName === 'upload_image') {
-    if (isFull || whitelisted || (isAuto && profile.autoApprove.clickAndInput)) {
+    if (isFull || whitelisted || (isAuto && agentConfig.autoApprove.clickAndInput)) {
       return { decision: 'allow' };
     }
     return {
@@ -570,7 +571,7 @@ export function evaluateToolPermission(
   }
 
   // 常规交互工具（computer / form_input / resize_window / shortcuts_execute / browser_batch）
-  if (whitelisted || isAuto || profile.autoApprove.clickAndInput) {
+  if (whitelisted || isAuto || agentConfig.autoApprove.clickAndInput) {
     return { decision: 'allow' };
   }
 
@@ -580,22 +581,22 @@ export function evaluateToolPermission(
   };
 }
 
-export async function loadSecurityAndProfile(): Promise<{
+export async function loadSecurityAndAgentConfig(): Promise<{
   security: SecurityConfig;
-  activeProfile: AgentProfile;
+  agentConfig: AgentConfig;
 }> {
   const fallbackSecurity = structuredClone(DEFAULT_SECURITY_CONFIG);
-  const fallbackProfile = structuredClone(DEFAULT_PROFILES[0]);
+  const fallbackConfig = structuredClone(DEFAULT_AGENT_CONFIG);
 
   if (typeof chrome === 'undefined' || !chrome.storage?.local) {
-    return { security: fallbackSecurity, activeProfile: fallbackProfile };
+    return { security: fallbackSecurity, agentConfig: fallbackConfig };
   }
 
   try {
     const stored = await chrome.storage.local.get(SETTINGS_STORAGE_KEY);
     const raw = stored?.[SETTINGS_STORAGE_KEY] as StoredSettingsShape | undefined;
     if (!raw || typeof raw !== 'object') {
-      return { security: fallbackSecurity, activeProfile: fallbackProfile };
+      return { security: fallbackSecurity, agentConfig: fallbackConfig };
     }
 
     const security: SecurityConfig = {
@@ -611,17 +612,15 @@ export async function loadSecurityAndProfile(): Promise<{
           : fallbackSecurity.redactSensitiveFields
     };
 
-    const profiles =
+    const legacyProfile =
       Array.isArray(raw.profiles) && raw.profiles.length > 0
-        ? raw.profiles
-        : DEFAULT_PROFILES;
+        ? (raw.profiles.find((p) => p.id === raw.activeProfileId) ?? raw.profiles[0])
+        : undefined;
+    const agentConfig = raw.agentConfig ?? legacyProfile ?? fallbackConfig;
 
-    const activeProfile =
-      profiles.find((p) => p.id === raw.activeProfileId) ?? profiles[0] ?? fallbackProfile;
-
-    return { security, activeProfile };
+    return { security, agentConfig };
   } catch {
-    return { security: fallbackSecurity, activeProfile: fallbackProfile };
+    return { security: fallbackSecurity, agentConfig: fallbackConfig };
   }
 }
 

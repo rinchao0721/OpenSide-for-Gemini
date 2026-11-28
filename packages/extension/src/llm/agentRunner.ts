@@ -1,5 +1,5 @@
 import type {
-  AgentProfile,
+  AgentConfig,
   AgentRunCallbacks,
   AgentRunResult,
   LlmCompletionRequest,
@@ -30,7 +30,7 @@ import {
 } from './systemPrompt';
 
 export interface RunAgentLoopOptions {
-  profile: AgentProfile;
+  agentConfig: AgentConfig;
   providers: ProviderConfig[];
   messages: LlmMessage[];
   systemPrompt?: string;
@@ -99,12 +99,12 @@ function summarizeToolOutput(result: ToolExecutionResult): string {
 
 function resolveStepRoute(
   stepIndex: number,
-  profile: AgentProfile,
+  agentConfig: AgentConfig,
   navigatorTarget: ResolvedModelTarget,
   plannerTarget: ResolvedModelTarget | null
 ): { target: ResolvedModelTarget; thinkingLevel: ThinkingLevel } {
   if (
-    profile.roles.useSeparateRoleModels === true &&
+    agentConfig.roles.useSeparateRoleModels === true &&
     stepIndex === 1 &&
     plannerTarget
   ) {
@@ -114,8 +114,8 @@ function resolveStepRoute(
     const plannerSupportsThinking =
       plannerModel?.capabilities.includes('thinking') ?? false;
     const configuredLevel: ThinkingLevel =
-      profile.roles.plannerThinkingLevel ??
-      (profile.roles.plannerThinking ? 'medium' : 'off');
+      agentConfig.roles.plannerThinkingLevel ??
+      (agentConfig.roles.plannerThinking ? 'medium' : 'off');
     return {
       target: plannerTarget,
       thinkingLevel: plannerSupportsThinking ? configuredLevel : 'off'
@@ -127,7 +127,7 @@ function resolveStepRoute(
   );
   const navSupportsThinking =
     navModel?.capabilities.includes('thinking') ?? false;
-  const navLevel: ThinkingLevel = profile.roles.navigatorThinking ?? 'medium';
+  const navLevel: ThinkingLevel = agentConfig.roles.navigatorThinking ?? 'medium';
 
   return {
     target: navigatorTarget,
@@ -181,7 +181,7 @@ export async function runAgentLoop(
   options: RunAgentLoopOptions
 ): Promise<AgentRunResult> {
   const {
-    profile,
+    agentConfig,
     providers,
     tools,
     sessionId,
@@ -193,16 +193,16 @@ export async function runAgentLoop(
   } = options;
 
   const maxSteps =
-    Number.isFinite(profile.maxSteps) && profile.maxSteps > 0
-      ? Math.max(1, Math.floor(profile.maxSteps))
+    Number.isFinite(agentConfig.maxSteps) && agentConfig.maxSteps > 0
+      ? Math.max(1, Math.floor(agentConfig.maxSteps))
       : 0;
-  const maxRetries = Math.max(0, profile.maxRetries);
+  const maxRetries = Math.max(0, agentConfig.maxRetries);
   const retryBaseDelayMs = Math.max(0, options.retryBaseDelayMs ?? 400);
   const totalUsage: LlmUsage = {};
   let totalThinking = '';
   let lastFinalText = '';
 
-  const navigatorTarget = resolveProviderAndModel(providers, profile.roles.navigator);
+  const navigatorTarget = resolveProviderAndModel(providers, agentConfig.roles.navigator);
   if (!navigatorTarget) {
     const errMsg = '未找到已启用的当前模型配置，请先在设置中检查模型与服务商状态';
     callbacks?.onError?.(errMsg);
@@ -230,7 +230,7 @@ export async function runAgentLoop(
     };
   }
 
-  const rawPlanner = resolveProviderAndModel(providers, profile.roles.planner);
+  const rawPlanner = resolveProviderAndModel(providers, agentConfig.roles.planner);
   const plannerTarget =
     rawPlanner && checkProviderCredentials(rawPlanner.provider).ok
       ? rawPlanner
@@ -239,7 +239,7 @@ export async function runAgentLoop(
   const systemPrompt =
     options.systemPrompt ??
     buildBrowserAgentSystemPrompt({
-      profile,
+      agentConfig,
       ...options.promptContext
     });
 
@@ -264,7 +264,7 @@ export async function runAgentLoop(
 
     const route = resolveStepRoute(
       stepIndex,
-      profile,
+      agentConfig,
       navigatorTarget,
       plannerTarget
     );
@@ -280,7 +280,7 @@ export async function runAgentLoop(
           systemPrompt,
           messages: prunedMessages,
           tools,
-          temperature: profile.temperature,
+          temperature: agentConfig.temperature,
           thinkingLevel: route.thinkingLevel,
           signal
         },
@@ -386,7 +386,7 @@ export async function runAgentLoop(
       const resultPart = await handleSingleToolCall(call, record, {
         sessionId,
         tabId,
-        profile,
+        agentConfig,
         executeTool,
         callbacks,
         onAllowDomain,
@@ -430,14 +430,14 @@ async function handleSingleToolCall(
   ctx: {
     sessionId: string;
     tabId?: number;
-    profile: AgentProfile;
+    agentConfig: AgentConfig;
     executeTool: (req: ToolExecutionRequest) => Promise<ToolExecutionResult>;
     callbacks?: AgentRunCallbacks;
     onAllowDomain?: (domain: string) => Promise<void> | void;
     signal?: AbortSignal;
   }
 ): Promise<Extract<LlmContentPart, { type: 'tool_result' }>> {
-  const { sessionId, tabId, profile, executeTool, callbacks, onAllowDomain, signal } =
+  const { sessionId, tabId, agentConfig, executeTool, callbacks, onAllowDomain, signal } =
     ctx;
 
   let result = await executeTool({
@@ -460,7 +460,7 @@ async function handleSingleToolCall(
   // 计划更新工具：非自动模式下支持挂起等待用户审批或收集拒绝修改意见
   if (call.name === 'update_plan' && result.ok) {
     const steps = parsePlanSteps(call.args);
-    if (profile.permissionMode === 'ask' && callbacks?.onPlanApproval) {
+    if (agentConfig.permissionMode === 'ask' && callbacks?.onPlanApproval) {
       callbacks.onPlanUpdate?.(steps, 'pending');
       const approval = await callbacks.onPlanApproval(steps);
       if (approval.decision === 'approved') {

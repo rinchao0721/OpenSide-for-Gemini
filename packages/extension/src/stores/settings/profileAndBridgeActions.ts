@@ -1,6 +1,5 @@
 import {
   BRIDGE_DEFAULT_WS_PORT,
-  type AgentProfile,
   type BridgeRuntimeState
 } from '@gemini-chrome/shared';
 import {
@@ -27,17 +26,13 @@ export function createProfileAndBridgeActions(
   commit: SettingsCommitFn
 ): Pick<
   SettingsStoreState,
-  | 'setActiveProfile'
-  | 'createProfile'
-  | 'cloneActiveProfile'
-  | 'deleteProfile'
-  | 'updateActiveProfile'
-  | 'setActiveProfilePermissionMode'
+  | 'updateAgentConfig'
+  | 'setAgentPermissionMode'
   | 'setUseSeparateRoleModels'
-  | 'updateActiveProfileRole'
+  | 'updateAgentRole'
   | 'setNavigatorThinkingLevel'
   | 'setPlannerThinkingLevel'
-  | 'updateActiveProfileAutoApprove'
+  | 'updateAgentAutoApprove'
   | 'refreshBridgeStatus'
   | 'reconnectBridge'
   | 'setLocalMcpServerEnabled'
@@ -50,133 +45,61 @@ export function createProfileAndBridgeActions(
   | 'addMcpServer'
 > {
   return {
-    setActiveProfile: (profileId) =>
+    updateAgentConfig: (patch) =>
       commit((s) => ({
-        activeProfileId: s.profiles.some((p) => p.id === profileId)
-          ? profileId
-          : s.activeProfileId
+        agentConfig: { ...s.agentConfig, ...patch }
       })),
 
-    createProfile: (name) => {
-      const base =
-        get().profiles.find((p) => p.id === get().activeProfileId) ??
-        get().profiles[0];
-      const newId = `profile-${Date.now().toString(36)}`;
-      const count = get().profiles.length + 1;
-      const created: AgentProfile = {
-        ...structuredClone(base),
-        id: newId,
-        name: name?.trim() || getT()('runtime.settings.customProfileName', { count })
-      };
-      void commit((s) => ({
-        profiles: [...s.profiles, created],
-        activeProfileId: newId
-      }));
-      return newId;
-    },
-
-    cloneActiveProfile: (customName) => {
-      const base =
-        get().profiles.find((p) => p.id === get().activeProfileId) ??
-        get().profiles[0];
-      const newId = `profile-${Date.now().toString(36)}`;
-      const cloned: AgentProfile = {
-        ...structuredClone(base),
-        id: newId,
-        name:
-          customName?.trim() ||
-          getT()('runtime.settings.profileCopyName', { name: base.name })
-      };
-      void commit((s) => ({
-        profiles: [...s.profiles, cloned],
-        activeProfileId: newId
-      }));
-      return newId;
-    },
-
-    deleteProfile: (profileId) => {
-      if (get().profiles.length <= 1) return;
-      void commit((s) => {
-        const remaining = s.profiles.filter((p) => p.id !== profileId);
-        const nextActive =
-          s.activeProfileId === profileId ? remaining[0].id : s.activeProfileId;
-        return {
-          profiles: remaining,
-          activeProfileId: nextActive
-        };
-      });
-    },
-
-    updateActiveProfile: (patch) =>
+    setAgentPermissionMode: (mode) =>
       commit((s) => ({
-        profiles: s.profiles.map((p) =>
-          p.id === s.activeProfileId ? { ...p, ...patch } : p
-        )
-      })),
-
-    setActiveProfilePermissionMode: (mode) =>
-      commit((s) => ({
-        profiles: s.profiles.map((p) =>
-          p.id === s.activeProfileId ? { ...p, permissionMode: mode } : p
-        )
+        agentConfig: { ...s.agentConfig, permissionMode: mode }
       })),
 
     setUseSeparateRoleModels: (enabled) =>
       commit((s) => ({
-        profiles: s.profiles.map((p) =>
-          p.id === s.activeProfileId
-            ? {
-                ...p,
-                roles: {
-                  ...p.roles,
-                  useSeparateRoleModels: enabled
-                }
-              }
-            : p
-        )
+        agentConfig: {
+          ...s.agentConfig,
+          roles: {
+            ...s.agentConfig.roles,
+            useSeparateRoleModels: enabled
+          }
+        }
       })),
 
-    updateActiveProfileRole: (role, ref) =>
+    updateAgentRole: (role, ref) =>
       commit((s) => ({
-        profiles: s.profiles.map((p) =>
-          p.id === s.activeProfileId
-            ? { ...p, roles: { ...p.roles, [role]: ref } }
-            : p
-        )
+        agentConfig: {
+          ...s.agentConfig,
+          roles: { ...s.agentConfig.roles, [role]: ref }
+        }
       })),
 
     setNavigatorThinkingLevel: (level) =>
       commit((s) => ({
-        profiles: s.profiles.map((p) =>
-          p.id === s.activeProfileId
-            ? { ...p, roles: { ...p.roles, navigatorThinking: level } }
-            : p
-        )
+        agentConfig: {
+          ...s.agentConfig,
+          roles: { ...s.agentConfig.roles, navigatorThinking: level }
+        }
       })),
 
     setPlannerThinkingLevel: (level) =>
       commit((s) => ({
-        profiles: s.profiles.map((p) =>
-          p.id === s.activeProfileId
-            ? {
-                ...p,
-                roles: {
-                  ...p.roles,
-                  plannerThinking: level !== 'off',
-                  plannerThinkingLevel: level
-                }
-              }
-            : p
-        )
+        agentConfig: {
+          ...s.agentConfig,
+          roles: {
+            ...s.agentConfig.roles,
+            plannerThinking: level !== 'off',
+            plannerThinkingLevel: level
+          }
+        }
       })),
 
-    updateActiveProfileAutoApprove: (key, value) =>
+    updateAgentAutoApprove: (key, value) =>
       commit((s) => ({
-        profiles: s.profiles.map((p) =>
-          p.id === s.activeProfileId
-            ? { ...p, autoApprove: { ...p.autoApprove, [key]: value } }
-            : p
-        )
+        agentConfig: {
+          ...s.agentConfig,
+          autoApprove: { ...s.agentConfig.autoApprove, [key]: value }
+        }
       })),
 
     refreshBridgeStatus: async () => {

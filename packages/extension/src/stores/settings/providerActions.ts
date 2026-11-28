@@ -298,22 +298,20 @@ export function createProviderActions(
           return { providers: nextProviders };
         }
 
-        const nextProfiles = s.profiles.map((prof) => {
-          if (prof.id !== s.activeProfileId) return prof;
-          const nav = prof.roles.navigator;
-          if (nav.providerId.trim() && nav.modelId.trim()) return prof;
-          return {
-            ...prof,
-            roles: {
-              ...prof.roles,
-              navigator: { providerId, modelId: autoSelectedModelId! }
-            }
-          };
-        });
+        const nav = s.agentConfig.roles.navigator;
+        if (nav.providerId.trim() && nav.modelId.trim()) {
+          return { providers: nextProviders };
+        }
 
         return {
           providers: nextProviders,
-          profiles: nextProfiles
+          agentConfig: {
+            ...s.agentConfig,
+            roles: {
+              ...s.agentConfig.roles,
+              navigator: { providerId, modelId: autoSelectedModelId! }
+            }
+          }
         };
       });
       return { ok: true, added, total, autoEnabled };

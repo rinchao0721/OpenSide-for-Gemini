@@ -93,11 +93,8 @@ export interface AutoApprovePolicy {
 // full 在 auto 基础上放行高风险操作，黑名单与受限协议依旧硬拦截
 export type PermissionMode = 'ask' | 'auto' | 'full';
 
-// 智能体运行方案（Profile）配置
-export interface AgentProfile {
-  id: string;
-  name: string;
-  description?: string;
+// 全局智能体执行配置
+export interface AgentConfig {
   permissionMode: PermissionMode;
   roles: AgentRoleConfig;
   autoApprove: AutoApprovePolicy;

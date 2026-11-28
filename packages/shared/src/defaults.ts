@@ -1,4 +1,4 @@
-import type { AgentProfile, ProviderConfig } from './types/provider';
+import type { AgentConfig, ProviderConfig } from './types/provider';
 import type { McpBridgeStatus, McpServerEntry } from './types/mcp';
 import type { ScheduledTaskItem, SecurityConfig, ShortcutItem } from './types/security';
 
@@ -59,80 +59,27 @@ export const DEFAULT_PROVIDERS: ProviderConfig[] = [
   }
 ];
 
-export const DEFAULT_PROFILES: AgentProfile[] = [
-  {
-    id: 'profile-daily-aistudio',
-    name: '日常 · AI Studio',
-    description: '高性价比组合：主模型驱动日常推理与定位，支持按需启用分角色路由',
-    permissionMode: 'ask',
-    roles: {
-      useSeparateRoleModels: false,
-      navigator: { providerId: '', modelId: '' },
-      navigatorThinking: 'medium',
-      planner: { providerId: '', modelId: '' },
-      plannerThinking: true,
-      plannerThinkingLevel: 'medium',
-      smallFast: { providerId: '', modelId: '' }
-    },
-    autoApprove: {
-      readPage: true,
-      clickAndInput: false,
-      formSubmit: false,
-      executeJs: false
-    },
-    temperature: 0.2,
-    maxSteps: 0,
-    maxRetries: 2
+export const DEFAULT_AGENT_CONFIG: AgentConfig = {
+  permissionMode: 'ask',
+  roles: {
+    useSeparateRoleModels: false,
+    navigator: { providerId: '', modelId: '' },
+    navigatorThinking: 'medium',
+    planner: { providerId: '', modelId: '' },
+    plannerThinking: true,
+    plannerThinkingLevel: 'medium',
+    smallFast: { providerId: '', modelId: '' }
   },
-  {
-    id: 'profile-local-cli',
-    name: '免 Key · 本地 CLI',
-    description: '通过 Native Messaging 复用本机 Gemini CLI 账号额度',
-    permissionMode: 'ask',
-    roles: {
-      useSeparateRoleModels: false,
-      navigator: { providerId: '', modelId: '' },
-      navigatorThinking: 'medium',
-      planner: { providerId: '', modelId: '' },
-      plannerThinking: true,
-      plannerThinkingLevel: 'medium',
-      smallFast: { providerId: '', modelId: '' }
-    },
-    autoApprove: {
-      readPage: true,
-      clickAndInput: false,
-      formSubmit: false,
-      executeJs: false
-    },
-    temperature: 0.2,
-    maxSteps: 0,
-    maxRetries: 2
+  autoApprove: {
+    readPage: true,
+    clickAndInput: false,
+    formSubmit: false,
+    executeJs: false
   },
-  {
-    id: 'profile-relay-auto',
-    name: '自定义 · 自动托管',
-    description: '非敏感站点自动托管执行，适合批量筛选与信息整理',
-    permissionMode: 'auto',
-    roles: {
-      useSeparateRoleModels: false,
-      navigator: { providerId: '', modelId: '' },
-      navigatorThinking: 'medium',
-      planner: { providerId: '', modelId: '' },
-      plannerThinking: false,
-      plannerThinkingLevel: 'off',
-      smallFast: { providerId: '', modelId: '' }
-    },
-    autoApprove: {
-      readPage: true,
-      clickAndInput: true,
-      formSubmit: false,
-      executeJs: false
-    },
-    temperature: 0.1,
-    maxSteps: 0,
-    maxRetries: 3
-  }
-];
+  temperature: 0.2,
+  maxSteps: 0,
+  maxRetries: 2
+};
 
 export const DEFAULT_MCP_BRIDGE_STATUS: McpBridgeStatus = {
   localServerEnabled: true,

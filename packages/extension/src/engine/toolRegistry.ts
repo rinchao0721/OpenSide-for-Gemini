@@ -10,7 +10,7 @@ import {
   checkUrlAccess,
   evaluateToolPermission,
   extractDomain,
-  loadSecurityAndProfile,
+  loadSecurityAndAgentConfig,
   withFullAccessBypass,
   redirectTabToBlocked
 } from './securityGuard';
@@ -122,10 +122,10 @@ export class ToolRegistry {
         };
       }
 
-      const loaded = await loadSecurityAndProfile();
-      const activeProfile = loaded.activeProfile;
+      const loaded = await loadSecurityAndAgentConfig();
+      const agentConfig = loaded.agentConfig;
       const security =
-        activeProfile.permissionMode === 'full'
+        agentConfig.permissionMode === 'full'
           ? withFullAccessBypass(loaded.security)
           : loaded.security;
       const input = request.input ?? {};
@@ -185,7 +185,7 @@ export class ToolRegistry {
         request.toolName,
         input,
         targetUrl,
-        activeProfile,
+        agentConfig,
         security
       );
 
@@ -223,7 +223,7 @@ export class ToolRegistry {
         tabId: resolvedTabId,
         signal: controller.signal,
         security,
-        profile: activeProfile,
+        agentConfig,
         executeSubTool: (subName, subInput, overrideTabId) =>
           this.executeTool(
             {

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  DEFAULT_PROFILES,
+  DEFAULT_AGENT_CONFIG,
   DEFAULT_SECURITY_CONFIG,
   type BrowserToolName
 } from '@gemini-chrome/shared';
@@ -130,8 +130,16 @@ function createChromeMock() {
         get: vi.fn(async () => ({
           [SETTINGS_STORAGE_KEY]: {
             security: DEFAULT_SECURITY_CONFIG,
-            profiles: DEFAULT_PROFILES,
-            activeProfileId: DEFAULT_PROFILES[2].id
+            agentConfig: {
+              ...DEFAULT_AGENT_CONFIG,
+              permissionMode: 'auto',
+              autoApprove: {
+                readPage: true,
+                clickAndInput: true,
+                formSubmit: false,
+                executeJs: false
+              }
+            }
           }
         }))
       }

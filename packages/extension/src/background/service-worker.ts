@@ -12,7 +12,7 @@ import { offscreenManager } from '../engine/offscreenManager';
 import {
   extractDomain,
   isRestrictedBrowserUrl,
-  loadSecurityAndProfile,
+  loadSecurityAndAgentConfig,
   SETTINGS_STORAGE_KEY
 } from '../engine/securityGuard';
 import type { SecurityConfig } from '@gemini-chrome/shared';
@@ -51,7 +51,7 @@ async function queryActiveTab(windowId?: number): Promise<chrome.tabs.Tab | null
 async function buildActiveTabInfo(windowId?: number): Promise<ActiveTabInfo> {
   const [tab, { security }] = await Promise.all([
     queryActiveTab(windowId),
-    loadSecurityAndProfile()
+    loadSecurityAndAgentConfig()
   ]);
   const groupState = await tabGroupManager.resolveTabGroupState(tab);
   const url = tab?.url ?? '';
@@ -81,7 +81,7 @@ async function forwardToTargetTab(
       tab = await queryActiveTab();
     }
 
-    const { security } = await loadSecurityAndProfile();
+    const { security } = await loadSecurityAndAgentConfig();
     if (!tab?.id || !isInjectableUrl(tab.url, security)) {
       return;
     }
@@ -240,15 +240,21 @@ chrome.storage?.onChanged?.addListener((changes, areaName) => {
   if (areaName !== 'local' || !changes[SETTINGS_STORAGE_KEY]?.newValue) return;
   const snapshot = changes[SETTINGS_STORAGE_KEY].newValue as {
     providers?: Parameters<typeof formatTabGroupTitle>[0];
+    agentConfig?: Parameters<typeof formatTabGroupTitle>[1];
     profiles?: Array<Parameters<typeof formatTabGroupTitle>[1] & { id?: string }>;
     activeProfileId?: string;
   };
-  if (snapshot.providers && Array.isArray(snapshot.profiles)) {
-    const activeProfile =
-      snapshot.profiles.find((p) => p.id === snapshot.activeProfileId) ??
-      snapshot.profiles[0];
-    const nextTitle = formatTabGroupTitle(snapshot.providers, activeProfile);
-    void tabGroupManager.updateAllGroupTitles(nextTitle);
+  if (snapshot.providers) {
+    const config =
+      snapshot.agentConfig ??
+      (Array.isArray(snapshot.profiles)
+        ? (snapshot.profiles.find((p) => p.id === snapshot.activeProfileId) ??
+          snapshot.profiles[0])
+        : undefined);
+    if (config) {
+      const nextTitle = formatTabGroupTitle(snapshot.providers, config);
+      void tabGroupManager.updateAllGroupTitles(nextTitle);
+    }
   }
 });
 

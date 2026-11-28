@@ -119,20 +119,13 @@ describe('settingsStore 与旧配置迁移', () => {
     const studio = migrated.providers.find((p) => p.id === 'google-ai-studio');
     expect(studio?.apiKey).toBe('AIza-user-secret-key');
 
-    const dailyProfile = migrated.profiles.find(
-      (p) => p.id === 'profile-daily-aistudio'
-    );
-    expect(dailyProfile?.roles.useSeparateRoleModels).toBe(false);
-    expect(dailyProfile?.roles.planner.modelId).toBe('gemini-3.5-flash');
-    expect(dailyProfile?.roles.smallFast.modelId).toBe('gemini-3.5-flash');
-    expect(dailyProfile?.maxSteps).toBe(0);
-
-    const relayProfile = migrated.profiles.find(
-      (p) => p.id === 'profile-relay-auto'
-    );
-    expect(relayProfile?.name).toBe('自定义 · 自动托管');
-    expect(relayProfile?.roles.useSeparateRoleModels).toBe(false);
-    expect(relayProfile?.maxSteps).toBe(0);
+    expect(migrated.agentConfig.roles.useSeparateRoleModels).toBe(false);
+    expect(migrated.agentConfig.roles.navigator.modelId).toBe('gemini-3.5-flash');
+    expect(migrated.agentConfig.roles.planner.modelId).toBe('gemini-3.5-flash');
+    expect(migrated.agentConfig.roles.smallFast.modelId).toBe('gemini-3.5-flash');
+    expect(migrated.agentConfig.maxSteps).toBe(0);
+    expect('profiles' in migrated).toBe(false);
+    expect('activeProfileId' in migrated).toBe(false);
 
     expect(migrated.security.allowedDomains).toEqual([
       'github.com',
@@ -241,10 +234,8 @@ describe('settingsStore 与旧配置迁移', () => {
     expect(studio.models.find((m) => m.id === 'gemini-3.5-flash')?.enabled).toBe(true);
     expect(studio.models.find((m) => m.id === 'text-embedding-004')?.enabled).toBe(false);
 
-    const activeProfile = useSettingsStore
-      .getState()
-      .profiles.find((p) => p.id === useSettingsStore.getState().activeProfileId)!;
-    expect(activeProfile.roles.navigator).toEqual({
+    const agentConfig = useSettingsStore.getState().agentConfig;
+    expect(agentConfig.roles.navigator).toEqual({
       providerId: 'google-ai-studio',
       modelId: 'gemini-3.5-flash'
     });
@@ -303,14 +294,14 @@ describe('settingsStore 与旧配置迁移', () => {
       expect(prov.enabled).toBe(false);
       expect(prov.models).toEqual([]);
     }
-    for (const prof of fresh.profiles) {
-      expect(prof.roles.navigator).toEqual({ providerId: '', modelId: '' });
-      expect(prof.roles.planner).toEqual({ providerId: '', modelId: '' });
-      expect(prof.roles.smallFast).toEqual({ providerId: '', modelId: '' });
-    }
+    expect(fresh.agentConfig.roles.navigator).toEqual({ providerId: '', modelId: '' });
+    expect(fresh.agentConfig.roles.planner).toEqual({ providerId: '', modelId: '' });
+    expect(fresh.agentConfig.roles.smallFast).toEqual({ providerId: '', modelId: '' });
+    expect(fresh.agentConfig.maxSteps).toBe(0);
+    expect(fresh.agentConfig.permissionMode).toBe('ask');
     expect(getEnabledModelOptions(fresh.providers)).toEqual([]);
     expect(
-      llmModule.resolveProviderAndModel(fresh.providers, fresh.profiles[0].roles.navigator)
+      llmModule.resolveProviderAndModel(fresh.providers, fresh.agentConfig.roles.navigator)
     ).toBeNull();
     expect(
       llmModule.resolveProviderAndModel(fresh.providers, null)
@@ -733,10 +724,10 @@ describe('settingsStore 与旧配置迁移', () => {
       expect(
         clean.providers.some((p) => p.protocol === 'gemini-web-experimental')
       ).toBe(false);
-      expect(clean.profiles[0].roles.navigator.providerId).toBe(
+      expect(clean.agentConfig.roles.navigator.providerId).toBe(
         'google-ai-studio'
       );
-      expect(clean.profiles[0].roles.navigator.modelId).toBe('gemini-3.5-flash');
+      expect(clean.agentConfig.roles.navigator.modelId).toBe('gemini-3.5-flash');
     } finally {
       vi.unstubAllGlobals();
     }
@@ -755,7 +746,7 @@ describe('settingsStore 与旧配置迁移', () => {
   });
 
   it('sanitizeSnapshot 迁移旧版 plannerThinking 并校验思考强度非法值', () => {
-    const clean = sanitizeSnapshot({
+    const cleanTrue = sanitizeSnapshot({
       profiles: [
         {
           id: 'p-true',
@@ -776,7 +767,15 @@ describe('settingsStore 与旧配置迁移', () => {
           temperature: 0.2,
           maxSteps: 20,
           maxRetries: 2
-        },
+        }
+      ]
+    });
+    expect(cleanTrue.agentConfig.roles.navigatorThinking).toBe('medium');
+    expect(cleanTrue.agentConfig.roles.plannerThinkingLevel).toBe('medium');
+    expect(cleanTrue.agentConfig.roles.plannerThinking).toBe(true);
+
+    const cleanFalse = sanitizeSnapshot({
+      profiles: [
         {
           id: 'p-false',
           name: '旧版关闭思考',
@@ -796,7 +795,15 @@ describe('settingsStore 与旧配置迁移', () => {
           temperature: 0.2,
           maxSteps: 20,
           maxRetries: 2
-        },
+        }
+      ]
+    });
+    expect(cleanFalse.agentConfig.roles.navigatorThinking).toBe('medium');
+    expect(cleanFalse.agentConfig.roles.plannerThinkingLevel).toBe('off');
+    expect(cleanFalse.agentConfig.roles.plannerThinking).toBe(false);
+
+    const cleanInvalid = sanitizeSnapshot({
+      profiles: [
         {
           id: 'p-invalid',
           name: '非法思考强度回落默认',
@@ -821,41 +828,28 @@ describe('settingsStore 与旧配置迁移', () => {
         }
       ]
     });
-
-    expect(clean.profiles[0].roles.navigatorThinking).toBe('medium');
-    expect(clean.profiles[0].roles.plannerThinkingLevel).toBe('medium');
-    expect(clean.profiles[0].roles.plannerThinking).toBe(true);
-
-    expect(clean.profiles[1].roles.navigatorThinking).toBe('medium');
-    expect(clean.profiles[1].roles.plannerThinkingLevel).toBe('off');
-    expect(clean.profiles[1].roles.plannerThinking).toBe(false);
-
-    expect(clean.profiles[2].roles.navigatorThinking).toBe('medium');
-    expect(clean.profiles[2].roles.plannerThinkingLevel).toBe('medium');
-    expect(clean.profiles[2].roles.plannerThinking).toBe(true);
+    expect(cleanInvalid.agentConfig.roles.navigatorThinking).toBe('medium');
+    expect(cleanInvalid.agentConfig.roles.plannerThinkingLevel).toBe('medium');
+    expect(cleanInvalid.agentConfig.roles.plannerThinking).toBe(true);
   });
 
-  it('setNavigatorThinkingLevel 与 setPlannerThinkingLevel 更新当前方案并同步布尔字段', () => {
+  it('setNavigatorThinkingLevel 与 setPlannerThinkingLevel 更新全局配置并同步布尔字段', () => {
     const store = useSettingsStore.getState();
     store.setNavigatorThinkingLevel('high');
     store.setPlannerThinkingLevel('off');
 
-    const active = useSettingsStore
-      .getState()
-      .profiles.find((p) => p.id === useSettingsStore.getState().activeProfileId)!;
+    const active = useSettingsStore.getState().agentConfig;
     expect(active.roles.navigatorThinking).toBe('high');
     expect(active.roles.plannerThinkingLevel).toBe('off');
     expect(active.roles.plannerThinking).toBe(false);
 
     store.setPlannerThinkingLevel('low');
-    const updated = useSettingsStore
-      .getState()
-      .profiles.find((p) => p.id === useSettingsStore.getState().activeProfileId)!;
+    const updated = useSettingsStore.getState().agentConfig;
     expect(updated.roles.plannerThinkingLevel).toBe('low');
     expect(updated.roles.plannerThinking).toBe(true);
   });
 
-  it('sanitizeSnapshot 仅将命中旧默认值的内置预设 maxSteps 迁移为 0，保留自定义值', () => {
+  it('sanitizeSnapshot 迁移多方案到单一 agentConfig：取激活方案、无效 id 取第一个、旧默认步数归零、非法字段回落默认', () => {
     const baseRoles = {
       navigator: { providerId: 'google-ai-studio', modelId: 'gemini-3.5-flash' },
       planner: { providerId: 'google-ai-studio', modelId: 'gemini-3.5-flash' },
@@ -869,7 +863,9 @@ describe('settingsStore 与旧配置迁移', () => {
       executeJs: false
     };
 
-    const migrated = sanitizeSnapshot({
+    // 1. 多方案时取 activeProfileId 对应的方案，并将旧内置默认 maxSteps 归零
+    const pickedActive = sanitizeSnapshot({
+      activeProfileId: 'profile-relay-auto',
       profiles: [
         {
           id: 'profile-daily-aistudio',
@@ -882,25 +878,59 @@ describe('settingsStore 与旧配置迁移', () => {
           maxRetries: 2
         },
         {
-          id: 'profile-local-cli',
-          name: '免 Key · 本地 CLI',
-          permissionMode: 'ask',
-          roles: baseRoles,
-          autoApprove: baseAutoApprove,
-          temperature: 0.2,
-          maxSteps: 30,
-          maxRetries: 2
-        },
-        {
           id: 'profile-relay-auto',
           name: '自定义 · 自动托管',
           permissionMode: 'auto',
           roles: baseRoles,
-          autoApprove: baseAutoApprove,
+          autoApprove: { ...baseAutoApprove, clickAndInput: true },
           temperature: 0.1,
           maxSteps: 40,
           maxRetries: 3
+        }
+      ]
+    });
+    expect(pickedActive.agentConfig.permissionMode).toBe('auto');
+    expect(pickedActive.agentConfig.autoApprove.clickAndInput).toBe(true);
+    expect(pickedActive.agentConfig.temperature).toBe(0.1);
+    expect(pickedActive.agentConfig.maxSteps).toBe(0);
+    expect(pickedActive.agentConfig.maxRetries).toBe(3);
+    expect('profiles' in pickedActive).toBe(false);
+    expect('activeProfileId' in pickedActive).toBe(false);
+
+    // 2. activeProfileId 无效时回落取第一个方案
+    const fallbackFirst = sanitizeSnapshot({
+      activeProfileId: 'non-existent-id',
+      profiles: [
+        {
+          id: 'profile-local-cli',
+          name: '免 Key · 本地 CLI',
+          permissionMode: 'full',
+          roles: baseRoles,
+          autoApprove: baseAutoApprove,
+          temperature: 0.4,
+          maxSteps: 30,
+          maxRetries: 1
         },
+        {
+          id: 'profile-custom',
+          name: '其他方案',
+          permissionMode: 'ask',
+          roles: baseRoles,
+          autoApprove: baseAutoApprove,
+          temperature: 0.2,
+          maxSteps: 25,
+          maxRetries: 2
+        }
+      ]
+    });
+    expect(fallbackFirst.agentConfig.permissionMode).toBe('full');
+    expect(fallbackFirst.agentConfig.temperature).toBe(0.4);
+    expect(fallbackFirst.agentConfig.maxSteps).toBe(0);
+
+    // 3. 用户自定义 maxSteps 保留，非内置 id 的 25 不归零
+    const customMaxSteps = sanitizeSnapshot({
+      activeProfileId: 'profile-custom',
+      profiles: [
         {
           id: 'profile-custom',
           name: '用户自定义方案',
@@ -913,29 +943,9 @@ describe('settingsStore 与旧配置迁移', () => {
         }
       ]
     });
+    expect(customMaxSteps.agentConfig.maxSteps).toBe(25);
 
-    expect(migrated.profiles.find((p) => p.id === 'profile-daily-aistudio')?.maxSteps).toBe(0);
-    expect(migrated.profiles.find((p) => p.id === 'profile-local-cli')?.maxSteps).toBe(0);
-    expect(migrated.profiles.find((p) => p.id === 'profile-relay-auto')?.maxSteps).toBe(0);
-    expect(migrated.profiles.find((p) => p.id === 'profile-custom')?.maxSteps).toBe(25);
-
-    const customizedBuiltin = sanitizeSnapshot({
-      profiles: [
-        {
-          id: 'profile-daily-aistudio',
-          name: '日常 · AI Studio',
-          permissionMode: 'ask',
-          roles: baseRoles,
-          autoApprove: baseAutoApprove,
-          temperature: 0.2,
-          maxSteps: 60,
-          maxRetries: 2
-        }
-      ]
-    });
-    expect(customizedBuiltin.profiles[0].maxSteps).toBe(60);
-
-    // 已迁移过的配置，用户手动设回旧默认值不再被归零
+    // 4. 已迁移过的配置不再归零
     const alreadyMigrated = sanitizeSnapshot({
       maxStepsLimitMigrated: true,
       profiles: [
@@ -951,7 +961,34 @@ describe('settingsStore 与旧配置迁移', () => {
         }
       ]
     });
-    expect(alreadyMigrated.profiles[0].maxSteps).toBe(25);
-    expect(migrated.maxStepsLimitMigrated).toBe(true);
+    expect(alreadyMigrated.agentConfig.maxSteps).toBe(25);
+    expect(alreadyMigrated.maxStepsLimitMigrated).toBe(true);
+
+    // 5. agentConfig 非法字段逐一校验回落默认
+    const invalidFields = sanitizeSnapshot({
+      agentConfig: {
+        permissionMode: 'invalid' as never,
+        roles: null as never,
+        autoApprove: {
+          readPage: 'yes' as never,
+          clickAndInput: 1 as never,
+          formSubmit: undefined as never,
+          executeJs: true
+        },
+        temperature: -5,
+        maxSteps: Number.NaN,
+        maxRetries: 99
+      }
+    });
+    expect(invalidFields.agentConfig.permissionMode).toBe('ask');
+    expect(invalidFields.agentConfig.autoApprove).toEqual({
+      readPage: true,
+      clickAndInput: false,
+      formSubmit: false,
+      executeJs: true
+    });
+    expect(invalidFields.agentConfig.temperature).toBe(0.2);
+    expect(invalidFields.agentConfig.maxSteps).toBe(0);
+    expect(invalidFields.agentConfig.maxRetries).toBe(2);
   });
 });

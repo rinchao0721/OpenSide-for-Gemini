@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { getT } from '../../i18n';
 import {
-  DEFAULT_PROFILES,
+  DEFAULT_AGENT_CONFIG,
   DEFAULT_PROVIDERS,
   PENDING_TASK_PREFILL_STORAGE_KEY,
   type ScheduledTaskItem
@@ -137,8 +137,7 @@ describe('schedulerManager', () => {
     const storageState: Record<string, unknown> = {
       [SETTINGS_STORAGE_KEY]: {
         providers: DEFAULT_PROVIDERS,
-        profiles: DEFAULT_PROFILES,
-        activeProfileId: DEFAULT_PROFILES[0].id,
+        agentConfig: DEFAULT_AGENT_CONFIG,
         scheduledTasks: tasks
       }
     };
@@ -199,10 +198,10 @@ describe('schedulerManager', () => {
   });
 
   function setupSilentRunChromeMock(tasks: ScheduledTaskItem[]) {
-    const testProfile = {
-      ...DEFAULT_PROFILES[0],
+    const testConfig = {
+      ...DEFAULT_AGENT_CONFIG,
       roles: {
-        ...DEFAULT_PROFILES[0].roles,
+        ...DEFAULT_AGENT_CONFIG.roles,
         navigator: { providerId: 'google-ai-studio', modelId: 'gemini-3.5-flash' }
       }
     };
@@ -226,8 +225,7 @@ describe('schedulerManager', () => {
     const storageState: Record<string, unknown> = {
       [SETTINGS_STORAGE_KEY]: {
         providers,
-        profiles: [testProfile],
-        activeProfileId: testProfile.id,
+        agentConfig: testConfig,
         scheduledTasks: tasks
       }
     };

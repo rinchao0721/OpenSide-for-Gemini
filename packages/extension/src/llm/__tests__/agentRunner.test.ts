@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  DEFAULT_PROFILES,
-  type AgentProfile,
+  DEFAULT_AGENT_CONFIG,
+  type AgentConfig,
   type ProviderConfig,
   type ToolExecutionRequest,
   type ToolExecutionResult
@@ -50,8 +50,8 @@ const TEST_PROVIDER: ProviderConfig = {
   ]
 };
 
-const TEST_PROFILE: AgentProfile = {
-  ...DEFAULT_PROFILES[0],
+const TEST_CONFIG: AgentConfig = {
+  ...DEFAULT_AGENT_CONFIG,
   roles: {
     useSeparateRoleModels: false,
     navigator: { providerId: 'google-ai-studio', modelId: 'gemini-2.5-pro' },
@@ -116,7 +116,7 @@ describe('agentRunner', () => {
     const onThinkingDelta = vi.fn();
 
     const result = await runAgentLoop({
-      profile: TEST_PROFILE,
+      agentConfig: TEST_CONFIG,
       providers: [TEST_PROVIDER],
       messages: [{ role: 'user', parts: [{ type: 'text', text: '帮我点击登录' }] }],
       sessionId: 'sess-perm-loop',
@@ -178,7 +178,7 @@ describe('agentRunner', () => {
     const onPlanUpdate = vi.fn();
 
     const result = await runAgentLoop({
-      profile: TEST_PROFILE,
+      agentConfig: TEST_CONFIG,
       providers: [TEST_PROVIDER],
       messages: [{ role: 'user', parts: [{ type: 'text', text: '帮我处理表单' }] }],
       sessionId: 'sess-plan-reject',
@@ -208,8 +208,8 @@ describe('agentRunner', () => {
   });
 
   it('达到 maxSteps 上限时安全停止，且支持瞬间 AbortSignal 中断与瞬时异常重试', async () => {
-    const limitedProfile: AgentProfile = {
-      ...TEST_PROFILE,
+    const limitedConfig: AgentConfig = {
+      ...TEST_CONFIG,
       maxSteps: 2,
       maxRetries: 1
     };
@@ -231,7 +231,7 @@ describe('agentRunner', () => {
     vi.stubGlobal('fetch', fetchMock);
 
     const maxStepRes = await runAgentLoop({
-      profile: limitedProfile,
+      agentConfig: limitedConfig,
       providers: [TEST_PROVIDER],
       messages: [{ role: 'user', parts: [{ type: 'text', text: '死循环测试' }] }],
       sessionId: 'sess-max-steps',
@@ -260,7 +260,7 @@ describe('agentRunner', () => {
     );
 
     const abortRes = await runAgentLoop({
-      profile: limitedProfile,
+      agentConfig: limitedConfig,
       providers: [TEST_PROVIDER],
       messages: [{ role: 'user', parts: [{ type: 'text', text: '立即中断' }] }],
       sessionId: 'sess-abort',
@@ -311,8 +311,8 @@ describe('agentRunner', () => {
         })
     );
 
-    const baseProfile: AgentProfile = {
-      ...DEFAULT_PROFILES[0],
+    const baseConfig: AgentConfig = {
+      ...DEFAULT_AGENT_CONFIG,
       roles: {
         useSeparateRoleModels: false,
         navigator: { providerId: 'google-ai-studio', modelId: 'gemini-3.5-flash' },
@@ -323,7 +323,7 @@ describe('agentRunner', () => {
     };
 
     await runAgentLoop({
-      profile: baseProfile,
+      agentConfig: baseConfig,
       providers: [multiModelProvider],
       messages: [{ role: 'user', parts: [{ type: 'text', text: '测试单主模型' }] }],
       sessionId: 'sess-single-main',
@@ -335,9 +335,9 @@ describe('agentRunner', () => {
 
     requestedUrls.length = 0;
     await runAgentLoop({
-      profile: {
-        ...baseProfile,
-        roles: { ...baseProfile.roles, useSeparateRoleModels: true }
+      agentConfig: {
+        ...baseConfig,
+        roles: { ...baseConfig.roles, useSeparateRoleModels: true }
       },
       providers: [multiModelProvider],
       messages: [{ role: 'user', parts: [{ type: 'text', text: '测试分角色路由' }] }],
@@ -350,8 +350,8 @@ describe('agentRunner', () => {
   });
 
   it('maxSteps 为 0（无上限）时可超过旧默认上限步数正常结束，且支持 AbortSignal 中断', async () => {
-    const unlimitedProfile: AgentProfile = {
-      ...TEST_PROFILE,
+    const unlimitedConfig: AgentConfig = {
+      ...TEST_CONFIG,
       maxSteps: 0
     };
 
@@ -369,7 +369,7 @@ describe('agentRunner', () => {
 
     const onStepChange = vi.fn();
     const res = await runAgentLoop({
-      profile: unlimitedProfile,
+      agentConfig: unlimitedConfig,
       providers: [TEST_PROVIDER],
       messages: [{ role: 'user', parts: [{ type: 'text', text: '长流程任务' }] }],
       sessionId: 'sess-unlimited',
@@ -405,7 +405,7 @@ describe('agentRunner', () => {
     );
 
     const abortRes = await runAgentLoop({
-      profile: unlimitedProfile,
+      agentConfig: unlimitedConfig,
       providers: [TEST_PROVIDER],
       messages: [{ role: 'user', parts: [{ type: 'text', text: '中断无上限任务' }] }],
       sessionId: 'sess-unlimited-abort',
@@ -423,10 +423,10 @@ describe('agentRunner', () => {
     expect(abortRes.stepsUsed).toBe(3);
 
     // systemPrompt 在 maxSteps<=0 时不输出步数上限行，>0 时输出
-    const unlimitedPrompt = buildBrowserAgentSystemPrompt({ profile: unlimitedProfile });
+    const unlimitedPrompt = buildBrowserAgentSystemPrompt({ agentConfig: unlimitedConfig });
     expect(unlimitedPrompt).not.toContain('推理步数上限');
     const limitedPrompt = buildBrowserAgentSystemPrompt({
-      profile: { ...TEST_PROFILE, maxSteps: 50 }
+      agentConfig: { ...TEST_CONFIG, maxSteps: 50 }
     });
     expect(limitedPrompt).toContain('推理步数上限：50 步');
   });

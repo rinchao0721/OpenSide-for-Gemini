@@ -1,12 +1,13 @@
 import {
   BRIDGE_DEFAULT_WS_PORT,
+  DEFAULT_AGENT_CONFIG,
   DEFAULT_MCP_BRIDGE_STATUS,
   DEFAULT_MCP_SERVERS,
-  DEFAULT_PROFILES,
   DEFAULT_PROVIDERS,
   DEFAULT_SCHEDULED_TASKS,
   DEFAULT_SECURITY_CONFIG,
   DEFAULT_SHORTCUTS,
+  type AgentConfig,
   type BridgeRuntimeState,
   type McpBridgeStatus,
   type ModelRef,
@@ -49,8 +50,7 @@ export function getDefaultSnapshot(): PersistedSettings {
     uiLanguage: 'system',
     developerMode: false,
     providers,
-    profiles: structuredClone(DEFAULT_PROFILES),
-    activeProfileId: DEFAULT_PROFILES[0]?.id ?? 'profile-daily-aistudio',
+    agentConfig: structuredClone(DEFAULT_AGENT_CONFIG),
     mcpBridgeStatus: structuredClone(DEFAULT_MCP_BRIDGE_STATUS),
     mcpServers: structuredClone(DEFAULT_MCP_SERVERS),
     security: structuredClone(DEFAULT_SECURITY_CONFIG),
@@ -263,11 +263,118 @@ export function sanitizeThinkingLevel(
   return fallback;
 }
 
+interface LegacyProfileShape extends Partial<AgentConfig> {
+  id?: string;
+  name?: string;
+  description?: string;
+}
+
+type RawPersistedSnapshot = Partial<PersistedSettings> & {
+  profiles?: LegacyProfileShape[];
+  activeProfileId?: string;
+};
+
+function sanitizeAgentConfig(
+  source: LegacyProfileShape | undefined,
+  defaults: AgentConfig,
+  providers: ProviderConfig[],
+  needsMaxStepsMigration: boolean
+): AgentConfig {
+  const safeSource = source && typeof source === 'object' ? source : {};
+  const rawRoles =
+    safeSource.roles && typeof safeSource.roles === 'object'
+      ? safeSource.roles
+      : defaults.roles;
+  const navigatorThinking = sanitizeThinkingLevel(
+    rawRoles.navigatorThinking,
+    'medium'
+  );
+  // 兼容旧版 plannerThinking 布尔字段：true -> medium，false -> off；非法值回落默认值
+  const plannerThinkingLevel =
+    rawRoles.plannerThinkingLevel !== undefined
+      ? sanitizeThinkingLevel(rawRoles.plannerThinkingLevel, 'medium')
+      : typeof rawRoles.plannerThinking === 'boolean'
+        ? rawRoles.plannerThinking
+          ? 'medium'
+          : 'off'
+        : 'medium';
+
+  const legacyDefaultMaxSteps =
+    needsMaxStepsMigration && typeof safeSource.id === 'string'
+      ? LEGACY_BUILTIN_DEFAULT_MAX_STEPS[safeSource.id]
+      : undefined;
+  const maxSteps =
+    legacyDefaultMaxSteps !== undefined && safeSource.maxSteps === legacyDefaultMaxSteps
+      ? 0
+      : typeof safeSource.maxSteps === 'number' &&
+          Number.isFinite(safeSource.maxSteps) &&
+          safeSource.maxSteps >= 0
+        ? Math.round(safeSource.maxSteps)
+        : defaults.maxSteps;
+
+  const rawAuto =
+    safeSource.autoApprove && typeof safeSource.autoApprove === 'object'
+      ? safeSource.autoApprove
+      : defaults.autoApprove;
+
+  return {
+    permissionMode: (safeSource.permissionMode === 'auto' ||
+    safeSource.permissionMode === 'full'
+      ? safeSource.permissionMode
+      : defaults.permissionMode) as PermissionMode,
+    roles: {
+      useSeparateRoleModels:
+        typeof rawRoles.useSeparateRoleModels === 'boolean'
+          ? rawRoles.useSeparateRoleModels
+          : false,
+      navigator: resolveRoleFallback(rawRoles.navigator, providers),
+      navigatorThinking,
+      planner: resolveRoleFallback(rawRoles.planner, providers),
+      plannerThinking: plannerThinkingLevel !== 'off',
+      plannerThinkingLevel,
+      smallFast: resolveRoleFallback(rawRoles.smallFast, providers)
+    },
+    autoApprove: {
+      readPage:
+        typeof rawAuto.readPage === 'boolean'
+          ? rawAuto.readPage
+          : defaults.autoApprove.readPage,
+      clickAndInput:
+        typeof rawAuto.clickAndInput === 'boolean'
+          ? rawAuto.clickAndInput
+          : defaults.autoApprove.clickAndInput,
+      formSubmit:
+        typeof rawAuto.formSubmit === 'boolean'
+          ? rawAuto.formSubmit
+          : defaults.autoApprove.formSubmit,
+      executeJs:
+        typeof rawAuto.executeJs === 'boolean'
+          ? rawAuto.executeJs
+          : defaults.autoApprove.executeJs
+    },
+    temperature:
+      typeof safeSource.temperature === 'number' &&
+      Number.isFinite(safeSource.temperature) &&
+      safeSource.temperature >= 0 &&
+      safeSource.temperature <= 2
+        ? safeSource.temperature
+        : defaults.temperature,
+    maxSteps,
+    maxRetries:
+      typeof safeSource.maxRetries === 'number' &&
+      Number.isInteger(safeSource.maxRetries) &&
+      safeSource.maxRetries >= 0 &&
+      safeSource.maxRetries <= 10
+        ? safeSource.maxRetries
+        : defaults.maxRetries
+  };
+}
+
 /**
  * 清洗并平滑迁移本地持久化配置，保留既有密钥、模型与白名单设置。
  */
 export function sanitizeSnapshot(
-  raw: Partial<PersistedSettings> | null | undefined
+  raw: RawPersistedSnapshot | null | undefined
 ): PersistedSettings {
   const defaults = getDefaultSnapshot();
   if (!raw || typeof raw !== 'object') {
@@ -310,66 +417,22 @@ export function sanitizeSnapshot(
         (prov) => prov.protocol !== 'gemini-web-experimental'
       );
 
-  const rawProfiles =
-    Array.isArray(raw.profiles) && raw.profiles.length > 0
-      ? raw.profiles
-      : defaults.profiles;
+  let rawAgentConfig: LegacyProfileShape | undefined;
+  if (raw.agentConfig && typeof raw.agentConfig === 'object') {
+    rawAgentConfig = raw.agentConfig;
+  } else if (Array.isArray(raw.profiles) && raw.profiles.length > 0) {
+    rawAgentConfig =
+      raw.profiles.find(
+        (p) => p && typeof p === 'object' && p.id === raw.activeProfileId
+      ) ?? raw.profiles[0];
+  }
 
-  const profiles = rawProfiles.map((prof) => {
-    const migratedName =
-      prof.id === 'profile-relay-auto' && prof.name === '中转 · 自动托管'
-        ? '自定义 · 自动托管'
-        : prof.name;
-
-    const rawRoles = prof.roles ?? defaults.profiles[0].roles;
-    const navigatorThinking = sanitizeThinkingLevel(
-      rawRoles.navigatorThinking,
-      'medium'
-    );
-    // 兼容旧版 plannerThinking 布尔字段：true -> medium，false -> off；非法值回落默认值
-    const plannerThinkingLevel =
-      rawRoles.plannerThinkingLevel !== undefined
-        ? sanitizeThinkingLevel(rawRoles.plannerThinkingLevel, 'medium')
-        : typeof rawRoles.plannerThinking === 'boolean'
-          ? rawRoles.plannerThinking
-            ? 'medium'
-            : 'off'
-          : 'medium';
-    const legacyDefaultMaxSteps = needsMaxStepsMigration
-      ? LEGACY_BUILTIN_DEFAULT_MAX_STEPS[prof.id]
-      : undefined;
-    const maxSteps =
-      legacyDefaultMaxSteps !== undefined && prof.maxSteps === legacyDefaultMaxSteps
-        ? 0
-        : typeof prof.maxSteps === 'number' &&
-            Number.isFinite(prof.maxSteps) &&
-            prof.maxSteps >= 0
-          ? prof.maxSteps
-          : 0;
-
-    return {
-      ...prof,
-      name: migratedName,
-      maxSteps,
-      permissionMode: (prof.permissionMode === 'auto' || prof.permissionMode === 'full'
-        ? prof.permissionMode
-        : 'ask') as PermissionMode,
-      roles: {
-        ...rawRoles,
-        useSeparateRoleModels: rawRoles.useSeparateRoleModels ?? false,
-        navigator: resolveRoleFallback(rawRoles.navigator, providers),
-        navigatorThinking,
-        planner: resolveRoleFallback(rawRoles.planner, providers),
-        plannerThinking: plannerThinkingLevel !== 'off',
-        plannerThinkingLevel,
-        smallFast: resolveRoleFallback(rawRoles.smallFast, providers)
-      }
-    };
-  });
-
-  const activeProfileId = profiles.some((p) => p.id === raw.activeProfileId)
-    ? (raw.activeProfileId as string)
-    : profiles[0].id;
+  const agentConfig = sanitizeAgentConfig(
+    rawAgentConfig,
+    defaults.agentConfig,
+    providers,
+    needsMaxStepsMigration
+  );
 
   const rawBridge = raw.mcpBridgeStatus;
   const wsPort =
@@ -411,8 +474,7 @@ export function sanitizeSnapshot(
       raw.uiLanguage === 'zh' || raw.uiLanguage === 'en' ? raw.uiLanguage : 'system',
     developerMode: typeof raw.developerMode === 'boolean' ? raw.developerMode : false,
     providers,
-    profiles,
-    activeProfileId,
+    agentConfig,
     mcpBridgeStatus,
     mcpServers: Array.isArray(raw.mcpServers) ? raw.mcpServers : defaults.mcpServers,
     security: raw.security ?? defaults.security,
@@ -505,8 +567,7 @@ export function extractPersisted(state: SettingsStoreState): PersistedSettings {
         ? { ...prov, cliHostReady: false }
         : prov
     ),
-    profiles: state.profiles,
-    activeProfileId: state.activeProfileId,
+    agentConfig: state.agentConfig,
     mcpBridgeStatus: {
       localServerEnabled: state.mcpBridgeStatus.localServerEnabled,
       nativeMessagingReady: false,

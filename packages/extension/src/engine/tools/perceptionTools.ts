@@ -1,7 +1,7 @@
 import type {
   AccessibilityTreeOptions,
   AccessibilityTreeResult,
-  AgentProfile,
+  AgentConfig,
   ProviderConfig
 } from '@gemini-chrome/shared';
 import {
@@ -59,7 +59,8 @@ const REF_ID_RE = /^ref_\d+$/;
 
 interface StoredSmallFastSettings {
   providers?: ProviderConfig[];
-  profiles?: AgentProfile[];
+  agentConfig?: AgentConfig;
+  profiles?: Array<AgentConfig & { id?: string }>;
   activeProfileId?: string;
 }
 
@@ -125,7 +126,7 @@ function parseSmallFastJson(rawText: string): Array<{ refId: string; reason: str
   }
 }
 
-async function resolveSmallFastTarget(fallbackProfile: AgentProfile): Promise<{
+async function resolveSmallFastTarget(fallbackConfig: AgentConfig): Promise<{
   provider: ProviderConfig;
   modelId: string;
 } | null> {
@@ -139,22 +140,23 @@ async function resolveSmallFastTarget(fallbackProfile: AgentProfile): Promise<{
     if (providers.length === 0) return null;
 
     const profiles = Array.isArray(raw?.profiles) ? raw.profiles : [];
-    const activeProfile =
+    const agentConfig =
+      raw?.agentConfig ??
       profiles.find((p) => p.id === raw?.activeProfileId) ??
       profiles[0] ??
-      fallbackProfile;
+      fallbackConfig;
 
-    const useSeparate = activeProfile.roles.useSeparateRoleModels === true;
+    const useSeparate = agentConfig.roles.useSeparateRoleModels === true;
     const primaryRef = useSeparate
-      ? activeProfile.roles.smallFast
-      : activeProfile.roles.navigator;
+      ? agentConfig.roles.smallFast
+      : agentConfig.roles.navigator;
 
     let resolved = resolveProviderAndModel(providers, primaryRef);
     if (
       (!resolved || !checkProviderCredentials(resolved.provider).ok) &&
       useSeparate
     ) {
-      resolved = resolveProviderAndModel(providers, activeProfile.roles.navigator);
+      resolved = resolveProviderAndModel(providers, agentConfig.roles.navigator);
     }
 
     if (!resolved || !checkProviderCredentials(resolved.provider).ok) {
@@ -172,7 +174,7 @@ async function trySmallFastSemanticFind(
   limit: number,
   ctx: Parameters<RegisteredTool['execute']>[1]
 ): Promise<(SemanticSearchResult & { mode: 'llm_small_fast'; modelId: string }) | null> {
-  const target = await resolveSmallFastTarget(ctx.profile);
+  const target = await resolveSmallFastTarget(ctx.agentConfig);
   if (!target) return null;
 
   const tree = await invokeA11yMethod<AccessibilityTreeResult>(

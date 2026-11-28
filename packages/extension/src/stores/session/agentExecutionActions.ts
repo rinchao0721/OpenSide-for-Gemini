@@ -227,22 +227,18 @@ export function createAgentExecutionActions(params: {
       // 用户消息入列并完成域名校验后立即通知编辑器清空输入，避免多轮推理期间文本框残留
       options?.onAccepted?.();
 
-      const profile =
-        settings.profiles.find((p) => p.id === settings.activeProfileId) ??
-        settings.profiles[0];
+      const agentConfig = settings.agentConfig;
 
       const resolved = resolveProviderAndModel(
         settings.providers,
-        profile.roles.navigator
+        agentConfig.roles.navigator
       );
       if (!resolved) {
         const guideId = `msg-guide-${Date.now()}`;
         appendMessage(sessionId, {
           id: guideId,
           role: 'assistant',
-          text: t('runtime.session.modelUnavailableGuide', {
-            profileName: profile.name
-          }),
+          text: t('runtime.session.modelUnavailableGuide'),
           createdAt: Date.now()
         });
         set((s) => ({
@@ -299,7 +295,7 @@ export function createAgentExecutionActions(params: {
       activeAgentAbortController = controller;
       const assistantMsgId = `msg-a-${Date.now()}`;
       const thinkingStartedAt = Date.now();
-      const modelLabel = profile.roles.navigator.modelId.trim() || 'OpenSide';
+      const modelLabel = agentConfig.roles.navigator.modelId.trim() || 'OpenSide';
 
       set({
         agentRunning: true,
@@ -307,7 +303,7 @@ export function createAgentExecutionActions(params: {
         runningTabId: targetTabId ?? null,
         agentStepInfo: {
           step: 1,
-          maxSteps: profile.maxSteps > 0 ? profile.maxSteps : 0
+          maxSteps: agentConfig.maxSteps > 0 ? agentConfig.maxSteps : 0
         }
       });
 
@@ -336,7 +332,7 @@ export function createAgentExecutionActions(params: {
       try {
         const toolsRes = await listEngineTools();
         const runResult = await runAgentLoop({
-          profile,
+          agentConfig,
           providers: settings.providers,
           messages: llmMessages,
           tools: toolsRes.tools.length > 0 ? toolsRes.tools : undefined,
@@ -474,12 +470,10 @@ export function createAgentExecutionActions(params: {
       }
 
       const settings = useSettingsStore.getState();
-      const profile =
-        settings.profiles.find((p) => p.id === settings.activeProfileId) ??
-        settings.profiles[0];
+      const agentConfig = settings.agentConfig;
       const resolved = resolveProviderAndModel(
         settings.providers,
-        profile.roles.navigator
+        agentConfig.roles.navigator
       );
       if (!resolved) {
         get().showToast(t('runtime.session.compactEnableModelFirst'));

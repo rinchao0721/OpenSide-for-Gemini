@@ -40,8 +40,7 @@ export function SidepanelApp() {
   const hydrate = useSettingsStore((s) => s.hydrate);
   const developerMode = useSettingsStore((s) => s.developerMode);
   const providers = useSettingsStore((s) => s.providers);
-  const profiles = useSettingsStore((s) => s.profiles);
-  const activeProfileId = useSettingsStore((s) => s.activeProfileId);
+  const agentConfig = useSettingsStore((s) => s.agentConfig);
   const bridgeRuntime = useSettingsStore((s) => s.bridgeRuntime);
   const sessions = useSessionStore((s) => s.sessions);
   const activeSessionId = useSessionStore((s) => s.activeSessionId);
@@ -322,10 +321,8 @@ export function SidepanelApp() {
           updatedAt: 0,
           messages: []
         });
-  const activeProfile =
-    profiles.find((p) => p.id === activeProfileId) ?? profiles[0];
   const enabledModelOptions = getEnabledModelOptions(providers);
-  const mainModelRef = activeProfile?.roles.navigator;
+  const mainModelRef = agentConfig?.roles.navigator;
   const mainProvider = mainModelRef
     ? providers.find((p) => p.id === mainModelRef.providerId)
     : undefined;

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { getT } from '../../i18n';
 import {
-  DEFAULT_PROFILES,
+  DEFAULT_AGENT_CONFIG,
   DEFAULT_SECURITY_CONFIG,
   type RecordedWorkflowStep
 } from '@gemini-chrome/shared';
@@ -23,8 +23,7 @@ function setupChromeStub(initialUrl: string) {
         get: vi.fn(async () => ({
           [SETTINGS_STORAGE_KEY]: {
             security: DEFAULT_SECURITY_CONFIG,
-            profiles: DEFAULT_PROFILES,
-            activeProfileId: DEFAULT_PROFILES[0].id
+            agentConfig: DEFAULT_AGENT_CONFIG
           }
         }))
       }
@@ -172,8 +171,7 @@ describe('workflowRecorderManager', () => {
           get: vi.fn(async () => ({
             [SETTINGS_STORAGE_KEY]: {
               security: DEFAULT_SECURITY_CONFIG,
-              profiles: DEFAULT_PROFILES,
-              activeProfileId: DEFAULT_PROFILES[0].id
+              agentConfig: DEFAULT_AGENT_CONFIG
             }
           }))
         }

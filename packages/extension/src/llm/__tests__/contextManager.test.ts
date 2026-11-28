@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  DEFAULT_PROFILES,
+  DEFAULT_AGENT_CONFIG,
   DEFAULT_SHORTCUTS,
   type LlmMessage,
   type ProviderConfig
@@ -173,7 +173,7 @@ describe('contextManager & systemPrompt', () => {
         domain: 'github.com',
         injectable: true
       },
-      profile: DEFAULT_PROFILES[0],
+      agentConfig: DEFAULT_AGENT_CONFIG,
       shortcuts: DEFAULT_SHORTCUTS
     });
 

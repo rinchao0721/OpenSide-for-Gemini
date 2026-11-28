@@ -3,7 +3,6 @@ import { M3Select } from '../../components/M3Select';
 import { M3Switch } from '../../components/M3Switch';
 import { useT } from '../../i18n';
 import { openExtensionOptionsPage } from '../../lib/chrome';
-import { useSessionStore } from '../../stores/sessionStore';
 import {
   getEnabledModelOptions,
   keyToModelRef,
@@ -19,20 +18,13 @@ interface QuickSettingsDrawerProps {
 export function QuickSettingsDrawer({ open, onClose }: QuickSettingsDrawerProps) {
   const { t } = useT();
   const providers = useSettingsStore((s) => s.providers);
-  const profiles = useSettingsStore((s) => s.profiles);
-  const activeProfileId = useSettingsStore((s) => s.activeProfileId);
-  const setActiveProfile = useSettingsStore((s) => s.setActiveProfile);
-  const createProfile = useSettingsStore((s) => s.createProfile);
-  const cloneActiveProfile = useSettingsStore((s) => s.cloneActiveProfile);
-  const updateActiveProfileRole = useSettingsStore((s) => s.updateActiveProfileRole);
-  const updateActiveProfileAutoApprove = useSettingsStore(
-    (s) => s.updateActiveProfileAutoApprove
+  const agentConfig = useSettingsStore((s) => s.agentConfig);
+  const updateAgentRole = useSettingsStore((s) => s.updateAgentRole);
+  const updateAgentAutoApprove = useSettingsStore(
+    (s) => s.updateAgentAutoApprove
   );
-  const showToast = useSessionStore((s) => s.showToast);
 
-  const activeProfile =
-    profiles.find((p) => p.id === activeProfileId) ?? profiles[0];
-  const useSeparate = Boolean(activeProfile.roles.useSeparateRoleModels);
+  const useSeparate = Boolean(agentConfig.roles.useSeparateRoleModels);
 
   const modelOptions = getEnabledModelOptions(providers).map((m) => ({
     value: m.key,
@@ -83,61 +75,14 @@ export function QuickSettingsDrawer({ open, onClose }: QuickSettingsDrawerProps)
             className="flex flex-col gap-2 rounded-[16px] p-3"
             style={{ backgroundColor: 'var(--m3-surface-low)' }}
           >
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[11.5px] font-semibold text-[var(--m3-text-2)]">
-                {t('sidepanel.quickSettings.currentProfile')}
-              </span>
-              <div className="flex items-center gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    createProfile();
-                    showToast(t('sidepanel.quickSettings.toastCreated'));
-                  }}
-                  className="cursor-pointer border-0 bg-transparent p-0 text-[11.5px] font-semibold text-[var(--m3-primary)]"
-                >
-                  {t('sidepanel.quickSettings.newProfile')}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    cloneActiveProfile();
-                    showToast(t('sidepanel.quickSettings.toastCloned'));
-                  }}
-                  className="cursor-pointer border-0 bg-transparent p-0 text-[11.5px] font-semibold text-[var(--m3-primary)]"
-                >
-                  {t('sidepanel.quickSettings.cloneProfile')}
-                </button>
-              </div>
-            </div>
-            <M3Select
-              ariaLabel={t('sidepanel.quickSettings.selectProfileAria')}
-              value={activeProfile.id}
-              onValueChange={(id) => {
-                setActiveProfile(id);
-                const next = profiles.find((p) => p.id === id);
-                if (next) {
-                  showToast(
-                    t('sidepanel.quickSettings.toastSwitched', { name: next.name })
-                  );
-                }
-              }}
-              options={profiles.map((p) => ({ value: p.id, label: p.name }))}
-            />
-          </div>
-
-          <div
-            className="flex flex-col gap-2 rounded-[16px] p-3"
-            style={{ backgroundColor: 'var(--m3-surface-low)' }}
-          >
             <span className="text-[11.5px] font-semibold text-[var(--m3-text-2)]">
               {t('sidepanel.quickSettings.currentModel')}
             </span>
             <M3Select
               ariaLabel={t('sidepanel.quickSettings.selectModelAria')}
-              value={modelRefToKey(activeProfile.roles.navigator)}
+              value={modelRefToKey(agentConfig.roles.navigator)}
               onValueChange={(val) =>
-                updateActiveProfileRole('navigator', keyToModelRef(val))
+                updateAgentRole('navigator', keyToModelRef(val))
               }
               options={modelOptions}
               placeholder={t('sidepanel.quickSettings.modelPlaceholder')}
@@ -150,9 +95,9 @@ export function QuickSettingsDrawer({ open, onClose }: QuickSettingsDrawerProps)
                 </span>
                 <M3Select
                   ariaLabel={t('sidepanel.quickSettings.selectFastModelAria')}
-                  value={modelRefToKey(activeProfile.roles.smallFast)}
+                  value={modelRefToKey(agentConfig.roles.smallFast)}
                   onValueChange={(val) =>
-                    updateActiveProfileRole('smallFast', keyToModelRef(val))
+                    updateAgentRole('smallFast', keyToModelRef(val))
                   }
                   options={modelOptions}
                   placeholder={t('sidepanel.quickSettings.modelPlaceholder')}
@@ -173,9 +118,9 @@ export function QuickSettingsDrawer({ open, onClose }: QuickSettingsDrawerProps)
               <span>{t('sidepanel.quickSettings.allowReadPage')}</span>
               <M3Switch
                 ariaLabel={t('sidepanel.quickSettings.allowReadPage')}
-                checked={activeProfile.autoApprove.readPage}
+                checked={agentConfig.autoApprove.readPage}
                 onCheckedChange={(v) =>
-                  updateActiveProfileAutoApprove('readPage', v)
+                  updateAgentAutoApprove('readPage', v)
                 }
               />
             </div>
@@ -184,9 +129,9 @@ export function QuickSettingsDrawer({ open, onClose }: QuickSettingsDrawerProps)
               <span>{t('sidepanel.quickSettings.allowClickAndInput')}</span>
               <M3Switch
                 ariaLabel={t('sidepanel.quickSettings.allowClickAndInput')}
-                checked={activeProfile.autoApprove.clickAndInput}
+                checked={agentConfig.autoApprove.clickAndInput}
                 onCheckedChange={(v) =>
-                  updateActiveProfileAutoApprove('clickAndInput', v)
+                  updateAgentAutoApprove('clickAndInput', v)
                 }
               />
             </div>
@@ -195,9 +140,9 @@ export function QuickSettingsDrawer({ open, onClose }: QuickSettingsDrawerProps)
               <span>{t('sidepanel.quickSettings.allowFormSubmit')}</span>
               <M3Switch
                 ariaLabel={t('sidepanel.quickSettings.allowFormSubmit')}
-                checked={activeProfile.autoApprove.formSubmit}
+                checked={agentConfig.autoApprove.formSubmit}
                 onCheckedChange={(v) =>
-                  updateActiveProfileAutoApprove('formSubmit', v)
+                  updateAgentAutoApprove('formSubmit', v)
                 }
               />
             </div>
@@ -206,9 +151,9 @@ export function QuickSettingsDrawer({ open, onClose }: QuickSettingsDrawerProps)
               <span>{t('sidepanel.quickSettings.allowExecuteJs')}</span>
               <M3Switch
                 ariaLabel={t('sidepanel.quickSettings.allowExecuteJs')}
-                checked={activeProfile.autoApprove.executeJs}
+                checked={agentConfig.autoApprove.executeJs}
                 onCheckedChange={(v) =>
-                  updateActiveProfileAutoApprove('executeJs', v)
+                  updateAgentAutoApprove('executeJs', v)
                 }
               />
             </div>

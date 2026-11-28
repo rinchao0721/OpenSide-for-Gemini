@@ -85,7 +85,7 @@ export const runtime: WidenDict<typeof zhRuntime> = {
     otherGroupRunning: 'A task is running in another tab group; stop it before starting a new one',
     shortcutDomainMismatch: 'Current site does not match the domain bound to this shortcut',
     modelUnavailableGuide:
-      'The model bound to profile "{profileName}" is disabled or unavailable.\nEnable the provider and model in Settings before starting a chat.',
+      'The selected model is disabled or unavailable.\nEnable the provider and model in Settings before starting a chat.',
     credentialsNotReadyFallback: 'Provider credentials not ready',
     credentialsGuide: '{reason}.\nEnter a valid API Key or base URL in Settings and try again.',
     indicatorThinking: '{model} is thinking and planning',
@@ -123,8 +123,6 @@ export const runtime: WidenDict<typeof zhRuntime> = {
     previewOmitted: '[Preview omitted]'
   },
   settings: {
-    customProfileName: 'Custom Profile {count}',
-    profileCopyName: '{name} (Copy)',
     invalidWsPort: 'Port must be an integer between 1024 and 65535',
     mcpServerNotFound: 'Specified MCP server not found',
     mcpConnectFailed: 'Connection failed',

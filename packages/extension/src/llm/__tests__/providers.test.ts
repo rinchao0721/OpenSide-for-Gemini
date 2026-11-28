@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getT } from '../../i18n';
 import {
   createProviderFromPreset,
-  DEFAULT_PROFILES,
+  DEFAULT_AGENT_CONFIG,
   DEFAULT_SECURITY_CONFIG,
   PROVIDER_PRESETS,
   type LlmStreamEvent,
@@ -450,10 +450,10 @@ describe('providers & providerHub', () => {
       }
     ]);
 
-    const testProfile = {
-      ...DEFAULT_PROFILES[0],
+    const testConfig = {
+      ...DEFAULT_AGENT_CONFIG,
       roles: {
-        ...DEFAULT_PROFILES[0].roles,
+        ...DEFAULT_AGENT_CONFIG.roles,
         navigator: { providerId: 'google-ai-studio', modelId: 'gemini-3.5-flash' }
       }
     };
@@ -464,8 +464,7 @@ describe('providers & providerHub', () => {
           get: vi.fn(async () => ({
             [SETTINGS_STORAGE_KEY]: {
               security: DEFAULT_SECURITY_CONFIG,
-              profiles: [testProfile],
-              activeProfileId: testProfile.id,
+              agentConfig: testConfig,
               providers: [smallFastProvider]
             }
           }))

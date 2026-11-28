@@ -6,7 +6,7 @@ import {
   checkUrlAccess,
   extractDomain,
   isRestrictedBrowserUrl,
-  loadSecurityAndProfile
+  loadSecurityAndAgentConfig
 } from '../engine/securityGuard';
 import { getT } from '../i18n/runtimeLocale';
 
@@ -172,7 +172,7 @@ class WorkflowRecorderManager {
       return { ok: false, error: t('runtime.background.recorder.noActiveTab') };
     }
 
-    const { security } = await loadSecurityAndProfile();
+    const { security } = await loadSecurityAndAgentConfig();
 
     // 若从配置中心等扩展自身页发起录制，自动切换到最近访问的普通网页标签页
     const initialUrl = tab.url ?? tab.pendingUrl ?? '';
@@ -320,7 +320,7 @@ class WorkflowRecorderManager {
     }
 
     const url = tab.url ?? changeInfo.url ?? '';
-    const { security } = await loadSecurityAndProfile();
+    const { security } = await loadSecurityAndAgentConfig();
 
     const t = getT();
     if (isRestrictedBrowserUrl(url, security)) {

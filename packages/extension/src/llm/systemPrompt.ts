@@ -1,4 +1,4 @@
-import type { AgentProfile, ShortcutItem } from '@gemini-chrome/shared';
+import type { AgentConfig, ShortcutItem } from '@gemini-chrome/shared';
 
 export interface BrowserAgentPromptContext {
   activeTab?: {
@@ -8,22 +8,22 @@ export interface BrowserAgentPromptContext {
     domain?: string;
     injectable?: boolean;
   };
-  profile?: AgentProfile;
+  agentConfig?: AgentConfig;
   shortcuts?: ShortcutItem[];
   extraInstructions?: string;
 }
 
-function formatAutoApproveSummary(profile: AgentProfile): string {
+function formatAutoApproveSummary(agentConfig: AgentConfig): string {
   const items: string[] = [];
-  if (profile.autoApprove.readPage) items.push('读取页面');
-  if (profile.autoApprove.clickAndInput) items.push('点击与输入');
-  if (profile.autoApprove.formSubmit) items.push('表单提交');
-  if (profile.autoApprove.executeJs) items.push('执行脚本');
+  if (agentConfig.autoApprove.readPage) items.push('读取页面');
+  if (agentConfig.autoApprove.clickAndInput) items.push('点击与输入');
+  if (agentConfig.autoApprove.formSubmit) items.push('表单提交');
+  if (agentConfig.autoApprove.executeJs) items.push('执行脚本');
   return items.length > 0 ? items.join('、') : '无（均需确认）';
 }
 
 /**
- * 构建浏览器智能体系统提示词，动态融入标签页状态、Profile 权限策略、快捷指令与防提示词注入边界。
+ * 构建浏览器智能体系统提示词，动态融入标签页状态、权限策略、快捷指令与防提示词注入边界。
  */
 export function buildBrowserAgentSystemPrompt(
   ctx: BrowserAgentPromptContext = {}
@@ -57,24 +57,23 @@ export function buildBrowserAgentSystemPrompt(
     );
   }
 
-  if (ctx.profile) {
+  if (ctx.agentConfig) {
     const modeLabel =
-      ctx.profile.permissionMode === 'full'
+      ctx.agentConfig.permissionMode === 'full'
         ? '完全访问（full，所有操作无需确认，黑名单与受限页面不再拦截）'
-        : ctx.profile.permissionMode === 'auto'
+        : ctx.agentConfig.permissionMode === 'auto'
           ? '自动托管（auto，高危操作仍受策略与黑名单约束）'
           : '交互确认（ask，敏感/写操作将请求用户授权）';
-    const profileLines = [
+    const policyLines = [
       '',
-      '## 四、当前运行 Profile 与权限策略',
-      `- 方案名称：${ctx.profile.name}`,
+      '## 四、当前运行权限策略',
       `- 权限模式：${modeLabel}`,
-      `- 自动放行项：${formatAutoApproveSummary(ctx.profile)}`
+      `- 自动放行项：${formatAutoApproveSummary(ctx.agentConfig)}`
     ];
-    if (ctx.profile.maxSteps > 0) {
-      profileLines.push(`- 推理步数上限：${ctx.profile.maxSteps} 步`);
+    if (ctx.agentConfig.maxSteps > 0) {
+      policyLines.push(`- 推理步数上限：${ctx.agentConfig.maxSteps} 步`);
     }
-    lines.push(...profileLines);
+    lines.push(...policyLines);
   }
 
   const enabledShortcuts = (ctx.shortcuts ?? []).filter((s) => s.enabled);

@@ -6,7 +6,7 @@ export const options: WidenDict<typeof zhOptions> = {
   nav: {
     ariaLabel: 'Settings sections',
     models: 'Model Providers',
-    routing: 'Models & Profiles',
+    routing: 'Models & Execution',
     mcp: 'MCP Bridge',
     security: 'Security & Shortcuts'
   },
@@ -158,14 +158,6 @@ export const options: WidenDict<typeof zhOptions> = {
     }
   },
   routing: {
-    profiles: {
-      sectionTitle: 'Profiles',
-      newBtn: 'New',
-      cloneBtn: 'Duplicate',
-      deleteBtn: 'Delete',
-      nameLabel: 'Profile Name',
-      descriptionLabel: 'Description'
-    },
     defaultModel: {
       sectionTitle: 'Default Model',
       thinkingLabel: 'Thinking level',
@@ -212,11 +204,6 @@ export const options: WidenDict<typeof zhOptions> = {
     modelOption: {
       visionTag: '[Vision]',
       textOnlyTag: '[Text]'
-    },
-    notify: {
-      created: 'Created new profile',
-      cloned: 'Duplicated current profile',
-      deleted: 'Profile deleted'
     }
   }
 };

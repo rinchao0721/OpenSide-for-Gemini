@@ -83,7 +83,7 @@ export const runtime = {
     otherGroupRunning: '另一个标签组的任务正在运行，可先停止后再发起',
     shortcutDomainMismatch: '当前站点与该快捷指令绑定域名不匹配',
     modelUnavailableGuide:
-      '当前方案「{profileName}」绑定的模型尚未启用或不可用。\n请在配置中心启用对应服务商与模型后再发起对话。',
+      '当前选择的模型尚未启用或不可用。\n请在配置中心启用对应服务商与模型后再发起对话。',
     credentialsNotReadyFallback: '服务商凭证未就绪',
     credentialsGuide: '{reason}。\n请先在配置中心填写有效 API Key 或代理地址后重试。',
     indicatorThinking: '{model} 正在思考与规划',
@@ -120,8 +120,6 @@ export const runtime = {
     previewOmitted: '[预览图已省略]'
   },
   settings: {
-    customProfileName: '自定义方案 {count}',
-    profileCopyName: '{name} (副本)',
     invalidWsPort: '端口号须为 1024 至 65535 之间的整数',
     mcpServerNotFound: '未找到指定的 MCP 服务',
     mcpConnectFailed: '连接失败',

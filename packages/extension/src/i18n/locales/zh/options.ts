@@ -3,7 +3,7 @@ export const options = {
   nav: {
     ariaLabel: '设置分组',
     models: '模型服务',
-    routing: '模型与方案',
+    routing: '模型与执行',
     mcp: 'MCP 桥接',
     security: '安全与快捷指令'
   },
@@ -153,14 +153,6 @@ export const options = {
     }
   },
   routing: {
-    profiles: {
-      sectionTitle: '方案管理',
-      newBtn: '新建',
-      cloneBtn: '复制',
-      deleteBtn: '删除',
-      nameLabel: '方案名称',
-      descriptionLabel: '场景说明'
-    },
     defaultModel: {
       sectionTitle: '默认模型',
       thinkingLabel: '思考强度',
@@ -207,11 +199,6 @@ export const options = {
     modelOption: {
       visionTag: '[支持读图]',
       textOnlyTag: '[仅文本]'
-    },
-    notify: {
-      created: '已创建新方案',
-      cloned: '已复制当前方案',
-      deleted: '已删除该方案'
     }
   }
 } as const;

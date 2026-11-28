@@ -1,8 +1,8 @@
 import { describe, expect, it, vi, afterEach } from 'vitest';
 import {
-  DEFAULT_PROFILES,
+  DEFAULT_AGENT_CONFIG,
   DEFAULT_SECURITY_CONFIG,
-  type AgentProfile,
+  type AgentConfig,
   type SecurityConfig
 } from '@gemini-chrome/shared';
 import {
@@ -172,8 +172,19 @@ describe('securityGuard', () => {
   });
 
   describe('evaluateToolPermission 多级权限矩阵', () => {
-    const askProfile: AgentProfile = structuredClone(DEFAULT_PROFILES[0]);
-    const autoProfile: AgentProfile = structuredClone(DEFAULT_PROFILES[2]);
+    const askProfile: AgentConfig = structuredClone(DEFAULT_AGENT_CONFIG);
+    const autoProfile: AgentConfig = {
+      ...structuredClone(DEFAULT_AGENT_CONFIG),
+      permissionMode: 'auto',
+      autoApprove: {
+        readPage: true,
+        clickAndInput: true,
+        formSubmit: false,
+        executeJs: false
+      },
+      temperature: 0.1,
+      maxRetries: 3
+    };
     const security: SecurityConfig = structuredClone(DEFAULT_SECURITY_CONFIG);
 
     it('高危域名对所有工具直接返回 block', () => {
@@ -202,7 +213,7 @@ describe('securityGuard', () => {
           .decision
       ).toBe('allow');
 
-      const strictReadProfile: AgentProfile = {
+      const strictReadProfile: AgentConfig = {
         ...askProfile,
         autoApprove: { ...askProfile.autoApprove, readPage: false }
       };
@@ -274,7 +285,7 @@ describe('securityGuard', () => {
       expect(denied.decision).toBe('ask');
       expect(denied.permissionRequest?.riskLevel).toBe('high');
 
-      const jsAllowedProfile: AgentProfile = {
+      const jsAllowedProfile: AgentConfig = {
         ...autoProfile,
         autoApprove: { ...autoProfile.autoApprove, executeJs: true }
       };
@@ -329,7 +340,7 @@ describe('securityGuard', () => {
     });
 
     it('完全访问放行高风险操作，未经运行时放行标记的配置仍拦截黑名单与受限协议', () => {
-      const fullProfile: AgentProfile = {
+      const fullProfile: AgentConfig = {
         ...structuredClone(askProfile),
         permissionMode: 'full',
         autoApprove: {
@@ -394,7 +405,7 @@ describe('securityGuard', () => {
     });
 
     it('完全访问放行标记后黑名单与受限页面均不再拦截，原配置不受影响', () => {
-      const fullProfile: AgentProfile = {
+      const fullProfile: AgentConfig = {
         ...structuredClone(askProfile),
         permissionMode: 'full'
       };

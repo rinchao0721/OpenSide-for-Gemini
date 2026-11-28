@@ -1,5 +1,5 @@
 import type {
-  AgentProfile,
+  AgentConfig,
   BrowserToolName,
   SecurityConfig,
   ToolDefinition,
@@ -11,7 +11,7 @@ export interface ToolExecutionContext {
   tabId?: number;
   signal: AbortSignal;
   security: SecurityConfig;
-  profile: AgentProfile;
+  agentConfig: AgentConfig;
   executeSubTool: (
     toolName: BrowserToolName,
     input: Record<string, unknown>,

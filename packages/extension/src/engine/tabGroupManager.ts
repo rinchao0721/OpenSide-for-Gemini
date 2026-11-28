@@ -1,6 +1,6 @@
 import {
   EXTENSION_GROUP_IDS_SESSION_KEY,
-  type AgentProfile,
+  type AgentConfig,
   type ManagedTabInfo,
   type ProviderConfig
 } from '@gemini-chrome/shared';
@@ -32,10 +32,10 @@ export function truncateTabGroupTitle(raw: string): string {
 
 export function formatTabGroupTitle(
   providers: ProviderConfig[],
-  profile?: Pick<AgentProfile, 'roles'>
+  agentConfig?: Pick<AgentConfig, 'roles'>
 ): string {
-  if (!profile) return DEFAULT_TAB_GROUP_TITLE;
-  const resolved = resolveProviderAndModel(providers, profile.roles.navigator);
+  if (!agentConfig) return DEFAULT_TAB_GROUP_TITLE;
+  const resolved = resolveProviderAndModel(providers, agentConfig.roles.navigator);
   if (!resolved) return DEFAULT_TAB_GROUP_TITLE;
   const matched = resolved.provider.models.find((m) => m.id === resolved.modelId);
   const label = matched?.label?.trim() || resolved.modelId;
@@ -152,15 +152,19 @@ export class TabGroupManager {
         const snapshot = data?.[SETTINGS_STORAGE_KEY] as
           | {
               providers?: ProviderConfig[];
-              profiles?: AgentProfile[];
+              agentConfig?: AgentConfig;
+              profiles?: Array<AgentConfig & { id?: string }>;
               activeProfileId?: string;
             }
           | undefined;
-        if (snapshot?.providers && Array.isArray(snapshot.profiles)) {
-          const profile =
-            snapshot.profiles.find((p) => p.id === snapshot.activeProfileId) ??
-            snapshot.profiles[0];
-          return formatTabGroupTitle(snapshot.providers, profile);
+        if (snapshot?.providers) {
+          const config =
+            snapshot.agentConfig ??
+            (Array.isArray(snapshot.profiles)
+              ? (snapshot.profiles.find((p) => p.id === snapshot.activeProfileId) ??
+                snapshot.profiles[0])
+              : undefined);
+          return formatTabGroupTitle(snapshot.providers, config);
         }
       }
     } catch {

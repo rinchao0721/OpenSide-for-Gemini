@@ -1,5 +1,5 @@
 import type {
-  AgentProfile,
+  AgentConfig,
   AutoApprovePolicy,
   BridgeRuntimeState,
   McpBridgeStatus,
@@ -36,8 +36,7 @@ export interface PersistedSettings {
   uiLanguage: UiLanguagePreference;
   developerMode: boolean;
   providers: ProviderConfig[];
-  profiles: AgentProfile[];
-  activeProfileId: string;
+  agentConfig: AgentConfig;
   mcpBridgeStatus: McpBridgeStatus;
   mcpServers: McpServerEntry[];
   security: SecurityConfig;
@@ -106,21 +105,17 @@ export interface SettingsStoreState extends PersistedSettings {
     message?: string;
   }>;
 
-  // 方案与角色路由管理
-  setActiveProfile: (profileId: string) => void;
-  createProfile: (name?: string) => string;
-  cloneActiveProfile: (customName?: string) => string;
-  deleteProfile: (profileId: string) => void;
-  updateActiveProfile: (patch: Partial<AgentProfile>) => void;
-  setActiveProfilePermissionMode: (mode: PermissionMode) => void;
+  // 全局执行配置与角色路由管理
+  updateAgentConfig: (patch: Partial<AgentConfig>) => void;
+  setAgentPermissionMode: (mode: PermissionMode) => void;
   setUseSeparateRoleModels: (enabled: boolean) => void;
-  updateActiveProfileRole: (
+  updateAgentRole: (
     role: 'navigator' | 'planner' | 'smallFast',
     ref: ModelRef
   ) => void;
   setNavigatorThinkingLevel: (level: ThinkingLevel) => void;
   setPlannerThinkingLevel: (level: ThinkingLevel) => void;
-  updateActiveProfileAutoApprove: (
+  updateAgentAutoApprove: (
     key: keyof AutoApprovePolicy,
     value: boolean
   ) => void;

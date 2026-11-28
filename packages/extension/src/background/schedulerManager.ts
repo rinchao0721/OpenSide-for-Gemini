@@ -1,9 +1,9 @@
 import {
-  DEFAULT_PROFILES,
+  DEFAULT_AGENT_CONFIG,
   DEFAULT_PROVIDERS,
   DEFAULT_SCHEDULED_TASKS,
   PENDING_TASK_PREFILL_STORAGE_KEY,
-  type AgentProfile,
+  type AgentConfig,
   type LlmMessage,
   type NotificationTone,
   type PendingTaskPrefill,
@@ -29,7 +29,8 @@ export const SCHEDULED_KEEPALIVE_INTERVAL_MS = 20 * 1000;
 
 interface StoredSettingsSnapshot {
   providers?: ProviderConfig[];
-  profiles?: AgentProfile[];
+  agentConfig?: AgentConfig;
+  profiles?: Array<AgentConfig & { id?: string }>;
   activeProfileId?: string;
   scheduledTasks?: ScheduledTaskItem[];
 }
@@ -128,20 +129,18 @@ function sleep(ms: number): Promise<void> {
 async function readSettingsSnapshot(): Promise<{
   raw: Record<string, unknown>;
   providers: ProviderConfig[];
-  profiles: AgentProfile[];
-  activeProfile: AgentProfile;
+  agentConfig: AgentConfig;
   scheduledTasks: ScheduledTaskItem[];
 }> {
   const fallbackProviders = structuredClone(DEFAULT_PROVIDERS);
-  const fallbackProfiles = structuredClone(DEFAULT_PROFILES);
+  const fallbackConfig = structuredClone(DEFAULT_AGENT_CONFIG);
   const fallbackTasks = structuredClone(DEFAULT_SCHEDULED_TASKS);
 
   if (typeof chrome === 'undefined' || !chrome.storage?.local) {
     return {
       raw: {},
       providers: fallbackProviders,
-      profiles: fallbackProfiles,
-      activeProfile: fallbackProfiles[0],
+      agentConfig: fallbackConfig,
       scheduledTasks: fallbackTasks
     };
   }
@@ -155,23 +154,21 @@ async function readSettingsSnapshot(): Promise<{
       Array.isArray(raw.providers) && raw.providers.length > 0
         ? raw.providers
         : fallbackProviders;
-    const profiles =
+    const legacyProfile =
       Array.isArray(raw.profiles) && raw.profiles.length > 0
-        ? raw.profiles
-        : fallbackProfiles;
-    const activeProfile =
-      profiles.find((p) => p.id === raw.activeProfileId) ?? profiles[0];
+        ? (raw.profiles.find((p) => p.id === raw.activeProfileId) ?? raw.profiles[0])
+        : undefined;
+    const agentConfig = raw.agentConfig ?? legacyProfile ?? fallbackConfig;
     const scheduledTasks = Array.isArray(raw.scheduledTasks)
       ? raw.scheduledTasks
       : fallbackTasks;
 
-    return { raw, providers, profiles, activeProfile, scheduledTasks };
+    return { raw, providers, agentConfig, scheduledTasks };
   } catch {
     return {
       raw: {},
       providers: fallbackProviders,
-      profiles: fallbackProfiles,
-      activeProfile: fallbackProfiles[0],
+      agentConfig: fallbackConfig,
       scheduledTasks: fallbackTasks
     };
   }
@@ -343,7 +340,7 @@ export class SchedulerManager {
   }> {
     await initBackgroundLocale();
     const t = getT();
-    const { providers, activeProfile, scheduledTasks } = await readSettingsSnapshot();
+    const { providers, agentConfig, scheduledTasks } = await readSettingsSnapshot();
     const task = scheduledTasks.find((t) => t.id === taskId);
     if (!task) {
       return { ok: false, error: t('runtime.background.scheduler.taskNotFound', { taskId }) };
@@ -387,7 +384,7 @@ export class SchedulerManager {
     }
 
     // 静默后台执行模式：严格校验有效模型凭证并过安全策略网关
-    const target = resolveProviderAndModel(providers, activeProfile.roles.navigator);
+    const target = resolveProviderAndModel(providers, agentConfig.roles.navigator);
     const credCheck = target ? checkProviderCredentials(target.provider) : null;
 
     if (!target || !credCheck?.ok) {
@@ -467,7 +464,7 @@ export class SchedulerManager {
       ];
 
       const result = await runAgentLoop({
-        profile: activeProfile,
+        agentConfig,
         providers,
         messages,
         tools: toolRegistry.listToolDefinitions(),

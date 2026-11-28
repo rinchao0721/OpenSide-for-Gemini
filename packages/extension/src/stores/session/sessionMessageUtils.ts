@@ -25,10 +25,7 @@ export function createInitialSessions(): ChatSession[] {
 
 export function getCurrentModelGroupTitle(): string {
   const settings = useSettingsStore.getState();
-  const profile =
-    settings.profiles.find((p) => p.id === settings.activeProfileId) ??
-    settings.profiles[0];
-  return formatTabGroupTitle(settings.providers, profile);
+  return formatTabGroupTitle(settings.providers, settings.agentConfig);
 }
 
 function parseImageAttachmentPart(att: ChatAttachment): LlmContentPart {

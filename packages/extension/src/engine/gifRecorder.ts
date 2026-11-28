@@ -5,7 +5,7 @@ import {
 } from '@gemini-chrome/shared';
 import { cdpManager } from './cdpManager';
 import { offscreenManager } from './offscreenManager';
-import { loadSecurityAndProfile } from './securityGuard';
+import { loadSecurityAndAgentConfig } from './securityGuard';
 
 export type RecordedGifFrame = OffscreenGifFrameInput;
 
@@ -124,7 +124,7 @@ class GifRecorderManager {
     if (!state?.recording) return;
     try {
       const shouldRedact =
-        redactSensitiveFields ?? (await loadSecurityAndProfile()).security.redactSensitiveFields;
+        redactSensitiveFields ?? (await loadSecurityAndAgentConfig()).security.redactSensitiveFields;
       const shot = await cdpManager.captureScreenshot(tabId, {
         format: 'jpeg',
         quality: 75,
