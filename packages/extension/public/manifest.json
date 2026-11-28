@@ -35,9 +35,6 @@
   "optional_permissions": [
     "nativeMessaging"
   ],
-  "optional_host_permissions": [
-    "https://models.dev/*"
-  ],
   "host_permissions": [
     "<all_urls>"
   ],
