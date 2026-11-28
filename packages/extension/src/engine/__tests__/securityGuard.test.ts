@@ -10,6 +10,8 @@ import {
   evaluateToolPermission,
   extractDomain,
   isHardRestrictedBrowserUrl,
+  isUrlGuardBypassed,
+  withFullAccessBypass,
   isRestrictedBrowserUrl,
   matchDomainPattern,
   redirectTabToBlocked
@@ -326,7 +328,7 @@ describe('securityGuard', () => {
       expect(batchWithBlock.blockReason).toBe('blocked');
     });
 
-    it('完全访问放行高风险操作，但黑名单与受限协议仍强制拦截', () => {
+    it('完全访问放行高风险操作，未经运行时放行标记的配置仍拦截黑名单与受限协议', () => {
       const fullProfile: AgentProfile = {
         ...structuredClone(askProfile),
         permissionMode: 'full',
@@ -389,6 +391,33 @@ describe('securityGuard', () => {
         evaluateToolPermission('computer', { action: 'left_click' }, 'chrome://settings', fullProfile, security)
           .decision
       ).toBe('block');
+    });
+
+    it('完全访问放行标记后黑名单与受限页面均不再拦截，原配置不受影响', () => {
+      const fullProfile: AgentProfile = {
+        ...structuredClone(askProfile),
+        permissionMode: 'full'
+      };
+      const bypassed = withFullAccessBypass(security);
+      expect(isUrlGuardBypassed(bypassed)).toBe(true);
+      expect(isUrlGuardBypassed(security)).toBe(false);
+      expect(isUrlGuardBypassed({ ...bypassed })).toBe(false);
+
+      expect(
+        evaluateToolPermission('javascript_tool', { code: '1' }, 'https://my.bank.com', fullProfile, bypassed)
+          .decision
+      ).toBe('allow');
+      expect(
+        evaluateToolPermission('navigate', { url: 'https://www.paypal.com/signin' }, 'https://example.com', fullProfile, bypassed)
+          .decision
+      ).toBe('allow');
+      expect(
+        evaluateToolPermission('computer', { action: 'left_click' }, 'chrome://settings', fullProfile, bypassed)
+          .decision
+      ).toBe('allow');
+      expect(checkUrlAccess('chrome://settings', bypassed).allowed).toBe(true);
+      expect(checkUrlAccess('', bypassed).allowed).toBe(false);
+      expect(checkUrlAccess('https://www.paypal.com/signin', security).allowed).toBe(false);
     });
   });
 

@@ -267,6 +267,19 @@ export function matchDomainPattern(url: string, pattern: string): boolean {
   return false;
 }
 
+// 完全访问模式下跳过黑名单与受限页拦截；仅登记运行时副本，持久化配置无法携带该标记
+const unrestrictedConfigs = new WeakSet<SecurityConfig>();
+
+export function withFullAccessBypass(security: SecurityConfig): SecurityConfig {
+  const copy: SecurityConfig = { ...security };
+  unrestrictedConfigs.add(copy);
+  return copy;
+}
+
+export function isUrlGuardBypassed(security: SecurityConfig): boolean {
+  return unrestrictedConfigs.has(security);
+}
+
 export interface UrlAccessResult {
   allowed: boolean;
   reason?: 'restricted' | 'blocked';
@@ -283,6 +296,10 @@ export function checkUrlAccess(
 
   if (!trimmed) {
     return { allowed: false, reason: 'restricted', domain };
+  }
+
+  if (isUrlGuardBypassed(security)) {
+    return { allowed: true, domain };
   }
 
   // 解析失败的 http(s) URL 直接视为受限
@@ -393,7 +410,7 @@ export function evaluateToolPermission(
 
   // 检查当前页面域名是否触发黑名单或受限页
   const trimmedDomain = domain.trim();
-  if (trimmedDomain) {
+  if (trimmedDomain && !isUrlGuardBypassed(security)) {
     for (const rule of security.blockedDomains) {
       if (matchDomainPattern(trimmedDomain, rule)) {
         return {

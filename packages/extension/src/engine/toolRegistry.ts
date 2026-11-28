@@ -11,6 +11,7 @@ import {
   evaluateToolPermission,
   extractDomain,
   loadSecurityAndProfile,
+  withFullAccessBypass,
   redirectTabToBlocked
 } from './securityGuard';
 import { tabGroupManager } from './tabGroupManager';
@@ -121,7 +122,12 @@ export class ToolRegistry {
         };
       }
 
-      const { security, activeProfile } = await loadSecurityAndProfile();
+      const loaded = await loadSecurityAndProfile();
+      const activeProfile = loaded.activeProfile;
+      const security =
+        activeProfile.permissionMode === 'full'
+          ? withFullAccessBypass(loaded.security)
+          : loaded.security;
       const input = request.input ?? {};
       const explicitTabId =
         typeof request.tabId === 'number'

@@ -123,7 +123,7 @@ export const sidepanel = {
     permissionFull: '完全访问',
     toastPermissionFull: '已切换为完全访问',
     fullConfirmTitle: '开启完全访问？',
-    fullConfirmBody: '执行脚本、提交表单、上传文件等操作将不再逐一确认。高危网站黑名单和浏览器受限页面依然会被拦截。',
+    fullConfirmBody: '所有操作不再逐一确认，高危网站黑名单和浏览器受限页面也不再拦截。',
     fullConfirmOk: '开启完全访问',
     captureTooltip: '附加当前页截屏',
     captureAria: '附加截屏',

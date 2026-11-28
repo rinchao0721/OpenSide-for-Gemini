@@ -126,7 +126,7 @@ export const sidepanel: WidenDict<typeof zhSidepanel> = {
     permissionFull: 'Full access',
     toastPermissionFull: 'Switched to Full access',
     fullConfirmTitle: 'Turn on full access?',
-    fullConfirmBody: "Running scripts, submitting forms, and uploading files won't ask for confirmation anymore. Blocked sites and protected browser pages stay blocked.",
+    fullConfirmBody: 'Every action runs without confirmation, and blocked sites and protected browser pages are no longer blocked.',
     fullConfirmOk: 'Turn on full access',
     captureTooltip: 'Attach page screenshot',
     captureAria: 'Attach screenshot',
