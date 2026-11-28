@@ -64,12 +64,10 @@ export const DEFAULT_AGENT_CONFIG: AgentConfig = {
   roles: {
     useSeparateRoleModels: false,
     navigator: { providerId: '', modelId: '' },
-    navigatorThinking: 'medium',
     planner: { providerId: '', modelId: '' },
-    plannerThinking: true,
-    plannerThinkingLevel: 'medium',
     smallFast: { providerId: '', modelId: '' }
   },
+  modelReasoningLevels: {},
   autoApprove: {
     readPage: true,
     clickAndInput: false,

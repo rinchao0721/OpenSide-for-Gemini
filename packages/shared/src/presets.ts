@@ -1,3 +1,4 @@
+import { deriveCapabilities, inferAutoModelMeta, resolveModelMeta } from './modelMeta';
 import type { ProviderConfig, ProviderPreset } from './types/provider';
 
 export const PROVIDER_PRESETS: ProviderPreset[] = [
@@ -227,12 +228,29 @@ export function createProviderFromPreset(
     baseUrl: preset.baseUrl,
     allowEmptyApiKey: preset.allowEmptyApiKey,
     lastPingStatus: 'idle',
-    models: preset.defaultModels.map((m) => ({
-      id: m.id,
-      label: m.label ?? m.id,
-      enabled: true,
-      capabilities: [...m.capabilities],
-      contextWindow: m.contextWindow
-    }))
+    models: preset.defaultModels.map((m) => {
+      const autoMeta = inferAutoModelMeta({
+        modelId: m.id,
+        protocol: preset.protocol,
+        providerHints: {
+          contextWindow: m.contextWindow,
+          vision: m.capabilities.includes('vision'),
+          thinking: m.capabilities.includes('thinking')
+        }
+      });
+      const baseDescriptor = {
+        id: m.id,
+        label: m.label ?? m.id,
+        enabled: true,
+        capabilities: [...m.capabilities],
+        contextWindow: autoMeta.contextWindow ?? m.contextWindow,
+        autoMeta,
+        smartConfig: true
+      };
+      return {
+        ...baseDescriptor,
+        capabilities: deriveCapabilities(m.capabilities, resolveModelMeta(baseDescriptor))
+      };
+    })
   };
 }

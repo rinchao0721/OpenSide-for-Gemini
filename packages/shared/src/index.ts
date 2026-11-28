@@ -8,3 +8,5 @@ export * from './types/messages';
 export * from './types/bridge';
 export * from './defaults';
 export * from './presets';
+export * from './modelCatalogExtract';
+export * from './modelMeta';

@@ -8,6 +8,7 @@
     "build:experimental": "node scripts/build-experimental.mjs",
     "package:cws": "node scripts/package-cws.mjs",
     "generate:icons": "node scripts/generate-icons.mjs",
+    "update:model-catalog": "node scripts/update-model-catalog.mjs",
     "dev": "pnpm --filter @gemini-chrome/extension dev",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r --if-present test",

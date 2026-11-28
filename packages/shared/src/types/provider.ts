@@ -10,6 +10,26 @@ export type ProviderProtocol =
 // 模型能力标签
 export type ModelCapability = 'vision' | 'thinking' | 'tools';
 
+// 模型推理强度档位定义
+export interface ReasoningLevel {
+  id: string;
+  params: Record<string, unknown>;
+}
+
+// 自动推断元数据来源
+export type ModelMetaSource = 'provider' | 'catalog' | 'heuristic';
+
+// 模型配置元数据
+export interface ModelMeta {
+  contextWindow?: number;
+  maxOutputTokens?: number;
+  vision?: boolean;
+  reasoningLevels?: ReasoningLevel[];
+  defaultReasoningLevel?: string;
+  extraParams?: Record<string, unknown>;
+  source?: ModelMetaSource;
+}
+
 // 单个模型描述
 export interface ModelDescriptor {
   id: string;
@@ -17,8 +37,12 @@ export interface ModelDescriptor {
   enabled: boolean;
   capabilities: ModelCapability[];
   contextWindow?: number;
-  // 用户手动声明的思考能力，优先于名称推断，重新拉取时保留
+  // 旧版手动思考开关（仅用于快照迁移）
   manualThinking?: boolean;
+  autoMeta?: ModelMeta;
+  overrides?: ModelMeta;
+  // 默认 true；为 false 时生效值叠加 overrides
+  smartConfig?: boolean;
 }
 
 // 服务商配置项
@@ -67,17 +91,11 @@ export interface ModelRef {
   modelId: string;
 }
 
-// 模型思考强度档位
-export type ThinkingLevel = 'off' | 'low' | 'medium' | 'high';
-
 // 角色路由映射（默认单主模型驱动，开启 useSeparateRoleModels 后启用独立分角色路由）
 export interface AgentRoleConfig {
   useSeparateRoleModels?: boolean;
   navigator: ModelRef;
-  navigatorThinking?: ThinkingLevel;
   planner: ModelRef;
-  plannerThinking: boolean;
-  plannerThinkingLevel?: ThinkingLevel;
   smallFast: ModelRef;
 }
 
@@ -97,6 +115,8 @@ export type PermissionMode = 'ask' | 'auto' | 'full';
 export interface AgentConfig {
   permissionMode: PermissionMode;
   roles: AgentRoleConfig;
+  // 按模型 key (${providerId}::${modelId}) 记住选中的推理档位 id
+  modelReasoningLevels?: Record<string, string>;
   autoApprove: AutoApprovePolicy;
   temperature: number;
   // 最大推理步数上限，0 表示不限制

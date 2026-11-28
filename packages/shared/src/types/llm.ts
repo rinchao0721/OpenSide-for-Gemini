@@ -1,5 +1,5 @@
 import type { ToolDefinition, ToolExecutionResult } from './engine';
-import type { ModelDescriptor, ProviderConfig, ThinkingLevel } from './provider';
+import type { ModelDescriptor, ProviderConfig } from './provider';
 import type {
   BrowserToolName,
   PermissionDecision,
@@ -65,7 +65,10 @@ export interface LlmCompletionRequest {
   tools?: ToolDefinition[];
   temperature?: number;
   maxOutputTokens?: number;
-  thinkingLevel?: ThinkingLevel;
+  // 兼容旧测试字段；优先使用 extraParams 与 reasoningParams
+  thinkingLevel?: string;
+  extraParams?: Record<string, unknown>;
+  reasoningParams?: Record<string, unknown>;
   signal?: AbortSignal;
 }
 
