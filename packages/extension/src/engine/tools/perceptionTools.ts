@@ -491,7 +491,7 @@ export const perceptionTools: RegisteredTool[] = [
     requiresTab: true,
     execute: async (input, ctx) => {
       const tabId = ctx.tabId!;
-      await cdpManager.attach(tabId);
+      await cdpManager.attach(tabId, { keepAlive: true });
       const entries = cdpManager.getConsoleMessages(tabId, {
         level: typeof input.level === 'string' ? input.level : undefined,
         pattern: typeof input.pattern === 'string' ? input.pattern : undefined,
@@ -528,7 +528,7 @@ export const perceptionTools: RegisteredTool[] = [
     requiresTab: true,
     execute: async (input, ctx) => {
       const tabId = ctx.tabId!;
-      await cdpManager.attach(tabId);
+      await cdpManager.attach(tabId, { keepAlive: true });
       const entries = cdpManager.getNetworkRequests(tabId, {
         urlPattern: typeof input.urlPattern === 'string' ? input.urlPattern : undefined,
         failedOnly: input.failedOnly === true,
