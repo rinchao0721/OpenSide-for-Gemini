@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
   type KeyboardEvent,
+  type PointerEvent,
   type TouchEvent,
   type WheelEvent
 } from 'react';
@@ -616,15 +617,25 @@ export function MessageTimeline({
     });
   }, [cancelProgrammaticLocks]);
 
+  // 同步更新 ref，防止同帧内已排队的置底回调把用户拉回
+  const markUserScrollUp = useCallback(
+    (el: HTMLDivElement) => {
+      cancelProgrammaticLocks();
+      const canScroll = isScrollable(el);
+      if (canScroll) isFollowingRef.current = false;
+      dispatchScroll({ type: 'USER_SCROLL_UP', canScroll });
+    },
+    [cancelProgrammaticLocks]
+  );
+
   const handleWheel = useCallback(
     (e: WheelEvent<HTMLDivElement>) => {
       if (e.deltaY >= 0) return;
       const el = scrollContainerRef.current;
       if (!el) return;
-      cancelProgrammaticLocks();
-      dispatchScroll({ type: 'USER_SCROLL_UP', canScroll: isScrollable(el) });
+      markUserScrollUp(el);
     },
-    [cancelProgrammaticLocks]
+    [markUserScrollUp]
   );
 
   const handleTouchStart = useCallback((e: TouchEvent<HTMLDivElement>) => {
@@ -639,11 +650,10 @@ export function MessageTimeline({
       if (currentY - touchStartYRef.current > 4) {
         const el = scrollContainerRef.current;
         if (!el) return;
-        cancelProgrammaticLocks();
-        dispatchScroll({ type: 'USER_SCROLL_UP', canScroll: isScrollable(el) });
+        markUserScrollUp(el);
       }
     },
-    [cancelProgrammaticLocks]
+    [markUserScrollUp]
   );
 
   const handleKeyDown = useCallback(
@@ -653,15 +663,23 @@ export function MessageTimeline({
       }
       const el = scrollContainerRef.current;
       if (!el) return;
-      cancelProgrammaticLocks();
-      dispatchScroll({ type: 'USER_SCROLL_UP', canScroll: isScrollable(el) });
+      markUserScrollUp(el);
     },
-    [cancelProgrammaticLocks]
+    [markUserScrollUp]
   );
 
-  const handlePointerDown = useCallback(() => {
-    cancelProgrammaticLocks();
-  }, [cancelProgrammaticLocks]);
+  // 按下滚动条时立即解除跟随，否则流式更新会把拖动拉回底部
+  const handlePointerDown = useCallback(
+    (e: PointerEvent<HTMLDivElement>) => {
+      const el = scrollContainerRef.current;
+      if (!el) return;
+      cancelProgrammaticLocks();
+      const rect = el.getBoundingClientRect();
+      const onScrollbar = e.target === el && e.clientX >= rect.left + el.clientWidth;
+      if (onScrollbar) markUserScrollUp(el);
+    },
+    [cancelProgrammaticLocks, markUserScrollUp]
+  );
 
   const handleScrollToBottomClick = useCallback(() => {
     const el = scrollContainerRef.current;
