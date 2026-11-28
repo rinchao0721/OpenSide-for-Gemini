@@ -934,5 +934,24 @@ describe('settingsStore 与旧配置迁移', () => {
       ]
     });
     expect(customizedBuiltin.profiles[0].maxSteps).toBe(60);
+
+    // 已迁移过的配置，用户手动设回旧默认值不再被归零
+    const alreadyMigrated = sanitizeSnapshot({
+      maxStepsLimitMigrated: true,
+      profiles: [
+        {
+          id: 'profile-daily-aistudio',
+          name: '日常 · AI Studio',
+          permissionMode: 'ask',
+          roles: baseRoles,
+          autoApprove: baseAutoApprove,
+          temperature: 0.2,
+          maxSteps: 25,
+          maxRetries: 2
+        }
+      ]
+    });
+    expect(alreadyMigrated.profiles[0].maxSteps).toBe(25);
+    expect(migrated.maxStepsLimitMigrated).toBe(true);
   });
 });

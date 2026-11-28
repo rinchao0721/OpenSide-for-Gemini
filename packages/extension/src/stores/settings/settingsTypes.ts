@@ -43,6 +43,8 @@ export interface PersistedSettings {
   security: SecurityConfig;
   shortcuts: ShortcutItem[];
   scheduledTasks: ScheduledTaskItem[];
+  // 旧内置方案步数上限归零只执行一次
+  maxStepsLimitMigrated: boolean;
 }
 
 export interface EnabledModelOption {

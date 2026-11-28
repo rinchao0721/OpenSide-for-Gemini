@@ -55,7 +55,8 @@ export function getDefaultSnapshot(): PersistedSettings {
     mcpServers: structuredClone(DEFAULT_MCP_SERVERS),
     security: structuredClone(DEFAULT_SECURITY_CONFIG),
     shortcuts: structuredClone(DEFAULT_SHORTCUTS),
-    scheduledTasks: structuredClone(DEFAULT_SCHEDULED_TASKS)
+    scheduledTasks: structuredClone(DEFAULT_SCHEDULED_TASKS),
+    maxStepsLimitMigrated: true
   };
 }
 
@@ -283,6 +284,8 @@ export function sanitizeSnapshot(
       ? raw.providers
       : defaults.providers;
 
+  const needsMaxStepsMigration = raw.maxStepsLimitMigrated !== true;
+
   const migratedProviders = rawProviders.map((prov) => {
     if (prov.id === 'openai-compat-relay' && prov.name === 'OpenAI 兼容中转') {
       return { ...prov, name: '自定义' };
@@ -332,7 +335,9 @@ export function sanitizeSnapshot(
             ? 'medium'
             : 'off'
           : 'medium';
-    const legacyDefaultMaxSteps = LEGACY_BUILTIN_DEFAULT_MAX_STEPS[prof.id];
+    const legacyDefaultMaxSteps = needsMaxStepsMigration
+      ? LEGACY_BUILTIN_DEFAULT_MAX_STEPS[prof.id]
+      : undefined;
     const maxSteps =
       legacyDefaultMaxSteps !== undefined && prof.maxSteps === legacyDefaultMaxSteps
         ? 0
@@ -412,7 +417,8 @@ export function sanitizeSnapshot(
     mcpServers: Array.isArray(raw.mcpServers) ? raw.mcpServers : defaults.mcpServers,
     security: raw.security ?? defaults.security,
     shortcuts,
-    scheduledTasks
+    scheduledTasks,
+    maxStepsLimitMigrated: true
   };
 }
 
@@ -510,6 +516,7 @@ export function extractPersisted(state: SettingsStoreState): PersistedSettings {
     mcpServers: state.mcpServers,
     security: state.security,
     shortcuts: state.shortcuts,
-    scheduledTasks: state.scheduledTasks
+    scheduledTasks: state.scheduledTasks,
+    maxStepsLimitMigrated: state.maxStepsLimitMigrated
   };
 }
