@@ -436,7 +436,7 @@ export const ComposerBar = forwardRef<ComposerHandle>(function ComposerBar(
                       side="top"
                       align="start"
                       sideOffset={8}
-                      className="z-50 flex max-h-[340px] w-[min(420px,calc(100vw-20px))] flex-col gap-2 rounded-[16px] p-2 outline-none min-[320px]:flex-row"
+                      className="z-50 flex max-h-[340px] w-[min(420px,calc(100vw-20px))] flex-col gap-2 rounded-[16px] p-2 outline-none min-[420px]:flex-row"
                       style={{
                         backgroundColor: 'var(--m3-bg)',
                         color: 'var(--m3-text)',
@@ -517,7 +517,7 @@ export const ComposerBar = forwardRef<ComposerHandle>(function ComposerBar(
 
                       {/* 右栏：思考强度选择（Surface 明度差区分，空间不足时落到下方） */}
                       <div
-                        className="flex shrink-0 flex-col gap-1.5 rounded-[12px] p-2 min-[320px]:w-[140px]"
+                        className="flex shrink-0 flex-col gap-1.5 rounded-[12px] p-2 min-[420px]:w-[140px]"
                         style={{ backgroundColor: 'var(--m3-surface)' }}
                       >
                         <div className="flex items-center justify-between gap-1.5 px-1">
@@ -536,7 +536,7 @@ export const ComposerBar = forwardRef<ComposerHandle>(function ComposerBar(
                           <div
                             role="group"
                             aria-label={t('sidepanel.composer.thinkingLevelAria')}
-                            className="flex flex-col gap-0.5"
+                            className="grid grid-cols-4 gap-1 min-[420px]:flex min-[420px]:flex-col min-[420px]:gap-0.5"
                           >
                             {(['off', 'low', 'medium', 'high'] as const).map(
                               (level) => {

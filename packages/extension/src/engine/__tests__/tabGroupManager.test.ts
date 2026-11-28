@@ -197,7 +197,7 @@ describe('tabGroupManager 标签组绑定与模型标题', () => {
     expect(
       formatTabGroupTitle(providers, {
         roles: {
-          ...DEFAULT_PROFILES[0].roles,
+          ...DEFAULT_AGENT_CONFIG.roles,
           navigator: { providerId: providers[0].id, modelId: 'deepseek-flash' }
         }
       })
