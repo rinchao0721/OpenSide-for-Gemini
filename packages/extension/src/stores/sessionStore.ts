@@ -38,6 +38,8 @@ export {
 };
 
 let lifecyclePortRef: chrome.runtime.Port | null = null;
+// 面板加载与点击图标的消息几乎同时触发，合并为一次，避免各建一个会话导致重复建组
+let panelTriggerInFlight: Promise<void> | null = null;
 let persistDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 let toastClearTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -64,6 +66,53 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
       const { sessions, activeSessionId } = get();
       void savePersistedSessions(sessions, activeSessionId);
     }, PERSIST_DEBOUNCE_MS);
+  };
+
+  const runPanelTriggered = async (): Promise<void> => {
+    const tabInfo = await get().refreshActiveTab();
+    if (tabInfo.tabId === null) return;
+
+    if (tabInfo.isExtensionGroup) {
+      const matched = get().sessions.find(
+        (s) =>
+          !s.archived &&
+          ((tabInfo.boundSessionId && s.id === tabInfo.boundSessionId) ||
+            (typeof tabInfo.groupId === 'number' && s.groupId === tabInfo.groupId))
+      );
+      if (matched) {
+        set({ activeSessionId: matched.id });
+        return;
+      }
+    }
+
+    // 未分组或用户自建组标签页：立即新建扩展组并创建/复用空白会话与之绑定
+    const emptyDefault = get().sessions.find(
+      (s) =>
+        s.id === 'session-default' &&
+        s.messages.length === 0 &&
+        !s.archived &&
+        s.groupId == null
+    );
+    const targetId = emptyDefault?.id ?? `session-${Date.now().toString(36)}`;
+    if (!emptyDefault) {
+      const newSession: ChatSession = {
+        id: targetId,
+        title: getT()('runtime.session.newChat'),
+        updatedAt: Date.now(),
+        messages: [],
+        groupId: null,
+        windowId: tabInfo.windowId ?? null,
+        archived: false
+      };
+      set((s) => ({
+        sessions: [newSession, ...s.sessions],
+        activeSessionId: targetId
+      }));
+    } else {
+      set({ activeSessionId: targetId });
+    }
+
+    await ensureSessionBoundToActiveTab(targetId, tabInfo);
   };
 
   const updateMessageById = (
@@ -175,51 +224,13 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
       }
     },
 
-    handlePanelTriggered: async () => {
-      const tabInfo = await get().refreshActiveTab();
-      if (tabInfo.tabId === null) return;
-
-      if (tabInfo.isExtensionGroup) {
-        const matched = get().sessions.find(
-          (s) =>
-            !s.archived &&
-            ((tabInfo.boundSessionId && s.id === tabInfo.boundSessionId) ||
-              (typeof tabInfo.groupId === 'number' && s.groupId === tabInfo.groupId))
-        );
-        if (matched) {
-          set({ activeSessionId: matched.id });
-          return;
-        }
+    handlePanelTriggered: () => {
+      if (!panelTriggerInFlight) {
+        panelTriggerInFlight = runPanelTriggered().finally(() => {
+          panelTriggerInFlight = null;
+        });
       }
-
-      // 未分组或用户自建组标签页：立即新建扩展组并创建/复用空白会话与之绑定
-      const emptyDefault = get().sessions.find(
-        (s) =>
-          s.id === 'session-default' &&
-          s.messages.length === 0 &&
-          !s.archived &&
-          s.groupId == null
-      );
-      const targetId = emptyDefault?.id ?? `session-${Date.now().toString(36)}`;
-      if (!emptyDefault) {
-        const newSession: ChatSession = {
-          id: targetId,
-          title: getT()('runtime.session.newChat'),
-          updatedAt: Date.now(),
-          messages: [],
-          groupId: null,
-          windowId: tabInfo.windowId ?? null,
-          archived: false
-        };
-        set((s) => ({
-          sessions: [newSession, ...s.sessions],
-          activeSessionId: targetId
-        }));
-      } else {
-        set({ activeSessionId: targetId });
-      }
-
-      await ensureSessionBoundToActiveTab(targetId, tabInfo);
+      return panelTriggerInFlight;
     },
 
     handleTabChanged: async () => {

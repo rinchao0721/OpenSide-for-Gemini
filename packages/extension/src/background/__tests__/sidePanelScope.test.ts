@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { SIDE_PANEL_PATH, SidePanelScope } from '../sidePanelScope';
+import { GROUP_REGISTER_GRACE_MS, SIDE_PANEL_PATH, SidePanelScope } from '../sidePanelScope';
 
 function createScope(extensionGroups: Set<number>, tabs: chrome.tabs.Tab[] = []) {
   const calls: chrome.sidePanel.PanelOptions[] = [];
@@ -117,5 +117,49 @@ describe('SidePanelScope', () => {
     });
     await expect(noop.init()).resolves.toBeUndefined();
     expect(() => noop.openForUserGesture(1)).not.toThrow();
+  });
+});
+
+describe('SidePanelScope 扩展组之间迁移', () => {
+  it('已启用标签页移入尚未登记的新组时等待登记，登记完成后保持启用', async () => {
+    vi.useFakeTimers();
+    try {
+      const groups = new Set([1]);
+      const { scope, lastOptionFor } = createScope(groups);
+      await scope.syncTab(50, 1);
+      expect(lastOptionFor(50)?.enabled).toBe(true);
+
+      const pending = scope.syncTab(50, 2);
+      groups.add(2);
+      await vi.advanceTimersByTimeAsync(GROUP_REGISTER_GRACE_MS + 10);
+      await pending;
+      expect(lastOptionFor(50)?.enabled).toBe(true);
+      expect(scope.isEnabledForTesting(50)).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('等待期满新组仍不是扩展组则收起，期间有更新的同步结果时以最新为准', async () => {
+    vi.useFakeTimers();
+    try {
+      const groups = new Set([1]);
+      const { scope, lastOptionFor } = createScope(groups);
+      await scope.syncTab(60, 1);
+
+      const stale = scope.syncTab(60, 9);
+      await vi.advanceTimersByTimeAsync(GROUP_REGISTER_GRACE_MS + 10);
+      await stale;
+      expect(lastOptionFor(60)).toEqual({ tabId: 60, enabled: false });
+
+      await scope.syncTab(60, 1);
+      const superseded = scope.syncTab(60, 9);
+      await scope.syncTab(60, 1);
+      await vi.advanceTimersByTimeAsync(GROUP_REGISTER_GRACE_MS + 10);
+      await superseded;
+      expect(lastOptionFor(60)?.enabled).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

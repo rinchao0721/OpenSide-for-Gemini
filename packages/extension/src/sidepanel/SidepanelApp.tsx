@@ -161,6 +161,8 @@ export function SidepanelApp() {
           return;
         }
         if (message?.type === 'SIDEPANEL_TRIGGERED') {
+          // 隐藏状态的面板属于其它标签页，不响应，避免多个面板同时为新标签页建组
+          if (document.visibilityState === 'hidden') return;
           void (async () => {
             const ownWindowId = await getOwnWindowId();
             if (

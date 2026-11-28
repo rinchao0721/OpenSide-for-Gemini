@@ -58,6 +58,36 @@ describe('sessionStore 纯净会话、持久化与标签组绑定', () => {
     vi.restoreAllMocks();
   });
 
+  it('面板加载与点击图标并发触发时只新建一个会话并只建一次组', async () => {
+    useSessionStore.setState((state) => ({
+      sessions: state.sessions.map((sess) => ({ ...sess, groupId: 3 }))
+    }));
+    vi.spyOn(chromeLib, 'hasChromeRuntime').mockReturnValue(true);
+    vi.spyOn(chromeLib, 'getActiveTabInfo').mockResolvedValue({
+      tabId: 42,
+      windowId: 1,
+      url: 'https://example.com',
+      domain: 'example.com',
+      title: '示例',
+      injectable: true,
+      groupId: -1,
+      isExtensionGroup: false,
+      boundSessionId: null
+    });
+    const ensureSpy = vi
+      .spyOn(chromeLib, 'ensureTabGroupForActiveTab')
+      .mockResolvedValue({ ok: true, groupId: 9, windowId: 1, reused: false });
+
+    const before = useSessionStore.getState().sessions.length;
+    await Promise.all([
+      useSessionStore.getState().handlePanelTriggered(),
+      useSessionStore.getState().handlePanelTriggered()
+    ]);
+
+    expect(ensureSpy).toHaveBeenCalledTimes(1);
+    expect(useSessionStore.getState().sessions.length).toBe(before + 1);
+  });
+
   it('初始默认会话与 createNewSession 均返回空白消息列表', () => {
     const initial = useSessionStore.getState();
     expect(initial.sessions).toHaveLength(1);
