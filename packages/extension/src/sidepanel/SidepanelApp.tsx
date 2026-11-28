@@ -500,8 +500,7 @@ export function SidepanelApp() {
           }}
           onFocusComposerForAdjust={() => composerRef.current?.focusWithPlaceholder()}
           onApplySuggestion={(prompt) => {
-            setPendingComposerPrefill(prompt);
-            composerRef.current?.focusWithPlaceholder(prompt);
+            void useSessionStore.getState().sendUserPrompt(prompt);
           }}
           onOpenOptions={() => openExtensionOptionsPage('models')}
         />
