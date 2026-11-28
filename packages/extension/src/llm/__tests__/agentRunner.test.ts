@@ -7,6 +7,7 @@ import {
   type ToolExecutionResult
 } from '@gemini-chrome/shared';
 import { runAgentLoop } from '../agentRunner';
+import { buildBrowserAgentSystemPrompt } from '../systemPrompt';
 
 function createGeminiSseResponse(parts: unknown[]): Response {
   const encoder = new TextEncoder();
@@ -138,8 +139,8 @@ describe('agentRunner', () => {
     expect(executeCalls).toHaveLength(2);
     expect(executeCalls[0].skipPermissionCheck).toBeUndefined();
     expect(executeCalls[1].skipPermissionCheck).toBe(true);
-    expect(onStepChange).toHaveBeenNthCalledWith(1, 1, 25);
-    expect(onStepChange).toHaveBeenNthCalledWith(2, 2, 25);
+    expect(onStepChange).toHaveBeenNthCalledWith(1, 1, 0);
+    expect(onStepChange).toHaveBeenNthCalledWith(2, 2, 0);
     expect(onThinkingDelta).toHaveBeenCalled();
     expect(onTextDelta).toHaveBeenCalled();
   });
@@ -346,5 +347,87 @@ describe('agentRunner', () => {
 
     expect(requestedUrls[0]).toContain('gemini-3.1-pro-preview:streamGenerateContent');
     expect(requestedUrls[1]).toContain('gemini-3.5-flash:streamGenerateContent');
+  });
+
+  it('maxSteps 为 0（无上限）时可超过旧默认上限步数正常结束，且支持 AbortSignal 中断', async () => {
+    const unlimitedProfile: AgentProfile = {
+      ...TEST_PROFILE,
+      maxSteps: 0
+    };
+
+    let callCount = 0;
+    const fetchMock = vi.fn(async () => {
+      callCount += 1;
+      if (callCount <= 30) {
+        return createGeminiSseResponse([
+          { functionCall: { name: 'read_page', args: { filter: 'interactive' } } }
+        ]);
+      }
+      return createGeminiSseResponse([{ text: '第 31 步完成任务。' }]);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const onStepChange = vi.fn();
+    const res = await runAgentLoop({
+      profile: unlimitedProfile,
+      providers: [TEST_PROVIDER],
+      messages: [{ role: 'user', parts: [{ type: 'text', text: '长流程任务' }] }],
+      sessionId: 'sess-unlimited',
+      executeTool: async (req) => ({
+        ok: true,
+        toolName: req.toolName,
+        durationMs: 1,
+        text: 'ok'
+      }),
+      callbacks: { onStepChange }
+    });
+
+    expect(res.ok).toBe(true);
+    expect(res.stepsUsed).toBe(31);
+    expect(res.finalText).toBe('第 31 步完成任务。');
+    expect(onStepChange).toHaveBeenLastCalledWith(31, 0);
+
+    // 无上限模式下通过 AbortSignal 中断
+    const abortCtrl = new AbortController();
+    let abortCallCount = 0;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        abortCallCount += 1;
+        if (abortCallCount >= 3) {
+          abortCtrl.abort();
+          throw new DOMException('Aborted', 'AbortError');
+        }
+        return createGeminiSseResponse([
+          { functionCall: { name: 'read_page', args: { filter: 'interactive' } } }
+        ]);
+      })
+    );
+
+    const abortRes = await runAgentLoop({
+      profile: unlimitedProfile,
+      providers: [TEST_PROVIDER],
+      messages: [{ role: 'user', parts: [{ type: 'text', text: '中断无上限任务' }] }],
+      sessionId: 'sess-unlimited-abort',
+      signal: abortCtrl.signal,
+      executeTool: async (req) => ({
+        ok: true,
+        toolName: req.toolName,
+        durationMs: 1,
+        text: 'ok'
+      })
+    });
+
+    expect(abortRes.ok).toBe(false);
+    expect(abortRes.stopReason).toBe('aborted');
+    expect(abortRes.stepsUsed).toBe(3);
+
+    // systemPrompt 在 maxSteps<=0 时不输出步数上限行，>0 时输出
+    const unlimitedPrompt = buildBrowserAgentSystemPrompt({ profile: unlimitedProfile });
+    expect(unlimitedPrompt).not.toContain('推理步数上限');
+    const limitedPrompt = buildBrowserAgentSystemPrompt({
+      profile: { ...TEST_PROFILE, maxSteps: 50 }
+    });
+    expect(limitedPrompt).toContain('推理步数上限：50 步');
   });
 });

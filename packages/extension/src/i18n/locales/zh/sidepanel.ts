@@ -24,6 +24,7 @@ export const sidepanel = {
     currentTab: '当前标签页',
     restrictedPage: '此页面受浏览器保护，无法读取或操作',
     stepProgress: '步骤 {step} / {maxSteps} · 推理中',
+    stepProgressUnlimited: '步骤 {step} · 推理中',
     stop: '停止',
     stopReasonUser: '用户已中止推理任务',
     recordingStatus: '正在录制操作流程 · 已捕获 {count} 步',

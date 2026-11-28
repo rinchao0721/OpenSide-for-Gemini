@@ -125,12 +125,14 @@ describe('settingsStore 与旧配置迁移', () => {
     expect(dailyProfile?.roles.useSeparateRoleModels).toBe(false);
     expect(dailyProfile?.roles.planner.modelId).toBe('gemini-3.5-flash');
     expect(dailyProfile?.roles.smallFast.modelId).toBe('gemini-3.5-flash');
+    expect(dailyProfile?.maxSteps).toBe(0);
 
     const relayProfile = migrated.profiles.find(
       (p) => p.id === 'profile-relay-auto'
     );
     expect(relayProfile?.name).toBe('自定义 · 自动托管');
     expect(relayProfile?.roles.useSeparateRoleModels).toBe(false);
+    expect(relayProfile?.maxSteps).toBe(0);
 
     expect(migrated.security.allowedDomains).toEqual([
       'github.com',
@@ -851,5 +853,86 @@ describe('settingsStore 与旧配置迁移', () => {
       .profiles.find((p) => p.id === useSettingsStore.getState().activeProfileId)!;
     expect(updated.roles.plannerThinkingLevel).toBe('low');
     expect(updated.roles.plannerThinking).toBe(true);
+  });
+
+  it('sanitizeSnapshot 仅将命中旧默认值的内置预设 maxSteps 迁移为 0，保留自定义值', () => {
+    const baseRoles = {
+      navigator: { providerId: 'google-ai-studio', modelId: 'gemini-3.5-flash' },
+      planner: { providerId: 'google-ai-studio', modelId: 'gemini-3.5-flash' },
+      plannerThinking: true,
+      smallFast: { providerId: 'google-ai-studio', modelId: 'gemini-3.5-flash' }
+    };
+    const baseAutoApprove = {
+      readPage: true,
+      clickAndInput: false,
+      formSubmit: false,
+      executeJs: false
+    };
+
+    const migrated = sanitizeSnapshot({
+      profiles: [
+        {
+          id: 'profile-daily-aistudio',
+          name: '日常 · AI Studio',
+          permissionMode: 'ask',
+          roles: baseRoles,
+          autoApprove: baseAutoApprove,
+          temperature: 0.2,
+          maxSteps: 25,
+          maxRetries: 2
+        },
+        {
+          id: 'profile-local-cli',
+          name: '免 Key · 本地 CLI',
+          permissionMode: 'ask',
+          roles: baseRoles,
+          autoApprove: baseAutoApprove,
+          temperature: 0.2,
+          maxSteps: 30,
+          maxRetries: 2
+        },
+        {
+          id: 'profile-relay-auto',
+          name: '自定义 · 自动托管',
+          permissionMode: 'auto',
+          roles: baseRoles,
+          autoApprove: baseAutoApprove,
+          temperature: 0.1,
+          maxSteps: 40,
+          maxRetries: 3
+        },
+        {
+          id: 'profile-custom',
+          name: '用户自定义方案',
+          permissionMode: 'ask',
+          roles: baseRoles,
+          autoApprove: baseAutoApprove,
+          temperature: 0.2,
+          maxSteps: 25,
+          maxRetries: 2
+        }
+      ]
+    });
+
+    expect(migrated.profiles.find((p) => p.id === 'profile-daily-aistudio')?.maxSteps).toBe(0);
+    expect(migrated.profiles.find((p) => p.id === 'profile-local-cli')?.maxSteps).toBe(0);
+    expect(migrated.profiles.find((p) => p.id === 'profile-relay-auto')?.maxSteps).toBe(0);
+    expect(migrated.profiles.find((p) => p.id === 'profile-custom')?.maxSteps).toBe(25);
+
+    const customizedBuiltin = sanitizeSnapshot({
+      profiles: [
+        {
+          id: 'profile-daily-aistudio',
+          name: '日常 · AI Studio',
+          permissionMode: 'ask',
+          roles: baseRoles,
+          autoApprove: baseAutoApprove,
+          temperature: 0.2,
+          maxSteps: 60,
+          maxRetries: 2
+        }
+      ]
+    });
+    expect(customizedBuiltin.profiles[0].maxSteps).toBe(60);
   });
 });

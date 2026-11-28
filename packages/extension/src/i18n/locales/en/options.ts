@@ -205,7 +205,8 @@ export const options: WidenDict<typeof zhOptions> = {
       executeJs: 'Run scripts',
       executeJsAria: 'Auto-approve script execution',
       temperatureLabel: 'Temperature ({value})',
-      maxStepsLabel: 'Max Steps',
+      limitMaxStepsLabel: 'Limit Max Steps',
+      limitMaxStepsAria: 'Toggle max steps limit',
       maxRetriesLabel: 'Max Step Retries'
     },
     modelOption: {

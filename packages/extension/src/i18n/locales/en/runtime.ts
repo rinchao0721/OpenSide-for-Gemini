@@ -90,6 +90,7 @@ export const runtime: WidenDict<typeof zhRuntime> = {
     credentialsGuide: '{reason}.\nEnter a valid API Key or base URL in Settings and try again.',
     indicatorThinking: '{model} is thinking and planning',
     indicatorStep: '{model} is running ({step}/{maxSteps})',
+    indicatorStepUnlimited: '{model} is running (step {step})',
     indicatorWaitingPlan: 'Waiting for plan approval',
     indicatorWaitingConfirm: 'Waiting for your confirmation',
     indicatorOperating: '{model} is operating this page',

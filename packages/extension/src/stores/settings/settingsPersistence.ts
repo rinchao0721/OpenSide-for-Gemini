@@ -242,6 +242,13 @@ export function sanitizeScheduledTaskItem(
 
 const VALID_THINKING_LEVELS: readonly ThinkingLevel[] = ['off', 'low', 'medium', 'high'];
 
+// 旧版内置方案的默认 maxSteps，迁移时归零为不限制
+const LEGACY_BUILTIN_DEFAULT_MAX_STEPS: Record<string, number> = {
+  'profile-daily-aistudio': 25,
+  'profile-local-cli': 30,
+  'profile-relay-auto': 40
+};
+
 export function sanitizeThinkingLevel(
   val: unknown,
   fallback: ThinkingLevel = 'medium'
@@ -325,9 +332,20 @@ export function sanitizeSnapshot(
             ? 'medium'
             : 'off'
           : 'medium';
+    const legacyDefaultMaxSteps = LEGACY_BUILTIN_DEFAULT_MAX_STEPS[prof.id];
+    const maxSteps =
+      legacyDefaultMaxSteps !== undefined && prof.maxSteps === legacyDefaultMaxSteps
+        ? 0
+        : typeof prof.maxSteps === 'number' &&
+            Number.isFinite(prof.maxSteps) &&
+            prof.maxSteps >= 0
+          ? prof.maxSteps
+          : 0;
+
     return {
       ...prof,
       name: migratedName,
+      maxSteps,
       permissionMode: (prof.permissionMode === 'auto' || prof.permissionMode === 'full'
         ? prof.permissionMode
         : 'ask') as PermissionMode,

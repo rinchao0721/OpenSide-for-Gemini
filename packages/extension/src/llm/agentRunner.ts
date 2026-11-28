@@ -192,7 +192,10 @@ export async function runAgentLoop(
     signal
   } = options;
 
-  const maxSteps = Math.max(1, profile.maxSteps);
+  const maxSteps =
+    Number.isFinite(profile.maxSteps) && profile.maxSteps > 0
+      ? Math.max(1, Math.floor(profile.maxSteps))
+      : 0;
   const maxRetries = Math.max(0, profile.maxRetries);
   const retryBaseDelayMs = Math.max(0, options.retryBaseDelayMs ?? 400);
   const totalUsage: LlmUsage = {};
@@ -245,7 +248,7 @@ export async function runAgentLoop(
     parts: [...m.parts]
   }));
 
-  for (let stepIndex = 1; stepIndex <= maxSteps; stepIndex++) {
+  for (let stepIndex = 1; maxSteps <= 0 || stepIndex <= maxSteps; stepIndex++) {
     if (signal?.aborted) {
       return {
         ok: false,

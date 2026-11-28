@@ -420,10 +420,14 @@ export function SidepanelApp() {
             <div className="flex min-w-0 items-center gap-1.5 font-medium">
               <Loader2 size={14} className="shrink-0 animate-spin" />
               <span className="truncate">
-                {t('sidepanel.app.stepProgress', {
-                  step: agentStepInfo.step,
-                  maxSteps: agentStepInfo.maxSteps
-                })}
+                {agentStepInfo.maxSteps > 0
+                  ? t('sidepanel.app.stepProgress', {
+                      step: agentStepInfo.step,
+                      maxSteps: agentStepInfo.maxSteps
+                    })
+                  : t('sidepanel.app.stepProgressUnlimited', {
+                      step: agentStepInfo.step
+                    })}
               </span>
             </div>
             <button

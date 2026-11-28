@@ -88,6 +88,7 @@ export const runtime = {
     credentialsGuide: '{reason}。\n请先在配置中心填写有效 API Key 或代理地址后重试。',
     indicatorThinking: '{model} 正在思考与规划',
     indicatorStep: '{model} 正在执行 ({step}/{maxSteps})',
+    indicatorStepUnlimited: '{model} 正在执行（第 {step} 步）',
     indicatorWaitingPlan: '等待批准执行计划',
     indicatorWaitingConfirm: '等待您的确认',
     indicatorOperating: '{model} 正在操作此页面',

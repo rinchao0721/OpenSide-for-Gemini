@@ -27,6 +27,7 @@ export const sidepanel: WidenDict<typeof zhSidepanel> = {
     currentTab: 'Current tab',
     restrictedPage: 'This page is protected by the browser and cannot be read or controlled',
     stepProgress: 'Step {step} / {maxSteps} · Thinking',
+    stepProgressUnlimited: 'Step {step} · Thinking',
     stop: 'Stop',
     stopReasonUser: 'Stopped by user',
     recordingStatus: 'Recording workflow · {count} steps captured',

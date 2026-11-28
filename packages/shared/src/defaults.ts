@@ -81,7 +81,7 @@ export const DEFAULT_PROFILES: AgentProfile[] = [
       executeJs: false
     },
     temperature: 0.2,
-    maxSteps: 25,
+    maxSteps: 0,
     maxRetries: 2
   },
   {
@@ -105,7 +105,7 @@ export const DEFAULT_PROFILES: AgentProfile[] = [
       executeJs: false
     },
     temperature: 0.2,
-    maxSteps: 30,
+    maxSteps: 0,
     maxRetries: 2
   },
   {
@@ -129,7 +129,7 @@ export const DEFAULT_PROFILES: AgentProfile[] = [
       executeJs: false
     },
     temperature: 0.1,
-    maxSteps: 40,
+    maxSteps: 0,
     maxRetries: 3
   }
 ];

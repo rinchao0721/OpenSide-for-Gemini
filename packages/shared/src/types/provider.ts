@@ -102,6 +102,7 @@ export interface AgentProfile {
   roles: AgentRoleConfig;
   autoApprove: AutoApprovePolicy;
   temperature: number;
+  // 最大推理步数上限，0 表示不限制
   maxSteps: number;
   maxRetries: number;
 }

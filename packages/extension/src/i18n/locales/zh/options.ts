@@ -200,7 +200,8 @@ export const options = {
       executeJs: '脚本执行',
       executeJsAria: '脚本执行自动放行',
       temperatureLabel: 'Temperature（{value}）',
-      maxStepsLabel: '最大步数上限',
+      limitMaxStepsLabel: '限制最大步数',
+      limitMaxStepsAria: '切换是否限制最大步数',
       maxRetriesLabel: '单步重试次数'
     },
     modelOption: {

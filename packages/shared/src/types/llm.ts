@@ -110,6 +110,7 @@ export interface AgentRunCallbacks {
     request: PermissionRequest,
     toolCall: LlmToolCall
   ) => Promise<PermissionDecision>;
+  // 步数变更回调，maxSteps 为 0 表示不限制
   onStepChange?: (stepIndex: number, maxSteps: number) => void;
   onError?: (error: string) => void;
 }

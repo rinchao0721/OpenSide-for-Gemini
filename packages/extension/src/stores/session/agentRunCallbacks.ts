@@ -53,11 +53,15 @@ export function buildAgentRunCallbacks(params: AgentRunCallbackParams) {
   return {
     onStepChange: (step: number, maxSteps: number) => {
       set({ agentStepInfo: { step, maxSteps } });
+      const t = getT();
       void sendRuntimeMessage({
         type: 'VISUAL_INDICATOR_STATE',
         tabId: targetTabId,
         phase: 'working',
-        statusText: getT()('runtime.session.indicatorStep', { model: modelLabel, step, maxSteps })
+        statusText:
+          maxSteps > 0
+            ? t('runtime.session.indicatorStep', { model: modelLabel, step, maxSteps })
+            : t('runtime.session.indicatorStepUnlimited', { model: modelLabel, step })
       });
     },
 

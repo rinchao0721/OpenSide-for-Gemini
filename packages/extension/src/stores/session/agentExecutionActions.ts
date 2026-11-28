@@ -305,7 +305,10 @@ export function createAgentExecutionActions(params: {
         agentRunning: true,
         runningSessionId: sessionId,
         runningTabId: targetTabId ?? null,
-        agentStepInfo: { step: 1, maxSteps: profile.maxSteps }
+        agentStepInfo: {
+          step: 1,
+          maxSteps: profile.maxSteps > 0 ? profile.maxSteps : 0
+        }
       });
 
       postLifecyclePortMessage({

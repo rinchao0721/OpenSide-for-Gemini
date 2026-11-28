@@ -494,25 +494,36 @@ export function RoutingTab({ onNotify }: { onNotify: (msg: string) => void }) {
             />
           </div>
           <div>
-            <label className="mb-1.5 block text-[11.5px] font-medium text-[var(--m3-text-2)]">
-              {t('options.routing.automation.maxStepsLabel')}
-            </label>
-            <input
-              type="number"
-              min={5}
-              max={100}
-              value={activeProfile.maxSteps}
-              onChange={(e) =>
-                updateActiveProfile({
-                  maxSteps: Math.max(5, Math.min(100, Number(e.target.value) || 20))
-                })
-              }
-              className="h-9 w-full rounded-[10px] border border-transparent px-3 text-[12.5px] outline-none focus:border-[var(--m3-primary)]"
-              style={{
-                backgroundColor: 'var(--m3-bg)',
-                color: 'var(--m3-text)'
-              }}
-            />
+            <div className="mb-1.5 flex items-center justify-between gap-2">
+              <label className="text-[11.5px] font-medium text-[var(--m3-text-2)]">
+                {t('options.routing.automation.limitMaxStepsLabel')}
+              </label>
+              <M3Switch
+                ariaLabel={t('options.routing.automation.limitMaxStepsAria')}
+                checked={activeProfile.maxSteps > 0}
+                onCheckedChange={(checked) =>
+                  updateActiveProfile({ maxSteps: checked ? 50 : 0 })
+                }
+              />
+            </div>
+            {activeProfile.maxSteps > 0 ? (
+              <input
+                type="number"
+                min={5}
+                max={200}
+                value={activeProfile.maxSteps}
+                onChange={(e) =>
+                  updateActiveProfile({
+                    maxSteps: Math.max(5, Math.min(200, Number(e.target.value) || 50))
+                  })
+                }
+                className="h-9 w-full rounded-[10px] border border-transparent px-3 text-[12.5px] outline-none focus:border-[var(--m3-primary)]"
+                style={{
+                  backgroundColor: 'var(--m3-bg)',
+                  color: 'var(--m3-text)'
+                }}
+              />
+            ) : null}
           </div>
           <div>
             <label className="mb-1.5 block text-[11.5px] font-medium text-[var(--m3-text-2)]">

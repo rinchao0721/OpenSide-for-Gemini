@@ -64,14 +64,17 @@ export function buildBrowserAgentSystemPrompt(
         : ctx.profile.permissionMode === 'auto'
           ? '自动托管（auto，高危操作仍受策略与黑名单约束）'
           : '交互确认（ask，敏感/写操作将请求用户授权）';
-    lines.push(
+    const profileLines = [
       '',
       '## 四、当前运行 Profile 与权限策略',
       `- 方案名称：${ctx.profile.name}`,
       `- 权限模式：${modeLabel}`,
-      `- 自动放行项：${formatAutoApproveSummary(ctx.profile)}`,
-      `- 推理步数上限：${ctx.profile.maxSteps} 步`
-    );
+      `- 自动放行项：${formatAutoApproveSummary(ctx.profile)}`
+    ];
+    if (ctx.profile.maxSteps > 0) {
+      profileLines.push(`- 推理步数上限：${ctx.profile.maxSteps} 步`);
+    }
+    lines.push(...profileLines);
   }
 
   const enabledShortcuts = (ctx.shortcuts ?? []).filter((s) => s.enabled);

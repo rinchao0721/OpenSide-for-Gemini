@@ -12,6 +12,7 @@ export const DRAFT_SESSION_ID = 'session-draft';
 
 export interface AgentStepProgress {
   step: number;
+  // 0 表示不限制最大步数
   maxSteps: number;
 }
 
