@@ -10,6 +10,7 @@ import {
   tabGroupManager,
   truncateTabGroupTitle
 } from '../tabGroupManager';
+import { resolveModelFamilyName } from '../../llm/modelFamily';
 
 function createChromeTabGroupMock() {
   const tabsState = new Map<number, chrome.tabs.Tab>([
@@ -166,6 +167,41 @@ describe('tabGroupManager 标签组绑定与模型标题', () => {
     });
     expect(title).toBe('My-Super-Long-Model-Disp');
     expect(title.length).toBe(24);
+  });
+
+  it('组标题识别模型系列名而非具体型号', () => {
+    expect(resolveModelFamilyName('deepseek-flash')).toBe('DeepSeek');
+    expect(resolveModelFamilyName('gemini-3.5-flash')).toBe('Gemini');
+    expect(resolveModelFamilyName('anthropic/claude-3-7-sonnet')).toBe('Claude');
+    expect(resolveModelFamilyName('gpt-5-mini')).toBe('GPT');
+    expect(resolveModelFamilyName('openai/o3-mini')).toBe('GPT');
+    expect(resolveModelFamilyName('qwen3-max')).toBe('Qwen');
+    expect(resolveModelFamilyName('ep-2025', 'Doubao Pro')).toBe('Doubao');
+    expect(resolveModelFamilyName('pro-model')).toBeNull();
+    expect(resolveModelFamilyName('very-long-model-id')).toBeNull();
+
+    const providers: ProviderConfig[] = [
+      {
+        ...DEFAULT_PROVIDERS[0],
+        enabled: true,
+        models: [
+          {
+            id: 'deepseek-flash',
+            label: 'deepseek-flash',
+            enabled: true,
+            capabilities: ['tools']
+          }
+        ]
+      }
+    ];
+    expect(
+      formatTabGroupTitle(providers, {
+        roles: {
+          ...DEFAULT_PROFILES[0].roles,
+          navigator: { providerId: providers[0].id, modelId: 'deepseek-flash' }
+        }
+      })
+    ).toBe('DeepSeek');
   });
 
   it('未分组标签页与用户自建组标签页均创建扩展组并设置蓝色与模型标题', async () => {

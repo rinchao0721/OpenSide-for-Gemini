@@ -4,6 +4,7 @@ import {
   type ManagedTabInfo,
   type ProviderConfig
 } from '@gemini-chrome/shared';
+import { resolveModelFamilyName } from '../llm/modelFamily';
 import { resolveProviderAndModel } from '../llm/providerHub';
 import { EngineError } from './cdpManager';
 import {
@@ -38,7 +39,7 @@ export function formatTabGroupTitle(
   if (!resolved) return DEFAULT_TAB_GROUP_TITLE;
   const matched = resolved.provider.models.find((m) => m.id === resolved.modelId);
   const label = matched?.label?.trim() || resolved.modelId;
-  return truncateTabGroupTitle(label);
+  return truncateTabGroupTitle(resolveModelFamilyName(resolved.modelId, label) ?? label);
 }
 
 function toManagedTabInfo(tab: chrome.tabs.Tab): ManagedTabInfo {
