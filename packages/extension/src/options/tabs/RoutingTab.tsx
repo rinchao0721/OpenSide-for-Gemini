@@ -41,11 +41,7 @@ export function RoutingTab({ onNotify: _onNotify }: { onNotify: (msg: string) =>
   const enabledModels = getEnabledModelOptions(providers);
   const modelOptions = enabledModels.map((m) => ({
     value: m.key,
-    label: `${m.modelId} · ${m.providerName} · ${
-      m.supportsVision
-        ? t('options.routing.modelOption.visionTag')
-        : t('options.routing.modelOption.textOnlyTag')
-    }`
+    label: `${m.modelId} · ${m.providerName}`
   }));
 
   const navKey = modelRefToKey(agentConfig.roles.navigator);
@@ -393,10 +389,33 @@ export function RoutingTab({ onNotify: _onNotify }: { onNotify: (msg: string) =>
             />
           </div>
           <div>
-            <div className="mb-1.5 flex items-center justify-between gap-2">
-              <label className="text-[11.5px] font-medium text-[var(--m3-text-2)]">
-                {t('options.routing.automation.limitMaxStepsLabel')}
-              </label>
+            <label className="mb-1.5 block text-[11.5px] font-medium text-[var(--m3-text-2)]">
+              {t('options.routing.automation.limitMaxStepsLabel')}
+            </label>
+            <div
+              className="flex h-9 items-center gap-2 rounded-[10px] border border-transparent pl-3 pr-2 focus-within:border-[var(--m3-primary)]"
+              style={{ backgroundColor: 'var(--m3-bg)', color: 'var(--m3-text)' }}
+            >
+              {agentConfig.maxSteps > 0 ? (
+                <input
+                  type="number"
+                  min={5}
+                  max={200}
+                  value={agentConfig.maxSteps}
+                  aria-label={t('options.routing.automation.limitMaxStepsLabel')}
+                  onChange={(e) =>
+                    updateAgentConfig({
+                      maxSteps: Math.max(5, Math.min(200, Number(e.target.value) || 50))
+                    })
+                  }
+                  className="h-full min-w-0 flex-1 border-0 bg-transparent text-[12.5px] outline-none"
+                  style={{ color: 'var(--m3-text)' }}
+                />
+              ) : (
+                <span className="min-w-0 flex-1 truncate text-[12.5px] text-[var(--m3-text-3)]">
+                  {t('options.routing.automation.maxStepsUnlimited')}
+                </span>
+              )}
               <M3Switch
                 ariaLabel={t('options.routing.automation.limitMaxStepsAria')}
                 checked={agentConfig.maxSteps > 0}
@@ -405,24 +424,6 @@ export function RoutingTab({ onNotify: _onNotify }: { onNotify: (msg: string) =>
                 }
               />
             </div>
-            {agentConfig.maxSteps > 0 ? (
-              <input
-                type="number"
-                min={5}
-                max={200}
-                value={agentConfig.maxSteps}
-                onChange={(e) =>
-                  updateAgentConfig({
-                    maxSteps: Math.max(5, Math.min(200, Number(e.target.value) || 50))
-                  })
-                }
-                className="h-9 w-full rounded-[10px] border border-transparent px-3 text-[12.5px] outline-none focus:border-[var(--m3-primary)]"
-                style={{
-                  backgroundColor: 'var(--m3-bg)',
-                  color: 'var(--m3-text)'
-                }}
-              />
-            ) : null}
           </div>
           <div>
             <label className="mb-1.5 block text-[11.5px] font-medium text-[var(--m3-text-2)]">

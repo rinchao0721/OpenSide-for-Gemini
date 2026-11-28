@@ -28,11 +28,7 @@ export function QuickSettingsDrawer({ open, onClose }: QuickSettingsDrawerProps)
 
   const modelOptions = getEnabledModelOptions(providers).map((m) => ({
     value: m.key,
-    label: `${m.modelId} · ${m.providerName} · ${
-      m.supportsVision
-        ? t('sidepanel.composer.visionSupported')
-        : t('sidepanel.composer.textOnly')
-    }`
+    label: `${m.modelId} · ${m.providerName}`
   }));
 
   return (

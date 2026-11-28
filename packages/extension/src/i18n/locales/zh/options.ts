@@ -231,11 +231,8 @@ export const options = {
       temperatureLabel: 'Temperature（{value}）',
       limitMaxStepsLabel: '限制最大步数',
       limitMaxStepsAria: '切换是否限制最大步数',
+      maxStepsUnlimited: '不限制',
       maxRetriesLabel: '单步重试次数'
-    },
-    modelOption: {
-      visionTag: '[支持读图]',
-      textOnlyTag: '[仅文本]'
     }
   }
 } as const;

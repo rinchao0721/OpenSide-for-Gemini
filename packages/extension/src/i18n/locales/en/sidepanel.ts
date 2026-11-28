@@ -106,8 +106,6 @@ export const sidepanel: WidenDict<typeof zhSidepanel> = {
     unconfiguredProvider: 'No provider',
     selectModel: 'Select model',
     searchModelPlaceholder: 'Search enabled models or providers...',
-    visionSupported: 'Supports image input',
-    textOnly: 'Text only',
     noEnabledModels: 'No enabled models. Enable a provider in Settings.',
     noMatchedModels: 'No matching enabled models',
     thinkingLevelTitle: 'Thinking level',

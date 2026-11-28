@@ -103,8 +103,6 @@ export const sidepanel = {
     unconfiguredProvider: '未配置服务商',
     selectModel: '选择模型',
     searchModelPlaceholder: '搜索已启用模型或服务商...',
-    visionSupported: '支持图片读取',
-    textOnly: '仅文本',
     noEnabledModels: '暂无已启用模型，请在配置中心开启服务商',
     noMatchedModels: '未找到匹配的已启用模型',
     thinkingLevelTitle: '思考强度',

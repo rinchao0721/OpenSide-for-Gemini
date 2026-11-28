@@ -236,11 +236,8 @@ export const options: WidenDict<typeof zhOptions> = {
       temperatureLabel: 'Temperature ({value})',
       limitMaxStepsLabel: 'Limit Max Steps',
       limitMaxStepsAria: 'Toggle max steps limit',
+      maxStepsUnlimited: 'Unlimited',
       maxRetriesLabel: 'Max Step Retries'
-    },
-    modelOption: {
-      visionTag: '[Vision]',
-      textOnlyTag: '[Text]'
     }
   }
 };
