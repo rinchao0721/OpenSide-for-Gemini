@@ -404,6 +404,8 @@ export function deriveCapabilities(
 /**
  * 递归深合并请求体对象，后者覆盖前者，数组与基本类型直接替换。
  */
+const UNSAFE_MERGE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
 export function deepMergeParams(
   base: Record<string, unknown>,
   ...layers: Array<Record<string, unknown> | undefined>
@@ -412,6 +414,8 @@ export function deepMergeParams(
   for (const layer of layers) {
     if (!isPlainRecord(layer)) continue;
     for (const [key, val] of Object.entries(layer)) {
+      // 用户 JSON 可能携带原型相关键
+      if (UNSAFE_MERGE_KEYS.has(key)) continue;
       if (isPlainRecord(val) && isPlainRecord(result[key])) {
         result[key] = deepMergeParams(result[key] as Record<string, unknown>, val);
       } else {

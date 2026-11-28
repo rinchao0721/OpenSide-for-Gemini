@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  deepMergeParams,
   extractModelCatalogFromApiJson,
   getActiveReasoningLevel,
   inferAutoModelMeta,
@@ -296,5 +297,13 @@ describe('modelMeta & modelCatalog 推断与解析', () => {
         'anthropic::claude-sonnet-4'
       )?.id
     ).toBe('high');
+  });
+
+  it('deepMergeParams 深合并且忽略原型相关键', () => {
+    const userJson = JSON.parse('{"__proto__":{"polluted":true},"thinking":{"type":"enabled"}}');
+    const merged = deepMergeParams({ thinking: { budget_tokens: 1024 }, model: 'm' }, userJson);
+    expect(merged).toEqual({ thinking: { budget_tokens: 1024, type: 'enabled' }, model: 'm' });
+    expect(Object.getPrototypeOf(merged)).toBe(Object.prototype);
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
   });
 });
