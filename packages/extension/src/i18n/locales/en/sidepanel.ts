@@ -112,6 +112,7 @@ export const sidepanel: WidenDict<typeof zhSidepanel> = {
     noMatchedModels: 'No matching enabled models',
     thinkingLevelTitle: 'Thinking level',
     thinkingLevelAria: 'Select thinking level',
+    thinkingUnsupported: 'Thinking not supported',
     thinkingLevels: {
       off: 'Off',
       low: 'Low',

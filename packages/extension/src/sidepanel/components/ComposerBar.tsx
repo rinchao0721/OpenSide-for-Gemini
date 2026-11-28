@@ -436,98 +436,107 @@ export const ComposerBar = forwardRef<ComposerHandle>(function ComposerBar(
                       side="top"
                       align="start"
                       sideOffset={8}
-                      className="z-50 flex max-h-80 w-[300px] max-w-[calc(100vw-20px)] flex-col rounded-[16px] p-2 outline-none"
+                      className="z-50 flex max-h-[340px] w-[min(420px,calc(100vw-20px))] flex-col gap-2 rounded-[16px] p-2 outline-none min-[320px]:flex-row"
                       style={{
                         backgroundColor: 'var(--m3-bg)',
                         color: 'var(--m3-text)',
                         boxShadow: 'var(--m3-shadow-pop)'
                       }}
                     >
-                      {/* 顶部模型搜索栏 */}
-                      <div className="relative mb-1.5 shrink-0">
-                        <Search
-                          size={14}
-                          className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--m3-text-3)]"
-                        />
-                        <input
-                          type="text"
-                          value={modelSearch}
-                          onChange={(e) => setModelSearch(e.target.value)}
-                          placeholder={t('sidepanel.composer.searchModelPlaceholder')}
-                          className="h-8 w-full rounded-full border border-transparent pl-8 pr-3 text-[11.5px] outline-none focus:border-[var(--m3-primary)]"
-                          style={{
-                            backgroundColor: 'var(--m3-surface)',
-                            color: 'var(--m3-text)'
-                          }}
-                        />
-                      </div>
+                      {/* 左栏：模型搜索与列表 */}
+                      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+                        <div className="relative mb-1.5 shrink-0">
+                          <Search
+                            size={14}
+                            className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--m3-text-3)]"
+                          />
+                          <input
+                            type="text"
+                            value={modelSearch}
+                            onChange={(e) => setModelSearch(e.target.value)}
+                            placeholder={t('sidepanel.composer.searchModelPlaceholder')}
+                            className="h-8 w-full rounded-full border border-transparent pl-8 pr-3 text-[11.5px] outline-none focus:border-[var(--m3-primary)]"
+                            style={{
+                              backgroundColor: 'var(--m3-surface)',
+                              color: 'var(--m3-text)'
+                            }}
+                          />
+                        </div>
 
-                      {/* 已启用模型列表 */}
-                      <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto">
-                        {filteredModels.length > 0 ? (
-                          filteredModels.map((m) => {
-                            const isActive = m.key === currentModelKey;
-                            return (
-                              <button
-                                key={m.key}
-                                type="button"
-                                onClick={() => {
-                                  updateAgentRole(
-                                    'navigator',
-                                    keyToModelRef(m.key)
-                                  );
-                                  setModelPopoverOpen(false);
-                                  showToast(
-                                    t('sidepanel.composer.toastModelSwitched', {
-                                      label: m.label
-                                    })
-                                  );
-                                }}
-                                className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-[10px] border-0 px-2.5 py-2 text-left text-[12px] hover:bg-[var(--m3-surface)]"
-                                style={{
-                                  backgroundColor: isActive
-                                    ? 'var(--m3-primary-container)'
-                                    : 'transparent',
-                                  color: isActive
-                                    ? 'var(--m3-on-primary-container)'
-                                    : 'var(--m3-text)'
-                                }}
-                              >
-                                <span className="min-w-0 truncate font-mono text-[11.5px] font-medium">
-                                  {m.modelId}
-                                </span>
-                                <span className="flex shrink-0 items-center gap-1.5 text-[11px]">
-                                  <span className="max-w-[78px] truncate opacity-75">
-                                    {m.providerName}
+                        <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto">
+                          {filteredModels.length > 0 ? (
+                            filteredModels.map((m) => {
+                              const isActive = m.key === currentModelKey;
+                              return (
+                                <button
+                                  key={m.key}
+                                  type="button"
+                                  onClick={() => {
+                                    updateAgentRole(
+                                      'navigator',
+                                      keyToModelRef(m.key)
+                                    );
+                                    setModelPopoverOpen(false);
+                                    showToast(
+                                      t('sidepanel.composer.toastModelSwitched', {
+                                        label: m.label
+                                      })
+                                    );
+                                  }}
+                                  className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-[10px] border-0 px-2.5 py-2 text-left text-[12px] hover:bg-[var(--m3-surface)]"
+                                  style={{
+                                    backgroundColor: isActive
+                                      ? 'var(--m3-primary-container)'
+                                      : 'transparent',
+                                    color: isActive
+                                      ? 'var(--m3-on-primary-container)'
+                                      : 'var(--m3-text)'
+                                  }}
+                                >
+                                  <span className="min-w-0 truncate font-mono text-[11.5px] font-medium">
+                                    {m.modelId}
                                   </span>
-                                  {isActive ? <Check size={14} /> : null}
-                                </span>
-                              </button>
-                            );
-                          })
-                        ) : (
-                          <div className="px-2 py-3 text-center text-[11.5px] text-[var(--m3-text-3)]">
-                            {modelOptions.length === 0
-                              ? t('sidepanel.composer.noEnabledModels')
-                              : t('sidepanel.composer.noMatchedModels')}
-                          </div>
-                        )}
+                                  <span className="flex shrink-0 items-center gap-1.5 text-[11px]">
+                                    <span className="max-w-[78px] truncate opacity-75">
+                                      {m.providerName}
+                                    </span>
+                                    {isActive ? <Check size={14} /> : null}
+                                  </span>
+                                </button>
+                              );
+                            })
+                          ) : (
+                            <div className="px-2 py-3 text-center text-[11.5px] text-[var(--m3-text-3)]">
+                              {modelOptions.length === 0
+                                ? t('sidepanel.composer.noEnabledModels')
+                                : t('sidepanel.composer.noMatchedModels')}
+                            </div>
+                          )}
+                        </div>
                       </div>
 
-                      {/* 底部思考强度分段控件（仅支持 thinking 的模型显示） */}
-                      {currentModelSupportsThinking ? (
-                        <div
-                          className="mt-1.5 shrink-0 pt-2"
-                          style={{ borderTop: '1px solid var(--m3-outline)' }}
-                        >
-                          <div className="mb-1.5 px-1 text-[11px] font-semibold text-[var(--m3-text-3)]">
+                      {/* 右栏：思考强度选择（Surface 明度差区分，空间不足时落到下方） */}
+                      <div
+                        className="flex shrink-0 flex-col gap-1.5 rounded-[12px] p-2 min-[320px]:w-[140px]"
+                        style={{ backgroundColor: 'var(--m3-surface)' }}
+                      >
+                        <div className="flex items-center justify-between gap-1.5 px-1">
+                          <span className="shrink-0 text-[11px] font-semibold text-[var(--m3-text-2)]">
                             {t('sidepanel.composer.thinkingLevelTitle')}
-                          </div>
+                          </span>
+                          <span
+                            className="min-w-0 truncate font-mono text-[10.5px] text-[var(--m3-text-3)]"
+                            title={currentModelDisplay}
+                          >
+                            {currentModelDisplay}
+                          </span>
+                        </div>
+
+                        {currentModelSupportsThinking ? (
                           <div
                             role="group"
                             aria-label={t('sidepanel.composer.thinkingLevelAria')}
-                            className="grid grid-cols-4 gap-1 rounded-full p-1"
-                            style={{ backgroundColor: 'var(--m3-surface)' }}
+                            className="flex flex-col gap-0.5"
                           >
                             {(['off', 'low', 'medium', 'high'] as const).map(
                               (level) => {
@@ -538,7 +547,7 @@ export const ComposerBar = forwardRef<ComposerHandle>(function ComposerBar(
                                     type="button"
                                     aria-pressed={isActive}
                                     onClick={() => setNavigatorThinkingLevel(level)}
-                                    className="h-7 cursor-pointer rounded-full border-0 text-[11px] font-medium transition-colors"
+                                    className="flex h-7 w-full cursor-pointer items-center justify-between gap-1.5 rounded-[8px] border-0 px-2 text-left text-[11.5px] font-medium transition-colors hover:bg-[var(--m3-surface-high)] focus-visible:outline-2 focus-visible:outline-[var(--m3-primary)]"
                                     style={{
                                       backgroundColor: isActive
                                         ? 'var(--m3-primary-container)'
@@ -548,14 +557,23 @@ export const ComposerBar = forwardRef<ComposerHandle>(function ComposerBar(
                                         : 'var(--m3-text-2)'
                                     }}
                                   >
-                                    {t(`sidepanel.composer.thinkingLevels.${level}`)}
+                                    <span>
+                                      {t(`sidepanel.composer.thinkingLevels.${level}`)}
+                                    </span>
+                                    {isActive ? (
+                                      <Check size={13} className="shrink-0" />
+                                    ) : null}
                                   </button>
                                 );
                               }
                             )}
                           </div>
-                        </div>
-                      ) : null}
+                        ) : (
+                          <div className="px-1 py-2 text-[11px] leading-relaxed text-[var(--m3-text-3)]">
+                            {t('sidepanel.composer.thinkingUnsupported')}
+                          </div>
+                        )}
+                      </div>
                     </Popover.Content>
                   </Popover.Portal>
                 </Popover.Root>

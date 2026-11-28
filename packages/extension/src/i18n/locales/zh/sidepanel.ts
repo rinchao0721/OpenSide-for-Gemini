@@ -109,6 +109,7 @@ export const sidepanel = {
     noMatchedModels: '未找到匹配的已启用模型',
     thinkingLevelTitle: '思考强度',
     thinkingLevelAria: '选择思考强度',
+    thinkingUnsupported: '该模型不支持思考',
     thinkingLevels: {
       off: '关闭',
       low: '低',
