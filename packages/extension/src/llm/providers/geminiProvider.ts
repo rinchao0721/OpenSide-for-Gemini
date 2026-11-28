@@ -1,30 +1,32 @@
-import type {
-  BrowserToolName,
-  LlmCompletionRequest,
-  LlmCompletionResponse,
-  LlmContentPart,
-  LlmMessage,
-  LlmStopReason,
-  LlmStreamEvent,
-  LlmToolCall,
-  LlmUsage,
-  ModelDescriptor,
-  ProviderConfig,
-  ProviderFetchModelsResult,
-  ProviderPingResult
+import {
+  deriveCapabilities,
+  inferAutoModelMeta,
+  resolveModelMeta,
+  type BrowserToolName,
+  type LlmCompletionRequest,
+  type LlmCompletionResponse,
+  type LlmContentPart,
+  type LlmMessage,
+  type LlmStopReason,
+  type LlmStreamEvent,
+  type LlmToolCall,
+  type LlmUsage,
+  type ModelDescriptor,
+  type ProviderConfig,
+  type ProviderFetchModelsResult,
+  type ProviderPingResult
 } from '@gemini-chrome/shared';
+import { getCachedModelCatalogSync } from '../../lib/modelCatalogCache';
 import { toGeminiFunctionDeclarations } from '../schemaConverter';
 import { parseSseStream } from '../sseParser';
 import {
+  buildMergedRequestBody,
   formatHttpError,
   formatNetworkError,
   inferModelCapabilities,
   isRetryableHttpStatus,
   LlmProviderError,
-  modelSupportsThinking,
-  normalizeBaseUrl,
-  resolveEffectiveThinkingLevel,
-  THINKING_BUDGET_BY_LEVEL
+  normalizeBaseUrl
 } from './shared';
 
 const DEFAULT_GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta';
@@ -72,6 +74,7 @@ interface GeminiModelListItem {
   displayName?: string;
   supportedGenerationMethods?: string[];
   inputTokenLimit?: number;
+  outputTokenLimit?: number;
   thinking?: boolean;
 }
 
@@ -253,41 +256,30 @@ function buildGeminiRequestBody(req: LlmCompletionRequest): Record<string, unkno
   if (typeof req.maxOutputTokens === 'number') {
     generationConfig.maxOutputTokens = req.maxOutputTokens;
   }
-  if (
-    req.thinkingLevel !== undefined &&
-    modelSupportsThinking(req.provider, req.modelId)
-  ) {
-    const effectiveLevel = resolveEffectiveThinkingLevel(req);
-    const budget = THINKING_BUDGET_BY_LEVEL[effectiveLevel];
-    generationConfig.thinkingConfig =
-      effectiveLevel === 'off'
-        ? { thinkingBudget: 0 }
-        : { includeThoughts: true, thinkingBudget: budget };
-  }
 
-  const body: Record<string, unknown> = {
+  const baseBody: Record<string, unknown> = {
     contents
   };
 
   if (systemChunks.length > 0) {
-    body.systemInstruction = {
+    baseBody.systemInstruction = {
       parts: [{ text: systemChunks.join('\n\n') }]
     };
   }
 
   if (Object.keys(generationConfig).length > 0) {
-    body.generationConfig = generationConfig;
+    baseBody.generationConfig = generationConfig;
   }
 
   if (req.tools && req.tools.length > 0) {
-    body.tools = [
+    baseBody.tools = [
       {
         functionDeclarations: toGeminiFunctionDeclarations(req.tools)
       }
     ];
   }
 
-  return body;
+  return buildMergedRequestBody(baseBody, req);
 }
 
 function processGeminiChunk(
@@ -510,7 +502,10 @@ function buildModelProbeTarget(provider: ProviderConfig): {
   };
 }
 
-function parseGeminiModelsPayload(data: unknown): ModelDescriptor[] {
+function parseGeminiModelsPayload(
+  data: unknown,
+  protocol: ProviderConfig['protocol']
+): ModelDescriptor[] {
   if (!data || typeof data !== 'object') return [];
   const obj = data as {
     models?: GeminiModelListItem[];
@@ -524,6 +519,7 @@ function parseGeminiModelsPayload(data: unknown): ModelDescriptor[] {
 
   const seen = new Set<string>();
   const models: ModelDescriptor[] = [];
+  const cachedCatalog = getCachedModelCatalogSync()?.catalog ?? null;
 
   for (const item of rawList) {
     const rawName = item.name ?? '';
@@ -535,17 +531,41 @@ function parseGeminiModelsPayload(data: unknown): ModelDescriptor[] {
       ? item.supportedGenerationMethods.includes('generateContent')
       : undefined;
 
-    models.push({
+    const contextWindow =
+      typeof item.inputTokenLimit === 'number' && item.inputTokenLimit > 0
+        ? item.inputTokenLimit
+        : undefined;
+    const maxOutputTokens =
+      typeof item.outputTokenLimit === 'number' && item.outputTokenLimit > 0
+        ? item.outputTokenLimit
+        : undefined;
+
+    const autoMeta = inferAutoModelMeta({
+      modelId: id,
+      protocol,
+      providerHints: {
+        contextWindow,
+        maxOutputTokens,
+        thinking: item.thinking,
+        supportsGenerateContent
+      },
+      catalog: cachedCatalog
+    });
+    const baseCaps = inferModelCapabilities(id, {
+      thinking: item.thinking,
+      supportsGenerateContent
+    });
+    const descriptor: ModelDescriptor = {
       id,
       label: item.displayName?.trim() || id,
       enabled: true,
-      capabilities: inferModelCapabilities(id, {
-        thinking: item.thinking,
-        supportsGenerateContent
-      }),
-      contextWindow:
-        typeof item.inputTokenLimit === 'number' ? item.inputTokenLimit : undefined
-    });
+      capabilities: baseCaps,
+      contextWindow: autoMeta.contextWindow,
+      autoMeta,
+      smartConfig: true
+    };
+    descriptor.capabilities = deriveCapabilities(baseCaps, resolveModelMeta(descriptor));
+    models.push(descriptor);
   }
 
   return models;
@@ -598,7 +618,7 @@ export async function fetchGeminiModels(
 
   try {
     const json = (await response.json()) as unknown;
-    const models = parseGeminiModelsPayload(json);
+    const models = parseGeminiModelsPayload(json, provider.protocol);
     return {
       ok: true,
       models,

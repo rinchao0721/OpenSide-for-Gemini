@@ -56,7 +56,6 @@ const TEST_CONFIG: AgentConfig = {
     useSeparateRoleModels: false,
     navigator: { providerId: 'google-ai-studio', modelId: 'gemini-2.5-pro' },
     planner: { providerId: 'google-ai-studio', modelId: 'gemini-2.5-pro' },
-    plannerThinking: true,
     smallFast: { providerId: 'google-ai-studio', modelId: 'gemini-2.5-flash-lite' }
   }
 };
@@ -317,7 +316,6 @@ describe('agentRunner', () => {
         useSeparateRoleModels: false,
         navigator: { providerId: 'google-ai-studio', modelId: 'gemini-3.5-flash' },
         planner: { providerId: 'google-ai-studio', modelId: 'gemini-3.1-pro-preview' },
-        plannerThinking: true,
         smallFast: { providerId: 'google-ai-studio', modelId: 'gemini-3.5-flash-lite' }
       }
     };

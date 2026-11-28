@@ -1,5 +1,6 @@
 import {
   BRIDGE_DEFAULT_WS_PORT,
+  buildDefaultReasoningLevels,
   DEFAULT_AGENT_CONFIG,
   DEFAULT_MCP_BRIDGE_STATUS,
   DEFAULT_MCP_SERVERS,
@@ -7,19 +8,28 @@ import {
   DEFAULT_SCHEDULED_TASKS,
   DEFAULT_SECURITY_CONFIG,
   DEFAULT_SHORTCUTS,
+  deriveCapabilities,
+  inferAutoModelMeta,
+  resolveModelMeta,
   type AgentConfig,
   type BridgeRuntimeState,
   type McpBridgeStatus,
+  type ModelCapability,
+  type ModelDescriptor,
+  type ModelMeta,
+  type ModelMetaSource,
   type ModelRef,
   type PermissionMode,
   type ProviderConfig,
+  type ProviderProtocol,
+  type ReasoningLevel,
   type ScheduledTaskItem,
   type ScheduleType,
-  type ShortcutItem,
-  type ThinkingLevel
+  type ShortcutItem
 } from '@gemini-chrome/shared';
 import { getT } from '../../i18n/runtimeLocale';
 import { hasChromeStorage } from '../../lib/chrome';
+import { getCachedModelCatalogSync } from '../../lib/modelCatalogCache';
 import {
   formatScheduledTaskCronLabel,
   normalizeSlashCommand
@@ -241,8 +251,6 @@ export function sanitizeScheduledTaskItem(
   };
 }
 
-const VALID_THINKING_LEVELS: readonly ThinkingLevel[] = ['off', 'low', 'medium', 'high'];
-
 // 旧版内置方案的默认 maxSteps，迁移时归零为不限制
 const LEGACY_BUILTIN_DEFAULT_MAX_STEPS: Record<string, number> = {
   'profile-daily-aistudio': 25,
@@ -250,29 +258,180 @@ const LEGACY_BUILTIN_DEFAULT_MAX_STEPS: Record<string, number> = {
   'profile-relay-auto': 40
 };
 
-export function sanitizeThinkingLevel(
-  val: unknown,
-  fallback: ThinkingLevel = 'medium'
-): ThinkingLevel {
-  if (
-    typeof val === 'string' &&
-    (VALID_THINKING_LEVELS as readonly string[]).includes(val)
-  ) {
-    return val as ThinkingLevel;
-  }
-  return fallback;
+function isPlainRecord(val: unknown): val is Record<string, unknown> {
+  return Boolean(val && typeof val === 'object' && !Array.isArray(val));
 }
 
-interface LegacyProfileShape extends Partial<AgentConfig> {
+function toPositiveInt(val: unknown): number | undefined {
+  if (typeof val !== 'number' || !Number.isFinite(val) || val <= 0) return undefined;
+  return Math.round(val);
+}
+
+function sanitizeReasoningLevels(raw: unknown): ReasoningLevel[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const result: ReasoningLevel[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    if (!isPlainRecord(item)) continue;
+    const id = typeof item.id === 'string' ? item.id.trim() : '';
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    const params = isPlainRecord(item.params) ? structuredClone(item.params) : {};
+    result.push({ id, params });
+  }
+  return result;
+}
+
+function sanitizeModelMeta(raw: unknown): ModelMeta | undefined {
+  if (!isPlainRecord(raw)) return undefined;
+  const contextWindow = toPositiveInt(raw.contextWindow);
+  const maxOutputTokens = toPositiveInt(raw.maxOutputTokens);
+  const vision = typeof raw.vision === 'boolean' ? raw.vision : undefined;
+  const reasoningLevels = sanitizeReasoningLevels(raw.reasoningLevels);
+  const defaultReasoningLevel =
+    typeof raw.defaultReasoningLevel === 'string' && raw.defaultReasoningLevel.trim()
+      ? raw.defaultReasoningLevel.trim()
+      : undefined;
+  const extraParams = isPlainRecord(raw.extraParams)
+    ? structuredClone(raw.extraParams)
+    : undefined;
+  const source: ModelMetaSource | undefined =
+    raw.source === 'provider' || raw.source === 'catalog' || raw.source === 'heuristic'
+      ? raw.source
+      : undefined;
+
+  const meta: ModelMeta = {
+    ...(contextWindow !== undefined ? { contextWindow } : {}),
+    ...(maxOutputTokens !== undefined ? { maxOutputTokens } : {}),
+    ...(vision !== undefined ? { vision } : {}),
+    ...(reasoningLevels !== undefined ? { reasoningLevels } : {}),
+    ...(defaultReasoningLevel !== undefined ? { defaultReasoningLevel } : {}),
+    ...(extraParams !== undefined ? { extraParams } : {}),
+    ...(source !== undefined ? { source } : {})
+  };
+  return Object.keys(meta).length > 0 ? meta : undefined;
+}
+
+function sanitizeModelDescriptor(
+  raw: unknown,
+  protocol: ProviderProtocol
+): ModelDescriptor | null {
+  if (!isPlainRecord(raw)) return null;
+  const id = typeof raw.id === 'string' ? raw.id.trim() : '';
+  if (!id) return null;
+
+  const label = typeof raw.label === 'string' && raw.label.trim() ? raw.label.trim() : id;
+  const enabled = typeof raw.enabled === 'boolean' ? raw.enabled : true;
+  const legacyCaps: ModelCapability[] = Array.isArray(raw.capabilities)
+    ? raw.capabilities.filter(
+        (c): c is ModelCapability => c === 'vision' || c === 'thinking' || c === 'tools'
+      )
+    : ['tools'];
+  const legacyContextWindow = toPositiveInt(raw.contextWindow);
+
+  const sanitizedAutoMeta = sanitizeModelMeta(raw.autoMeta);
+  const autoMeta =
+    sanitizedAutoMeta ??
+    inferAutoModelMeta({
+      modelId: id,
+      protocol,
+      providerHints: {
+        ...(legacyContextWindow !== undefined ? { contextWindow: legacyContextWindow } : {}),
+        ...(legacyCaps.includes('vision') ? { vision: true } : {}),
+        ...(legacyCaps.includes('thinking') ? { thinking: true } : {})
+      },
+      catalog: getCachedModelCatalogSync()?.catalog ?? null
+    });
+
+  let overrides = sanitizeModelMeta(raw.overrides);
+  let smartConfig = typeof raw.smartConfig === 'boolean' ? raw.smartConfig : true;
+
+  // 迁移旧版 manualThinking：关闭智能配置并按布尔值映射推理档位
+  if (
+    typeof raw.manualThinking === 'boolean' &&
+    raw.smartConfig === undefined &&
+    raw.overrides === undefined
+  ) {
+    smartConfig = false;
+    if (raw.manualThinking) {
+      const defaults = buildDefaultReasoningLevels(protocol, id, true);
+      overrides = {
+        reasoningLevels: defaults.reasoningLevels,
+        ...(defaults.defaultReasoningLevel
+          ? { defaultReasoningLevel: defaults.defaultReasoningLevel }
+          : {})
+      };
+    } else {
+      overrides = {
+        reasoningLevels: []
+      };
+    }
+  }
+
+  const descriptor: ModelDescriptor = {
+    id,
+    label,
+    enabled,
+    capabilities: legacyCaps,
+    ...(legacyContextWindow !== undefined ? { contextWindow: legacyContextWindow } : {}),
+    autoMeta,
+    ...(overrides ? { overrides } : {}),
+    smartConfig
+  };
+  const resolved = resolveModelMeta(descriptor);
+  descriptor.capabilities = deriveCapabilities(legacyCaps, resolved);
+  if (resolved.contextWindow !== undefined) {
+    descriptor.contextWindow = resolved.contextWindow;
+  } else {
+    delete descriptor.contextWindow;
+  }
+  return descriptor;
+}
+
+interface LegacyRolesShape {
+  useSeparateRoleModels?: boolean;
+  navigator?: ModelRef;
+  navigatorThinking?: string;
+  planner?: ModelRef;
+  plannerThinking?: boolean;
+  plannerThinkingLevel?: string;
+  smallFast?: ModelRef;
+}
+
+interface LegacyProfileShape extends Omit<Partial<AgentConfig>, 'roles'> {
   id?: string;
   name?: string;
   description?: string;
+  roles?: LegacyRolesShape;
 }
 
 type RawPersistedSnapshot = Partial<PersistedSettings> & {
   profiles?: LegacyProfileShape[];
   activeProfileId?: string;
 };
+
+function mapLegacyThinkingToLevel(
+  legacyVal: unknown,
+  providers: ProviderConfig[],
+  ref: ModelRef
+): string | undefined {
+  if (typeof legacyVal !== 'string' && typeof legacyVal !== 'boolean') return undefined;
+  const prov = providers.find((p) => p.id === ref.providerId);
+  const model = prov?.models.find((m) => m.id === ref.modelId);
+  if (!model) return undefined;
+  const meta = resolveModelMeta(model);
+  if (meta.reasoningLevels.length === 0) return undefined;
+
+  const target =
+    typeof legacyVal === 'boolean' ? (legacyVal ? 'medium' : 'off') : legacyVal;
+  const candidateIds = target === 'off' ? ['disabled', 'off'] : [target];
+  for (const cid of candidateIds) {
+    if (meta.reasoningLevels.some((l) => l.id === cid)) {
+      return cid;
+    }
+  }
+  return undefined;
+}
 
 function sanitizeAgentConfig(
   source: LegacyProfileShape | undefined,
@@ -281,23 +440,39 @@ function sanitizeAgentConfig(
   needsMaxStepsMigration: boolean
 ): AgentConfig {
   const safeSource = source && typeof source === 'object' ? source : {};
-  const rawRoles =
+  const rawRoles: LegacyRolesShape =
     safeSource.roles && typeof safeSource.roles === 'object'
       ? safeSource.roles
       : defaults.roles;
-  const navigatorThinking = sanitizeThinkingLevel(
-    rawRoles.navigatorThinking,
-    'medium'
-  );
-  // 兼容旧版 plannerThinking 布尔字段：true -> medium，false -> off；非法值回落默认值
-  const plannerThinkingLevel =
+
+  const navigatorRef = resolveRoleFallback(rawRoles.navigator, providers);
+  const plannerRef = resolveRoleFallback(rawRoles.planner, providers);
+  const smallFastRef = resolveRoleFallback(rawRoles.smallFast, providers);
+
+  const modelReasoningLevels: Record<string, string> = {};
+  if (isPlainRecord(safeSource.modelReasoningLevels)) {
+    for (const [k, v] of Object.entries(safeSource.modelReasoningLevels)) {
+      if (typeof k === 'string' && k.trim() && typeof v === 'string' && v.trim()) {
+        modelReasoningLevels[k] = v.trim();
+      }
+    }
+  }
+
+  // 迁移旧版角色级思考强度到按模型记住的映射表
+  const navKey = `${navigatorRef.providerId}::${navigatorRef.modelId}`;
+  if (!modelReasoningLevels[navKey] && rawRoles.navigatorThinking !== undefined) {
+    const mapped = mapLegacyThinkingToLevel(rawRoles.navigatorThinking, providers, navigatorRef);
+    if (mapped) modelReasoningLevels[navKey] = mapped;
+  }
+  const plannerKey = `${plannerRef.providerId}::${plannerRef.modelId}`;
+  const legacyPlannerVal =
     rawRoles.plannerThinkingLevel !== undefined
-      ? sanitizeThinkingLevel(rawRoles.plannerThinkingLevel, 'medium')
-      : typeof rawRoles.plannerThinking === 'boolean'
-        ? rawRoles.plannerThinking
-          ? 'medium'
-          : 'off'
-        : 'medium';
+      ? rawRoles.plannerThinkingLevel
+      : rawRoles.plannerThinking;
+  if (!modelReasoningLevels[plannerKey] && legacyPlannerVal !== undefined) {
+    const mapped = mapLegacyThinkingToLevel(legacyPlannerVal, providers, plannerRef);
+    if (mapped) modelReasoningLevels[plannerKey] = mapped;
+  }
 
   const legacyDefaultMaxSteps =
     needsMaxStepsMigration && typeof safeSource.id === 'string'
@@ -327,13 +502,11 @@ function sanitizeAgentConfig(
         typeof rawRoles.useSeparateRoleModels === 'boolean'
           ? rawRoles.useSeparateRoleModels
           : false,
-      navigator: resolveRoleFallback(rawRoles.navigator, providers),
-      navigatorThinking,
-      planner: resolveRoleFallback(rawRoles.planner, providers),
-      plannerThinking: plannerThinkingLevel !== 'off',
-      plannerThinkingLevel,
-      smallFast: resolveRoleFallback(rawRoles.smallFast, providers)
+      navigator: navigatorRef,
+      planner: plannerRef,
+      smallFast: smallFastRef
     },
+    modelReasoningLevels,
     autoApprove: {
       readPage:
         typeof rawAuto.readPage === 'boolean'
@@ -394,21 +567,31 @@ export function sanitizeSnapshot(
   const needsMaxStepsMigration = raw.maxStepsLimitMigrated !== true;
 
   const migratedProviders = rawProviders.map((prov) => {
-    if (prov.id === 'openai-compat-relay' && prov.name === 'OpenAI 兼容中转') {
-      return { ...prov, name: '自定义' };
-    }
-    if (prov.id === 'local-gemini-cli' || prov.protocol === 'gemini-cli') {
-      return {
-        ...prov,
-        cliHostReady: false,
-        cliAccountHint:
-          typeof prov.cliAccountHint === 'string' &&
-          prov.cliAccountHint.includes('阶段 4')
-            ? '通过 Native Messaging 复用本机 Gemini CLI 宿主'
-            : prov.cliAccountHint
-      };
-    }
-    return prov;
+    const baseProv =
+      prov.id === 'openai-compat-relay' && prov.name === 'OpenAI 兼容中转'
+        ? { ...prov, name: '自定义' }
+        : prov.id === 'local-gemini-cli' || prov.protocol === 'gemini-cli'
+          ? {
+              ...prov,
+              cliHostReady: false,
+              cliAccountHint:
+                typeof prov.cliAccountHint === 'string' &&
+                prov.cliAccountHint.includes('阶段 4')
+                  ? '通过 Native Messaging 复用本机 Gemini CLI 宿主'
+                  : prov.cliAccountHint
+            }
+          : prov;
+
+    const sanitizedModels = Array.isArray(baseProv.models)
+      ? baseProv.models
+          .map((m) => sanitizeModelDescriptor(m, baseProv.protocol))
+          .filter((m): m is ModelDescriptor => m !== null)
+      : [];
+
+    return {
+      ...baseProv,
+      models: sanitizedModels
+    };
   });
 
   const providers = experimentalWebEnabled

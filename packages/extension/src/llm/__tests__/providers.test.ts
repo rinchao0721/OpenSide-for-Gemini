@@ -142,7 +142,11 @@ describe('providers & providerHub', () => {
         provider: GEMINI_PROVIDER,
         modelId: 'gemini-2.5-pro',
         systemPrompt: '系统提示',
-        thinkingLevel: 'medium',
+        reasoningParams: {
+          generationConfig: {
+            thinkingConfig: { includeThoughts: true, thinkingBudget: 8192 }
+          }
+        },
         messages: [
           { role: 'user', parts: [{ type: 'text', text: '截图并读取页面' }] },
           {
@@ -735,11 +739,12 @@ describe('providers & providerHub', () => {
     }
   });
 
-  it('gemini-api 与 vertex-ai 按 thinkingLevel 组装 thinkingConfig，不支持思考的模型不传该字段', async () => {
+  it('gemini-api 与 vertex-ai 深合并 extraParams 与 reasoningParams，后者优先覆盖', async () => {
     const captureBodyFor = async (
       provider: ProviderConfig,
       modelId: string,
-      thinkingLevel?: 'off' | 'low' | 'medium' | 'high'
+      extraParams?: Record<string, unknown>,
+      reasoningParams?: Record<string, unknown>
     ) => {
       let capturedBody: Record<string, unknown> = {};
       vi.stubGlobal(
@@ -758,7 +763,9 @@ describe('providers & providerHub', () => {
         {
           provider,
           modelId,
-          thinkingLevel,
+          maxOutputTokens: 8192,
+          extraParams,
+          reasoningParams,
           messages: [{ role: 'user', parts: [{ type: 'text', text: 'hi' }] }]
         },
         () => {}
@@ -767,57 +774,42 @@ describe('providers & providerHub', () => {
     };
 
     for (const prov of [GEMINI_PROVIDER, VERTEX_PROVIDER]) {
-      const offBody = await captureBodyFor(prov, 'gemini-2.5-pro', 'off');
-      expect((offBody.generationConfig as { thinkingConfig?: unknown })?.thinkingConfig).toEqual({
-        thinkingBudget: 0
-      });
-
-      const lowBody = await captureBodyFor(prov, 'gemini-2.5-pro', 'low');
-      expect((lowBody.generationConfig as { thinkingConfig?: unknown })?.thinkingConfig).toEqual({
-        includeThoughts: true,
-        thinkingBudget: 1024
-      });
-
-      const medBody = await captureBodyFor(prov, 'gemini-2.5-pro', 'medium');
-      expect((medBody.generationConfig as { thinkingConfig?: unknown })?.thinkingConfig).toEqual({
-        includeThoughts: true,
-        thinkingBudget: 8192
-      });
-
-      const highBody = await captureBodyFor(prov, 'gemini-2.5-pro', 'high');
-      expect((highBody.generationConfig as { thinkingConfig?: unknown })?.thinkingConfig).toEqual({
-        includeThoughts: true,
-        thinkingBudget: 24576
-      });
-
-      const noThinkProvider: ProviderConfig = {
-        ...prov,
-        models: [
-          {
-            id: 'gemini-2.5-flash-lite',
-            label: 'gemini-2.5-flash-lite',
-            enabled: true,
-            capabilities: ['vision', 'tools']
+      const mergedBody = await captureBodyFor(
+        prov,
+        'gemini-2.5-pro',
+        {
+          generationConfig: {
+            topP: 0.9,
+            thinkingConfig: { thinkingBudget: 1024 }
           }
-        ]
-      };
-      const unsupportedBody = await captureBodyFor(
-        noThinkProvider,
-        'gemini-2.5-flash-lite',
-        'high'
+        },
+        {
+          generationConfig: {
+            thinkingConfig: { includeThoughts: true, thinkingBudget: 16384 }
+          }
+        }
       );
+      expect(mergedBody.generationConfig).toEqual({
+        maxOutputTokens: 8192,
+        topP: 0.9,
+        thinkingConfig: {
+          includeThoughts: true,
+          thinkingBudget: 16384
+        }
+      });
+
+      const plainBody = await captureBodyFor(prov, 'gemini-2.5-flash-lite');
       expect(
-        (unsupportedBody.generationConfig as { thinkingConfig?: unknown } | undefined)
+        (plainBody.generationConfig as { thinkingConfig?: unknown } | undefined)
           ?.thinkingConfig
       ).toBeUndefined();
     }
   });
 
-  it('openai-compat 按 thinkingLevel 映射 reasoning_effort，off 与不支持思考的模型不传该字段', async () => {
+  it('openai-compat 深合并 extraParams 与 reasoningParams，后者优先覆盖', async () => {
     const captureOpenAiBody = async (
-      provider: ProviderConfig,
-      modelId: string,
-      thinkingLevel?: 'off' | 'low' | 'medium' | 'high'
+      extraParams?: Record<string, unknown>,
+      reasoningParams?: Record<string, unknown>
     ) => {
       let capturedBody: Record<string, unknown> = {};
       vi.stubGlobal(
@@ -834,9 +826,11 @@ describe('providers & providerHub', () => {
       );
       await streamCompletion(
         {
-          provider,
-          modelId,
-          thinkingLevel,
+          provider: OPENAI_PROVIDER,
+          modelId: 'gpt-5',
+          maxOutputTokens: 4096,
+          extraParams,
+          reasoningParams,
           messages: [{ role: 'user', parts: [{ type: 'text', text: 'hi' }] }]
         },
         () => {}
@@ -844,30 +838,12 @@ describe('providers & providerHub', () => {
       return capturedBody;
     };
 
-    const offBody = await captureOpenAiBody(OPENAI_PROVIDER, 'gemini-2.5-pro', 'off');
-    expect(offBody).not.toHaveProperty('reasoning_effort');
-
-    const lowBody = await captureOpenAiBody(OPENAI_PROVIDER, 'gemini-2.5-pro', 'low');
-    expect(lowBody.reasoning_effort).toBe('low');
-
-    const medBody = await captureOpenAiBody(OPENAI_PROVIDER, 'gemini-2.5-pro', 'medium');
-    expect(medBody.reasoning_effort).toBe('medium');
-
-    const highBody = await captureOpenAiBody(OPENAI_PROVIDER, 'gemini-2.5-pro', 'high');
-    expect(highBody.reasoning_effort).toBe('high');
-
-    const noThinkOpenAi: ProviderConfig = {
-      ...OPENAI_PROVIDER,
-      models: [
-        {
-          id: 'gpt-4o',
-          label: 'gpt-4o',
-          enabled: true,
-          capabilities: ['vision', 'tools']
-        }
-      ]
-    };
-    const unsupportedBody = await captureOpenAiBody(noThinkOpenAi, 'gpt-4o', 'high');
-    expect(unsupportedBody).not.toHaveProperty('reasoning_effort');
+    const merged = await captureOpenAiBody(
+      { reasoning_effort: 'low', seed: 42 },
+      { reasoning_effort: 'high' }
+    );
+    expect(merged.max_tokens).toBe(4096);
+    expect(merged.seed).toBe(42);
+    expect(merged.reasoning_effort).toBe('high');
   });
 });

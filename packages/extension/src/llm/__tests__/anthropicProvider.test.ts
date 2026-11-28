@@ -135,7 +135,7 @@ describe('anthropicProvider', () => {
         provider: ANTHROPIC_PROVIDER,
         modelId: 'claude-sonnet-4-20250514',
         systemPrompt: '主系统指令',
-        thinkingLevel: 'low',
+        reasoningParams: { thinking: { type: 'enabled', budget_tokens: 4096 } },
         temperature: 0.2,
         tools: ALL_ENGINE_TOOLS.slice(0, 2).map((t) => t.definition),
         messages: [
@@ -183,8 +183,8 @@ describe('anthropicProvider', () => {
     expect(capturedBody.system).toBe('主系统指令\n\n补充约束');
     // 启用 thinking 时应省略 temperature 并保证 max_tokens > budget_tokens
     expect(capturedBody.temperature).toBeUndefined();
-    expect(capturedBody.thinking).toEqual({ type: 'enabled', budget_tokens: 1024 });
-    expect(Number(capturedBody.max_tokens)).toBeGreaterThan(1024);
+    expect(capturedBody.thinking).toEqual({ type: 'enabled', budget_tokens: 4096 });
+    expect(Number(capturedBody.max_tokens)).toBeGreaterThan(4096);
 
     const sentTools = capturedBody.tools as Array<{ input_schema?: unknown }>;
     expect(sentTools).toHaveLength(2);
@@ -266,12 +266,12 @@ describe('anthropicProvider', () => {
     ).toBe(false);
   });
 
-  it('anthropic-compat 按 thinkingLevel 映射 thinking.budget_tokens 与 max_tokens，off 与不支持思考的模型不传 thinking', async () => {
-    const captureAnthropicBody = async (
-      provider: ProviderConfig,
-      modelId: string,
-      thinkingLevel?: 'off' | 'low' | 'medium' | 'high'
-    ) => {
+  it('anthropic-compat 深合并 extraParams 与 reasoningParams，启用 thinking 时自动抬高 max_tokens 并移除 temperature', async () => {
+    const captureAnthropicBody = async (options: {
+      maxOutputTokens?: number;
+      extraParams?: Record<string, unknown>;
+      reasoningParams?: Record<string, unknown>;
+    }) => {
       let capturedBody: Record<string, unknown> = {};
       vi.stubGlobal(
         'fetch',
@@ -288,10 +288,12 @@ describe('anthropicProvider', () => {
       );
       await streamCompletion(
         {
-          provider,
-          modelId,
-          thinkingLevel,
+          provider: ANTHROPIC_PROVIDER,
+          modelId: 'claude-sonnet-4-20250514',
           temperature: 0.3,
+          maxOutputTokens: options.maxOutputTokens,
+          extraParams: options.extraParams,
+          reasoningParams: options.reasoningParams,
           messages: [{ role: 'user', parts: [{ type: 'text', text: 'hi' }] }]
         },
         () => {}
@@ -299,55 +301,28 @@ describe('anthropicProvider', () => {
       return capturedBody;
     };
 
-    const offBody = await captureAnthropicBody(
-      ANTHROPIC_PROVIDER,
-      'claude-sonnet-4-20250514',
-      'off'
-    );
-    expect(offBody).not.toHaveProperty('thinking');
-    expect(offBody.temperature).toBe(0.3);
+    const disabledBody = await captureAnthropicBody({
+      extraParams: { metadata: { user_id: 'u1' } },
+      reasoningParams: { thinking: { type: 'disabled' } }
+    });
+    expect(disabledBody.thinking).toEqual({ type: 'disabled' });
+    expect(disabledBody.temperature).toBe(0.3);
+    expect(disabledBody.metadata).toEqual({ user_id: 'u1' });
 
-    const lowBody = await captureAnthropicBody(
-      ANTHROPIC_PROVIDER,
-      'claude-sonnet-4-20250514',
-      'low'
-    );
-    expect(lowBody.thinking).toEqual({ type: 'enabled', budget_tokens: 1024 });
-    expect(Number(lowBody.max_tokens)).toBeGreaterThan(1024);
+    const lowBody = await captureAnthropicBody({
+      maxOutputTokens: 2048,
+      extraParams: { thinking: { type: 'enabled', budget_tokens: 1024 } },
+      reasoningParams: { thinking: { type: 'enabled', budget_tokens: 4096 } }
+    });
+    expect(lowBody.thinking).toEqual({ type: 'enabled', budget_tokens: 4096 });
+    expect(lowBody).not.toHaveProperty('temperature');
+    expect(Number(lowBody.max_tokens)).toBeGreaterThan(4096);
 
-    const medBody = await captureAnthropicBody(
-      ANTHROPIC_PROVIDER,
-      'claude-sonnet-4-20250514',
-      'medium'
-    );
-    expect(medBody.thinking).toEqual({ type: 'enabled', budget_tokens: 8192 });
-    expect(Number(medBody.max_tokens)).toBeGreaterThan(8192);
-
-    const highBody = await captureAnthropicBody(
-      ANTHROPIC_PROVIDER,
-      'claude-sonnet-4-20250514',
-      'high'
-    );
-    expect(highBody.thinking).toEqual({ type: 'enabled', budget_tokens: 24576 });
-    expect(Number(highBody.max_tokens)).toBeGreaterThan(24576);
-
-    const noThinkAnthropic: ProviderConfig = {
-      ...ANTHROPIC_PROVIDER,
-      models: [
-        {
-          id: 'claude-3-5-haiku-20241022',
-          label: 'claude-3-5-haiku-20241022',
-          enabled: true,
-          capabilities: ['vision', 'tools']
-        }
-      ]
-    };
-    const unsupportedBody = await captureAnthropicBody(
-      noThinkAnthropic,
-      'claude-3-5-haiku-20241022',
-      'high'
-    );
-    expect(unsupportedBody).not.toHaveProperty('thinking');
-    expect(unsupportedBody.temperature).toBe(0.3);
+    const highBody = await captureAnthropicBody({
+      maxOutputTokens: 8192,
+      reasoningParams: { thinking: { type: 'enabled', budget_tokens: 16384 } }
+    });
+    expect(highBody.thinking).toEqual({ type: 'enabled', budget_tokens: 16384 });
+    expect(Number(highBody.max_tokens)).toBe(20480);
   });
 });

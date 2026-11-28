@@ -30,8 +30,7 @@ export function createProfileAndBridgeActions(
   | 'setAgentPermissionMode'
   | 'setUseSeparateRoleModels'
   | 'updateAgentRole'
-  | 'setNavigatorThinkingLevel'
-  | 'setPlannerThinkingLevel'
+  | 'setModelReasoningLevel'
   | 'updateAgentAutoApprove'
   | 'refreshBridgeStatus'
   | 'reconnectBridge'
@@ -74,22 +73,13 @@ export function createProfileAndBridgeActions(
         }
       })),
 
-    setNavigatorThinkingLevel: (level) =>
+    setModelReasoningLevel: (modelKey, levelId) =>
       commit((s) => ({
         agentConfig: {
           ...s.agentConfig,
-          roles: { ...s.agentConfig.roles, navigatorThinking: level }
-        }
-      })),
-
-    setPlannerThinkingLevel: (level) =>
-      commit((s) => ({
-        agentConfig: {
-          ...s.agentConfig,
-          roles: {
-            ...s.agentConfig.roles,
-            plannerThinking: level !== 'off',
-            plannerThinkingLevel: level
+          modelReasoningLevels: {
+            ...(s.agentConfig.modelReasoningLevels ?? {}),
+            [modelKey]: levelId
           }
         }
       })),

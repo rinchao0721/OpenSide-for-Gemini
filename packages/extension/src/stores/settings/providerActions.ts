@@ -1,5 +1,8 @@
 import {
   createProviderFromPreset,
+  deriveCapabilities,
+  inferAutoModelMeta,
+  resolveModelMeta,
   type ModelCapability,
   type ModelDescriptor,
   type ProviderConfig
@@ -9,6 +12,10 @@ import {
   pingProvider as pingProviderRemote
 } from '../../llm';
 import { getT } from '../../i18n/runtimeLocale';
+import {
+  getCachedModelCatalogSync,
+  updateModelCatalogFromRemote
+} from '../../lib/modelCatalogCache';
 import { inferModelCapabilities } from '../../llm/providers/shared';
 import {
   buildInitialModelsForCustom,
@@ -23,16 +30,8 @@ import {
   type SettingsStoreState
 } from './settingsTypes';
 
-export function applyManualThinking(
-  capabilities: ModelCapability[],
-  manualThinking: boolean | undefined
-): ModelCapability[] {
-  if (manualThinking === undefined) return capabilities;
-  const rest = capabilities.filter((c) => c !== 'thinking');
-  return manualThinking ? [...rest, 'thinking'] : rest;
-}
-
 export function createProviderActions(
+  set: (partial: Partial<SettingsStoreState>) => void,
   get: SettingsGetFn,
   commit: SettingsCommitFn
 ): Pick<
@@ -43,12 +42,14 @@ export function createProviderActions(
   | 'removeProvider'
   | 'toggleProviderEnabled'
   | 'toggleModelEnabled'
-  | 'toggleModelThinking'
+  | 'updateModelConfig'
+  | 'resetModelOverrides'
   | 'setProviderModelsEnabled'
   | 'addManualModel'
   | 'removeModel'
   | 'fetchProviderModels'
   | 'pingProvider'
+  | 'refreshModelCatalog'
 > {
   return {
     addPresetProvider: (preset) => {
@@ -120,23 +121,53 @@ export function createProviderActions(
         )
       })),
 
-    toggleModelThinking: (providerId, modelId) =>
+    updateModelConfig: (providerId, modelId, patch) =>
       commit((s) => ({
         providers: s.providers.map((p) =>
-          p.id === providerId
-            ? {
+          p.id !== providerId
+            ? p
+            : {
                 ...p,
                 models: p.models.map((m) => {
                   if (m.id !== modelId) return m;
-                  const next = !m.capabilities.includes('thinking');
-                  return {
+                  const nextModel: ModelDescriptor = {
                     ...m,
-                    manualThinking: next,
-                    capabilities: applyManualThinking(m.capabilities, next)
+                    smartConfig: patch.smartConfig,
+                    overrides: patch.overrides
+                  };
+                  const resolved = resolveModelMeta(nextModel);
+                  return {
+                    ...nextModel,
+                    capabilities: deriveCapabilities(m.capabilities, resolved),
+                    contextWindow: resolved.contextWindow
                   };
                 })
               }
-            : p
+        )
+      })),
+
+    resetModelOverrides: (providerId, modelId) =>
+      commit((s) => ({
+        providers: s.providers.map((p) =>
+          p.id !== providerId
+            ? p
+            : {
+                ...p,
+                models: p.models.map((m) => {
+                  if (m.id !== modelId) return m;
+                  const nextModel: ModelDescriptor = {
+                    ...m,
+                    smartConfig: true,
+                    overrides: undefined
+                  };
+                  const resolved = resolveModelMeta(nextModel);
+                  return {
+                    ...nextModel,
+                    capabilities: deriveCapabilities(m.capabilities, resolved),
+                    contextWindow: resolved.contextWindow
+                  };
+                })
+              }
         )
       })),
 
@@ -174,24 +205,39 @@ export function createProviderActions(
     addManualModel: (providerId, modelId, capabilities) => {
       const cleanId = modelId.trim();
       if (!cleanId) return;
-      const inferred = capabilities ?? inferModelCapabilities(cleanId);
-      const finalCaps: ModelCapability[] =
-        inferred.length > 0 ? inferred : ['tools'];
+      const cachedCatalog = getCachedModelCatalogSync()?.catalog ?? null;
       void commit((s) => ({
         providers: s.providers.map((p) => {
           if (p.id !== providerId) return p;
           if (p.models.some((m) => m.id === cleanId)) return p;
+          const inferred = capabilities ?? inferModelCapabilities(cleanId);
+          const baseCaps: ModelCapability[] =
+            inferred.length > 0 ? inferred : ['tools'];
+          const autoMeta = inferAutoModelMeta({
+            modelId: cleanId,
+            protocol: p.protocol,
+            providerHints: capabilities
+              ? {
+                  vision: capabilities.includes('vision'),
+                  thinking: capabilities.includes('thinking')
+                }
+              : undefined,
+            catalog: cachedCatalog
+          });
+          const nextModel: ModelDescriptor = {
+            id: cleanId,
+            label: cleanId,
+            enabled: true,
+            capabilities: baseCaps,
+            contextWindow: autoMeta.contextWindow,
+            autoMeta,
+            smartConfig: true
+          };
+          const resolved = resolveModelMeta(nextModel);
+          nextModel.capabilities = deriveCapabilities(baseCaps, resolved);
           return {
             ...p,
-            models: [
-              ...p.models,
-              {
-                id: cleanId,
-                label: cleanId,
-                enabled: true,
-                capabilities: finalCaps
-              }
-            ]
+            models: [...p.models, nextModel]
           };
         })
       }));
@@ -247,12 +293,19 @@ export function createProviderActions(
             remoteIds.add(remote.id);
             const existing = existingMap.get(remote.id);
             if (existing) {
-              merged.push({
+              // 仅重算 autoMeta，绝不覆盖用户 overrides 与 smartConfig
+              const updatedModel: ModelDescriptor = {
                 ...existing,
                 label: remote.label || existing.label,
-                capabilities: applyManualThinking(remote.capabilities, existing.manualThinking),
-                contextWindow: remote.contextWindow ?? existing.contextWindow
-              });
+                autoMeta: remote.autoMeta ?? existing.autoMeta
+              };
+              const resolved = resolveModelMeta(updatedModel);
+              updatedModel.capabilities = deriveCapabilities(
+                remote.capabilities,
+                resolved
+              );
+              updatedModel.contextWindow = resolved.contextWindow;
+              merged.push(updatedModel);
             } else {
               // 新增拉取模型默认不开启，避免侧边栏下拉列表膨胀
               merged.push({
@@ -352,6 +405,14 @@ export function createProviderActions(
         error: res.error,
         message: res.message
       };
+    },
+
+    refreshModelCatalog: async () => {
+      const res = await updateModelCatalogFromRemote();
+      if (res.ok && res.updatedAt) {
+        set({ catalogUpdatedAt: res.updatedAt });
+      }
+      return res;
     }
   };
 }

@@ -8,6 +8,7 @@ import { completeOnce } from './providerHub';
 export interface ContextPruneOptions {
   maxImages?: number;
   maxToolTextChars?: number;
+  contextWindow?: number;
 }
 
 const DEFAULT_MAX_IMAGES = 2;
@@ -47,9 +48,16 @@ export function pruneMessagesForContext(
   options: ContextPruneOptions = {}
 ): LlmMessage[] {
   const maxImages = Math.max(0, options.maxImages ?? DEFAULT_MAX_IMAGES);
+  const windowDerivedCap =
+    typeof options.contextWindow === 'number' && options.contextWindow > 0
+      ? Math.min(
+          DEFAULT_MAX_TOOL_TEXT_CHARS,
+          Math.max(2000, Math.floor(options.contextWindow * 0.4))
+        )
+      : DEFAULT_MAX_TOOL_TEXT_CHARS;
   const maxToolTextChars = Math.max(
     100,
-    options.maxToolTextChars ?? DEFAULT_MAX_TOOL_TEXT_CHARS
+    options.maxToolTextChars ?? windowDerivedCap
   );
 
   // 从后向前收集所有包含图片数据的位置坐标
@@ -172,7 +180,6 @@ export async function compactSessionHistory(
     modelId,
     temperature: 0.1,
     maxOutputTokens: 1024,
-    thinkingLevel: 'off',
     signal,
     systemPrompt:
       '你是会话上下文压缩助手。请将浏览器智能体的历史对话压缩为简洁、结构化的中文进度摘要，保留核心目标、已完成操作、关键页面 URL/ref_x 状态与待办事项。',

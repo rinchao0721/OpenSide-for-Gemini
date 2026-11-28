@@ -1,20 +1,26 @@
-import type {
-  AgentConfig,
-  AutoApprovePolicy,
-  BridgeRuntimeState,
-  McpBridgeStatus,
-  McpServerEntry,
-  ModelCapability,
-  ModelRef,
-  PermissionMode,
-  ProviderConfig,
-  ProviderPreset,
-  ScheduledRunStatus,
-  ScheduledTaskItem,
-  SecurityConfig,
-  ShortcutItem,
-  ThinkingLevel
+import {
+  deriveCapabilities,
+  resolveModelMeta,
+  type AgentConfig,
+  type AutoApprovePolicy,
+  type BridgeRuntimeState,
+  type McpBridgeStatus,
+  type McpServerEntry,
+  type ModelCapability,
+  type ModelDescriptor,
+  type ModelMeta,
+  type ModelRef,
+  type PermissionMode,
+  type ProviderConfig,
+  type ProviderPreset,
+  type ReasoningLevel,
+  type ResolvedModelMeta,
+  type ScheduledRunStatus,
+  type ScheduledTaskItem,
+  type SecurityConfig,
+  type ShortcutItem
 } from '@gemini-chrome/shared';
+import type { UpdateModelCatalogResult } from '../../lib/modelCatalogCache';
 
 export type ThemeMode = 'system' | 'light' | 'dark';
 export type UiLanguagePreference = 'system' | 'zh' | 'en';
@@ -52,6 +58,10 @@ export interface EnabledModelOption {
   providerName: string;
   modelId: string;
   label: string;
+  model: ModelDescriptor;
+  resolvedMeta: ResolvedModelMeta;
+  reasoningLevels: ReasoningLevel[];
+  defaultReasoningLevel?: string;
   capabilities: ModelCapability[];
   supportsVision: boolean;
 }
@@ -79,7 +89,12 @@ export interface SettingsStoreState extends PersistedSettings {
   removeProvider: (providerId: string) => void;
   toggleProviderEnabled: (providerId: string) => void;
   toggleModelEnabled: (providerId: string, modelId: string) => void;
-  toggleModelThinking: (providerId: string, modelId: string) => void;
+  updateModelConfig: (
+    providerId: string,
+    modelId: string,
+    patch: { smartConfig: boolean; overrides?: ModelMeta }
+  ) => void;
+  resetModelOverrides: (providerId: string, modelId: string) => void;
   setProviderModelsEnabled: (
     providerId: string,
     modelIds: string[],
@@ -104,6 +119,8 @@ export interface SettingsStoreState extends PersistedSettings {
     error?: string;
     message?: string;
   }>;
+  catalogUpdatedAt: string | null;
+  refreshModelCatalog: () => Promise<UpdateModelCatalogResult>;
 
   // 全局执行配置与角色路由管理
   updateAgentConfig: (patch: Partial<AgentConfig>) => void;
@@ -113,8 +130,7 @@ export interface SettingsStoreState extends PersistedSettings {
     role: 'navigator' | 'planner' | 'smallFast',
     ref: ModelRef
   ) => void;
-  setNavigatorThinkingLevel: (level: ThinkingLevel) => void;
-  setPlannerThinkingLevel: (level: ThinkingLevel) => void;
+  setModelReasoningLevel: (modelKey: string, levelId: string) => void;
   updateAgentAutoApprove: (
     key: keyof AutoApprovePolicy,
     value: boolean
@@ -202,17 +218,20 @@ export function getEnabledModelOptions(providers: ProviderConfig[]): EnabledMode
     if (!prov?.enabled || !Array.isArray(prov.models)) continue;
     for (const model of prov.models) {
       if (!model?.enabled || !model.id?.trim()) continue;
-      const capabilities = Array.isArray(model.capabilities)
-        ? model.capabilities
-        : [];
+      const resolvedMeta = resolveModelMeta(model);
+      const capabilities = deriveCapabilities(model.capabilities, resolvedMeta);
       list.push({
         key: `${prov.id}::${model.id}`,
         providerId: prov.id,
         providerName: prov.name,
         modelId: model.id,
         label: `${prov.name} · ${model.id}`,
+        model,
+        resolvedMeta,
+        reasoningLevels: resolvedMeta.reasoningLevels,
+        defaultReasoningLevel: resolvedMeta.defaultReasoningLevel,
         capabilities,
-        supportsVision: capabilities.includes('vision')
+        supportsVision: resolvedMeta.vision
       });
     }
   }

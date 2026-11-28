@@ -1,20 +1,23 @@
-import type {
-  AgentConfig,
-  AgentRunCallbacks,
-  AgentRunResult,
-  LlmCompletionRequest,
-  LlmCompletionResponse,
-  LlmContentPart,
-  LlmMessage,
-  LlmToolCall,
-  LlmUsage,
-  PlanStep,
-  ProviderConfig,
-  ThinkingLevel,
-  ToolCallRecord,
-  ToolDefinition,
-  ToolExecutionRequest,
-  ToolExecutionResult
+import {
+  getActiveReasoningLevel,
+  resolveModelMeta,
+  type AgentConfig,
+  type AgentRunCallbacks,
+  type AgentRunResult,
+  type LlmCompletionRequest,
+  type LlmCompletionResponse,
+  type LlmContentPart,
+  type LlmMessage,
+  type LlmToolCall,
+  type LlmUsage,
+  type PlanStep,
+  type ProviderConfig,
+  type ReasoningLevel,
+  type ResolvedModelMeta,
+  type ToolCallRecord,
+  type ToolDefinition,
+  type ToolExecutionRequest,
+  type ToolExecutionResult
 } from '@gemini-chrome/shared';
 import { pruneMessagesForContext } from './contextManager';
 import {
@@ -102,36 +105,27 @@ function resolveStepRoute(
   agentConfig: AgentConfig,
   navigatorTarget: ResolvedModelTarget,
   plannerTarget: ResolvedModelTarget | null
-): { target: ResolvedModelTarget; thinkingLevel: ThinkingLevel } {
-  if (
+): {
+  target: ResolvedModelTarget;
+  resolvedMeta: ResolvedModelMeta;
+  activeLevel?: ReasoningLevel;
+} {
+  const target =
     agentConfig.roles.useSeparateRoleModels === true &&
     stepIndex === 1 &&
     plannerTarget
-  ) {
-    const plannerModel = plannerTarget.provider.models.find(
-      (m) => m.id === plannerTarget.modelId
-    );
-    const plannerSupportsThinking =
-      plannerModel?.capabilities.includes('thinking') ?? false;
-    const configuredLevel: ThinkingLevel =
-      agentConfig.roles.plannerThinkingLevel ??
-      (agentConfig.roles.plannerThinking ? 'medium' : 'off');
-    return {
-      target: plannerTarget,
-      thinkingLevel: plannerSupportsThinking ? configuredLevel : 'off'
-    };
-  }
+      ? plannerTarget
+      : navigatorTarget;
 
-  const navModel = navigatorTarget.provider.models.find(
-    (m) => m.id === navigatorTarget.modelId
-  );
-  const navSupportsThinking =
-    navModel?.capabilities.includes('thinking') ?? false;
-  const navLevel: ThinkingLevel = agentConfig.roles.navigatorThinking ?? 'medium';
+  const model = target.provider.models.find((m) => m.id === target.modelId);
+  const resolvedMeta = resolveModelMeta(model);
+  const modelKey = `${target.provider.id}::${target.modelId}`;
+  const activeLevel = getActiveReasoningLevel(model, agentConfig, modelKey);
 
   return {
-    target: navigatorTarget,
-    thinkingLevel: navSupportsThinking ? navLevel : 'off'
+    target,
+    resolvedMeta,
+    activeLevel
   };
 }
 
@@ -268,7 +262,9 @@ export async function runAgentLoop(
       navigatorTarget,
       plannerTarget
     );
-    const prunedMessages = pruneMessagesForContext(workingMessages);
+    const prunedMessages = pruneMessagesForContext(workingMessages, {
+      contextWindow: route.resolvedMeta.contextWindow
+    });
 
     let stepText = '';
     let response: LlmCompletionResponse;
@@ -281,7 +277,9 @@ export async function runAgentLoop(
           messages: prunedMessages,
           tools,
           temperature: agentConfig.temperature,
-          thinkingLevel: route.thinkingLevel,
+          maxOutputTokens: route.resolvedMeta.maxOutputTokens,
+          extraParams: route.resolvedMeta.extraParams,
+          reasoningParams: route.activeLevel?.params,
           signal
         },
         maxRetries,

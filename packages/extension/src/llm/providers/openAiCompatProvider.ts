@@ -1,28 +1,32 @@
-import type {
-  BrowserToolName,
-  LlmCompletionRequest,
-  LlmCompletionResponse,
-  LlmContentPart,
-  LlmStopReason,
-  LlmStreamEvent,
-  LlmToolCall,
-  LlmUsage,
-  ModelDescriptor,
-  ProviderConfig,
-  ProviderFetchModelsResult,
-  ProviderPingResult
+import {
+  deriveCapabilities,
+  inferAutoModelMeta,
+  resolveModelMeta,
+  type BrowserToolName,
+  type LlmCompletionRequest,
+  type LlmCompletionResponse,
+  type LlmContentPart,
+  type LlmStopReason,
+  type LlmStreamEvent,
+  type LlmToolCall,
+  type LlmUsage,
+  type ModelDescriptor,
+  type ProviderConfig,
+  type ProviderFetchModelsResult,
+  type ProviderPingResult
 } from '@gemini-chrome/shared';
+import { getCachedModelCatalogSync } from '../../lib/modelCatalogCache';
 import { toOpenAiTools } from '../schemaConverter';
 import { parseSseStream } from '../sseParser';
 import {
+  buildMergedRequestBody,
   formatHttpError,
   formatNetworkError,
   inferModelCapabilities,
   isLocalhostUrl,
   isRetryableHttpStatus,
   LlmProviderError,
-  normalizeBaseUrl,
-  resolveEffectiveThinkingLevel
+  normalizeBaseUrl
 } from './shared';
 
 const DEFAULT_OPENAI_BASE = 'https://api.openai.com/v1';
@@ -258,24 +262,21 @@ export async function streamOpenAiCompatCompletion(
     return { text: '', toolCalls: [], stopReason: 'aborted' };
   }
 
-  const body: Record<string, unknown> = {
+  const baseBody: Record<string, unknown> = {
     model: req.modelId,
     messages: buildOpenAiMessages(req),
     stream: true
   };
   if (typeof req.temperature === 'number') {
-    body.temperature = req.temperature;
+    baseBody.temperature = req.temperature;
   }
   if (typeof req.maxOutputTokens === 'number') {
-    body.max_tokens = req.maxOutputTokens;
-  }
-  const effectiveThinkingLevel = resolveEffectiveThinkingLevel(req);
-  if (effectiveThinkingLevel !== 'off') {
-    body.reasoning_effort = effectiveThinkingLevel;
+    baseBody.max_tokens = req.maxOutputTokens;
   }
   if (req.tools && req.tools.length > 0) {
-    body.tools = toOpenAiTools(req.tools);
+    baseBody.tools = toOpenAiTools(req.tools);
   }
+  const body = buildMergedRequestBody(baseBody, req);
 
   let response: Response;
   try {
@@ -469,27 +470,74 @@ export async function fetchOpenAiCompatModels(
     const json = (await response.json()) as {
       data?: Array<{
         id?: string;
+        name?: string;
+        context_length?: unknown;
+        max_output_tokens?: unknown;
+        top_provider?: {
+          context_length?: unknown;
+          max_completion_tokens?: unknown;
+        };
         architecture?: {
           input_modalities?: unknown;
           modality?: unknown;
         };
+        supported_parameters?: unknown;
       }>;
     };
     const rawList = Array.isArray(json.data) ? json.data : [];
     const seen = new Set<string>();
     const models: ModelDescriptor[] = [];
+    const cachedCatalog = getCachedModelCatalogSync()?.catalog ?? null;
 
     for (const item of rawList) {
       const id = item.id?.trim();
       if (!id || seen.has(id)) continue;
       seen.add(id);
       const modalities = extractModalities(item.architecture);
-      models.push({
-        id,
-        label: id,
-        enabled: true,
-        capabilities: inferModelCapabilities(id, { modalities })
+      const contextWindow =
+        typeof item.context_length === 'number' && item.context_length > 0
+          ? item.context_length
+          : typeof item.top_provider?.context_length === 'number' &&
+              item.top_provider.context_length > 0
+            ? item.top_provider.context_length
+            : undefined;
+      const maxOutputTokens =
+        typeof item.top_provider?.max_completion_tokens === 'number' &&
+        item.top_provider.max_completion_tokens > 0
+          ? item.top_provider.max_completion_tokens
+          : typeof item.max_output_tokens === 'number' && item.max_output_tokens > 0
+            ? item.max_output_tokens
+            : undefined;
+      const supportedParams = Array.isArray(item.supported_parameters)
+        ? item.supported_parameters.filter((p): p is string => typeof p === 'string')
+        : undefined;
+      const thinking = supportedParams
+        ? supportedParams.includes('reasoning') || supportedParams.includes('include_reasoning')
+        : undefined;
+
+      const autoMeta = inferAutoModelMeta({
+        modelId: id,
+        protocol: provider.protocol,
+        providerHints: {
+          contextWindow,
+          maxOutputTokens,
+          modalities,
+          thinking
+        },
+        catalog: cachedCatalog
       });
+      const baseCaps = inferModelCapabilities(id, { modalities, thinking });
+      const descriptor: ModelDescriptor = {
+        id,
+        label: item.name?.trim() || id,
+        enabled: true,
+        capabilities: baseCaps,
+        contextWindow: autoMeta.contextWindow,
+        autoMeta,
+        smartConfig: true
+      };
+      descriptor.capabilities = deriveCapabilities(baseCaps, resolveModelMeta(descriptor));
+      models.push(descriptor);
     }
 
     return { ok: true, models, latencyMs };

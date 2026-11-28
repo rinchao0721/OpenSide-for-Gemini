@@ -1,29 +1,32 @@
-import type {
-  BrowserToolName,
-  LlmCompletionRequest,
-  LlmCompletionResponse,
-  LlmContentPart,
-  LlmStopReason,
-  LlmStreamEvent,
-  LlmToolCall,
-  LlmUsage,
-  ModelDescriptor,
-  ProviderConfig,
-  ProviderFetchModelsResult,
-  ProviderPingResult
+import {
+  deriveCapabilities,
+  inferAutoModelMeta,
+  resolveModelMeta,
+  type BrowserToolName,
+  type LlmCompletionRequest,
+  type LlmCompletionResponse,
+  type LlmContentPart,
+  type LlmStopReason,
+  type LlmStreamEvent,
+  type LlmToolCall,
+  type LlmUsage,
+  type ModelDescriptor,
+  type ProviderConfig,
+  type ProviderFetchModelsResult,
+  type ProviderPingResult
 } from '@gemini-chrome/shared';
+import { getCachedModelCatalogSync } from '../../lib/modelCatalogCache';
 import { toAnthropicTools } from '../schemaConverter';
 import { parseSseStream } from '../sseParser';
 import {
+  buildMergedRequestBody,
   formatHttpError,
   formatNetworkError,
   inferModelCapabilities,
   isLocalhostUrl,
   isRetryableHttpStatus,
   LlmProviderError,
-  normalizeBaseUrl,
-  resolveEffectiveThinkingLevel,
-  THINKING_BUDGET_BY_LEVEL
+  normalizeBaseUrl
 } from './shared';
 
 const DEFAULT_ANTHROPIC_BASE = 'https://api.anthropic.com/v1';
@@ -234,38 +237,45 @@ function buildAnthropicPayload(req: LlmCompletionRequest): Record<string, unknow
       ? req.maxOutputTokens
       : DEFAULT_MAX_TOKENS;
 
-  const effectiveThinkingLevel = resolveEffectiveThinkingLevel(req);
-  const thinkingBudget =
-    effectiveThinkingLevel === 'off'
-      ? 0
-      : Math.max(1024, THINKING_BUDGET_BY_LEVEL[effectiveThinkingLevel]);
-
-  const body: Record<string, unknown> = {
+  const baseBody: Record<string, unknown> = {
     model: req.modelId,
     messages,
     stream: true,
-    max_tokens:
-      thinkingBudget > 0
-        ? Math.max(baseMaxTokens, thinkingBudget + 4096)
-        : baseMaxTokens
+    max_tokens: baseMaxTokens
   };
 
   if (systemChunks.length > 0) {
-    body.system = systemChunks.join('\n\n');
+    baseBody.system = systemChunks.join('\n\n');
   }
 
-  if (thinkingBudget > 0) {
-    // 启用思考模式时不可传 temperature，否则 Anthropic 返回 400
-    body.thinking = {
-      type: 'enabled',
-      budget_tokens: thinkingBudget
-    };
-  } else if (typeof req.temperature === 'number') {
-    body.temperature = req.temperature;
+  if (typeof req.temperature === 'number') {
+    baseBody.temperature = req.temperature;
   }
 
   if (req.tools && req.tools.length > 0) {
-    body.tools = toAnthropicTools(req.tools);
+    baseBody.tools = toAnthropicTools(req.tools);
+  }
+
+  const body = buildMergedRequestBody(baseBody, req);
+  const thinkingObj =
+    body.thinking && typeof body.thinking === 'object' && !Array.isArray(body.thinking)
+      ? (body.thinking as Record<string, unknown>)
+      : undefined;
+
+  if (thinkingObj?.type === 'enabled') {
+    // 启用思考模式时不可传 temperature，且 max_tokens 必须大于 budget_tokens
+    delete body.temperature;
+    const budget =
+      typeof thinkingObj.budget_tokens === 'number' && thinkingObj.budget_tokens > 0
+        ? thinkingObj.budget_tokens
+        : 0;
+    const currentMax =
+      typeof body.max_tokens === 'number' && body.max_tokens > 0
+        ? body.max_tokens
+        : DEFAULT_MAX_TOKENS;
+    if (budget > 0 && currentMax <= budget) {
+      body.max_tokens = budget + 4096;
+    }
   }
 
   return body;
@@ -593,17 +603,29 @@ export async function fetchAnthropicModels(
     const rawList = Array.isArray(json.data) ? json.data : [];
     const seen = new Set<string>();
     const models: ModelDescriptor[] = [];
+    const cachedCatalog = getCachedModelCatalogSync()?.catalog ?? null;
 
     for (const item of rawList) {
       const id = item.id?.trim();
       if (!id || seen.has(id)) continue;
       seen.add(id);
-      models.push({
+      const autoMeta = inferAutoModelMeta({
+        modelId: id,
+        protocol: provider.protocol,
+        catalog: cachedCatalog
+      });
+      const baseCaps = inferModelCapabilities(id);
+      const descriptor: ModelDescriptor = {
         id,
         label: item.display_name?.trim() || id,
         enabled: true,
-        capabilities: inferModelCapabilities(id)
-      });
+        capabilities: baseCaps,
+        contextWindow: autoMeta.contextWindow,
+        autoMeta,
+        smartConfig: true
+      };
+      descriptor.capabilities = deriveCapabilities(baseCaps, resolveModelMeta(descriptor));
+      models.push(descriptor);
     }
 
     return { ok: true, models, latencyMs };

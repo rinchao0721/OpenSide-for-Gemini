@@ -6,6 +6,7 @@ import {
   hasChromeStorage,
   hasNativeMessagingPermission
 } from '../lib/chrome';
+import { loadCachedModelCatalog } from '../lib/modelCatalogCache';
 import { createProfileAndBridgeActions } from './settings/profileAndBridgeActions';
 import { createProviderActions } from './settings/providerActions';
 import { createSecurityAndScheduleActions } from './settings/securityAndScheduleActions';
@@ -68,18 +69,21 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => {
   return {
     ...initialSnapshot,
     hydrated: false,
+    catalogUpdatedAt: null,
     bridgeRuntime: getDefaultBridgeRuntimeState(initialSnapshot.mcpBridgeStatus.wsPort),
     mcpServerErrors: {},
 
     hydrate: async () => {
-      const [loaded, nativePermissionGranted] = await Promise.all([
-        loadSnapshot(),
+      const [cachedCatalog, nativePermissionGranted] = await Promise.all([
+        loadCachedModelCatalog(),
         hasNativeMessagingPermission()
       ]);
+      const loaded = await loadSnapshot();
       applyThemeToDocument(loaded.themeMode);
       set({
         ...loaded,
         hydrated: true,
+        catalogUpdatedAt: cachedCatalog?.updatedAt ?? null,
         bridgeRuntime: {
           ...getDefaultBridgeRuntimeState(loaded.mcpBridgeStatus.wsPort),
           nativePermissionGranted
@@ -144,7 +148,7 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => {
 
     setDeveloperMode: (enabled) => commit(() => ({ developerMode: enabled })),
 
-    ...createProviderActions(get, commit),
+    ...createProviderActions(set, get, commit),
     ...createProfileAndBridgeActions(set, get, commit),
     ...createSecurityAndScheduleActions(get, commit)
   };

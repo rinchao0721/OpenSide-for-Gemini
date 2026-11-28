@@ -1,36 +1,18 @@
-import type {
-  LlmCompletionRequest,
-  ModelCapability,
-  ProviderConfig,
-  ThinkingLevel
+import {
+  deepMergeParams,
+  inferHeuristicCapabilities,
+  type LlmCompletionRequest,
+  type ModelCapability
 } from '@gemini-chrome/shared';
 
-export const THINKING_BUDGET_BY_LEVEL: Record<ThinkingLevel, number> = {
-  off: 0,
-  low: 1024,
-  medium: 8192,
-  high: 24576
-};
-
-export function modelSupportsThinking(
-  provider: ProviderConfig,
-  modelId: string
-): boolean {
-  const model = provider.models.find((m) => m.id === modelId);
-  return model?.capabilities.includes('thinking') ?? false;
-}
-
-export function resolveEffectiveThinkingLevel(
-  req: Pick<LlmCompletionRequest, 'provider' | 'modelId' | 'thinkingLevel'>
-): ThinkingLevel {
-  if (!modelSupportsThinking(req.provider, req.modelId)) {
-    return 'off';
-  }
-  const level = req.thinkingLevel;
-  if (level === 'low' || level === 'medium' || level === 'high' || level === 'off') {
-    return level;
-  }
-  return 'off';
+/**
+ * 基础请求体 → 深合并 extraParams → 深合并当前档位 reasoningParams，后者优先。
+ */
+export function buildMergedRequestBody(
+  baseBody: Record<string, unknown>,
+  req: Pick<LlmCompletionRequest, 'extraParams' | 'reasoningParams'>
+): Record<string, unknown> {
+  return deepMergeParams(baseBody, req.extraParams, req.reasoningParams);
 }
 
 export class LlmProviderError extends Error {
@@ -129,9 +111,6 @@ export function isLocalhostUrl(rawUrl?: string): boolean {
   }
 }
 
-const NON_CHAT_MODEL_RE =
-  /(?:^|[-_/])(imagen|nano-banana|embedding|embed|tts|whisper|rerank|aqa)(?:$|[-_/])|-image(?:$|[-_])/i;
-
 export function inferModelCapabilities(
   modelId: string,
   hints?: {
@@ -141,79 +120,7 @@ export function inferModelCapabilities(
     supportsGenerateContent?: boolean;
   }
 ): ModelCapability[] {
-  const lower = modelId.toLowerCase();
-  const baseName = lower.includes('/') ? lower.slice(lower.lastIndexOf('/') + 1) : lower;
-  const caps = new Set<ModelCapability>();
-
-  const isNonChatModel =
-    NON_CHAT_MODEL_RE.test(baseName) || hints?.supportsGenerateContent === false;
-
-  if (!isNonChatModel) {
-    caps.add('tools');
-  }
-
-  const hasImageModality =
-    hints?.vision === true ||
-    (Array.isArray(hints?.modalities) &&
-      hints.modalities.some((m) => m.toLowerCase().includes('image')));
-
-  const isGeminiVision =
-    !isNonChatModel &&
-    /(?:^|[-_])gemini-(?:1\.5|2|3|4|omni|pro-vision)/.test(baseName);
-
-  const isOpenAiVision =
-    !isNonChatModel &&
-    (/^(?:gpt-4o|gpt-4\.1|gpt-4-turbo|gpt-5)/.test(baseName) ||
-      /^o[134](-|$)/.test(baseName));
-
-  const isAnthropicVision =
-    !isNonChatModel &&
-    /^claude-(?:3|4|sonnet|opus|haiku)/.test(baseName);
-
-  const isMultimodalCnOrOpen =
-    !isNonChatModel &&
-    (/qwen.*-vl/.test(baseName) ||
-      /\bqvq\b/.test(baseName) ||
-      baseName.includes('glm-4v') ||
-      baseName.includes('glm-4.5v') ||
-      baseName.includes('glm-4.6v') ||
-      baseName.includes('kimi-k2.5') ||
-      baseName.includes('kimi-k3') ||
-      baseName.includes('minimax-m3') ||
-      /(?:^|[-_:/])(vision|vl|pixtral|llava|internvl)(?:$|[-_:/])/.test(baseName));
-
-  if (
-    hasImageModality ||
-    isGeminiVision ||
-    isOpenAiVision ||
-    isAnthropicVision ||
-    isMultimodalCnOrOpen
-  ) {
-    caps.add('vision');
-  }
-
-  if (
-    !isNonChatModel &&
-    (hints?.thinking === true ||
-      baseName.includes('thinking') ||
-      baseName.includes('reasoner') ||
-      baseName.includes('gemini-2.5') ||
-      baseName.includes('gemini-3') ||
-      baseName.includes('gemini-4') ||
-      baseName.includes('claude-3-7') ||
-      baseName.includes('claude-sonnet-4') ||
-      baseName.includes('claude-opus-4') ||
-      baseName.includes('claude-4') ||
-      baseName.includes('glm-4.5') ||
-      baseName.includes('kimi-k2.5') ||
-      baseName.includes('minimax-m3') ||
-      baseName.includes('deepseek-r1') ||
-      /^o[134](-|$)/.test(baseName))
-  ) {
-    caps.add('thinking');
-  }
-
-  return Array.from(caps);
+  return inferHeuristicCapabilities(modelId, hints);
 }
 
 export function abortableSleep(ms: number, signal?: AbortSignal): Promise<void> {
