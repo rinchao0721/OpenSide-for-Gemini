@@ -1,5 +1,6 @@
 import {
   getActiveReasoningLevel,
+  resolveEffectiveReasoningParams,
   resolveModelMeta,
   type AgentConfig,
   type AgentRunCallbacks,
@@ -279,7 +280,10 @@ export async function runAgentLoop(
           temperature: agentConfig.temperature,
           maxOutputTokens: route.resolvedMeta.maxOutputTokens,
           extraParams: route.resolvedMeta.extraParams,
-          reasoningParams: route.activeLevel?.params,
+          reasoningParams: resolveEffectiveReasoningParams(
+            route.activeLevel,
+            route.resolvedMeta.reasoningTemplate
+          ),
           signal
         },
         maxRetries,

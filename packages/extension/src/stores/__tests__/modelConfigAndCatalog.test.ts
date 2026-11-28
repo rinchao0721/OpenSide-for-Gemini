@@ -6,6 +6,8 @@ import {
   inferAutoModelMeta,
   lookupCatalogModel,
   normalizeModelId,
+  renderReasoningTemplate,
+  resolveEffectiveReasoningParams,
   resolveModelMeta,
   type AgentConfig,
   type ModelDescriptor,
@@ -13,6 +15,7 @@ import {
 } from '@gemini-chrome/shared';
 import { DEFAULT_AGENT_CONFIG } from '@gemini-chrome/shared';
 import { fetchProviderModels } from '../../llm';
+import { sanitizeSnapshot } from '../settings/settingsPersistence';
 
 describe('modelMeta & modelCatalog 推断与解析', () => {
   afterEach(() => {
@@ -163,8 +166,13 @@ describe('modelMeta & modelCatalog 推断与解析', () => {
     expect(fromProvider.source).toBe('provider');
     expect(fromProvider.contextWindow).toBe(500000);
     expect(fromProvider.maxOutputTokens).toBe(64000);
+    expect(fromProvider.reasoningTemplate).toEqual({ reasoning_effort: '{{level}}' });
     expect(fromProvider.defaultReasoningLevel).toBe('medium');
-    expect(fromProvider.reasoningLevels?.map((l) => l.id)).toEqual(['low', 'medium', 'high']);
+    expect(fromProvider.reasoningLevels).toEqual([
+      { id: 'low' },
+      { id: 'medium' },
+      { id: 'high' }
+    ]);
 
     const fromCatalog = inferAutoModelMeta({
       modelId: 'gpt-5',
@@ -178,6 +186,7 @@ describe('modelMeta & modelCatalog 推断与解析', () => {
       modelId: 'claude-sonnet-4-20250514',
       protocol: 'anthropic-compat'
     });
+    expect(claudeMeta.reasoningTemplate).toBeUndefined();
     expect(claudeMeta.defaultReasoningLevel).toBe('low');
     expect(claudeMeta.reasoningLevels).toEqual([
       { id: 'disabled', params: { thinking: { type: 'disabled' } } },
@@ -189,29 +198,29 @@ describe('modelMeta & modelCatalog 推断与解析', () => {
       modelId: 'gemini-3-pro',
       protocol: 'gemini-api'
     });
-    expect(gemini3Meta.reasoningLevels).toEqual([
-      {
-        id: 'low',
-        params: {
-          generationConfig: {
-            thinkingConfig: { includeThoughts: true, thinkingLevel: 'low' }
-          }
-        }
-      },
-      {
-        id: 'high',
-        params: {
-          generationConfig: {
-            thinkingConfig: { includeThoughts: true, thinkingLevel: 'high' }
-          }
-        }
+    expect(gemini3Meta.reasoningTemplate).toEqual({
+      generationConfig: {
+        thinkingConfig: { includeThoughts: true, thinkingLevel: '{{level}}' }
       }
+    });
+    expect(gemini3Meta.reasoningLevels).toEqual([{ id: 'low' }, { id: 'high' }]);
+
+    const gemini25Meta = inferAutoModelMeta({
+      modelId: 'gemini-2.5-pro',
+      protocol: 'gemini-api'
+    });
+    expect(gemini25Meta.reasoningTemplate).toBeUndefined();
+    expect(gemini25Meta.reasoningLevels).toEqual([
+      { id: 'disabled', params: { generationConfig: { thinkingConfig: { thinkingBudget: 0 } } } },
+      { id: 'low', params: { generationConfig: { thinkingConfig: { includeThoughts: true, thinkingBudget: 4096 } } } },
+      { id: 'high', params: { generationConfig: { thinkingConfig: { includeThoughts: true, thinkingBudget: 16384 } } } }
     ]);
 
     const deepseekMeta = inferAutoModelMeta({
       modelId: 'deepseek-reasoner',
       protocol: 'openai-compat'
     });
+    expect(deepseekMeta.reasoningTemplate).toBeUndefined();
     expect(deepseekMeta.defaultReasoningLevel).toBe('enabled');
     expect(deepseekMeta.reasoningLevels).toEqual([
       { id: 'disabled', params: { enable_thinking: false } },
@@ -305,5 +314,113 @@ describe('modelMeta & modelCatalog 推断与解析', () => {
     expect(merged).toEqual({ thinking: { budget_tokens: 1024, type: 'enabled' }, model: 'm' });
     expect(Object.getPrototypeOf(merged)).toBe(Object.prototype);
     expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+  });
+
+  it('renderReasoningTemplate 支持嵌套/多处占位/整串替换/非字符串不变并跳过原型键', () => {
+    const template = JSON.parse(
+      '{"effort":"{{level}}","nested":{"tag":"mode-{{level}}-{{level}}","count":42,"flag":true,"arr":["{{level}}",123]},"__proto__":{"polluted":true}}'
+    ) as Record<string, unknown>;
+
+    const rendered = renderReasoningTemplate(template, 'xhigh');
+    expect(rendered).toEqual({
+      effort: 'xhigh',
+      nested: {
+        tag: 'mode-xhigh-xhigh',
+        count: 42,
+        flag: true,
+        arr: ['xhigh', 123]
+      }
+    });
+    expect(Object.prototype.hasOwnProperty.call(rendered, '__proto__')).toBe(false);
+    expect(({} as { polluted?: unknown }).polluted).toBeUndefined();
+    expect(renderReasoningTemplate({}, 'low')).toBeUndefined();
+  });
+
+  it('resolveEffectiveReasoningParams 档位覆盖完全替换模板且可与 extraParams 合并', () => {
+    const template = {
+      generationConfig: {
+        thinkingConfig: { includeThoughts: true, thinkingLevel: '{{level}}' }
+      }
+    };
+
+    const templated = resolveEffectiveReasoningParams({ id: 'high' }, template);
+    expect(templated).toEqual({
+      generationConfig: {
+        thinkingConfig: { includeThoughts: true, thinkingLevel: 'high' }
+      }
+    });
+
+    const overridden = resolveEffectiveReasoningParams(
+      { id: 'custom', params: { thinking: { type: 'enabled', budget_tokens: 8192 } } },
+      template
+    );
+    expect(overridden).toEqual({
+      thinking: { type: 'enabled', budget_tokens: 8192 }
+    });
+
+    expect(resolveEffectiveReasoningParams({ id: 'plain' }, undefined)).toBeUndefined();
+
+    const mergedBody = deepMergeParams(
+      { model: 'gpt-5', temperature: 0.2 },
+      { reasoning_effort: 'low', seed: 9 },
+      resolveEffectiveReasoningParams({ id: 'xhigh' }, { reasoning_effort: '{{level}}' })
+    );
+    expect(mergedBody).toEqual({
+      model: 'gpt-5',
+      temperature: 0.2,
+      seed: 9,
+      reasoning_effort: 'xhigh'
+    });
+  });
+
+  it('sanitizeSnapshot 将旧版 params: {} 迁移为无自定义并校验 reasoningTemplate', () => {
+    const migrated = sanitizeSnapshot({
+      providers: [
+        {
+          id: 'openai-compat-relay',
+          name: '自定义',
+          protocol: 'openai-compat',
+          enabled: true,
+          models: [
+            {
+              id: 'gpt-5',
+              label: 'gpt-5',
+              enabled: true,
+              capabilities: ['thinking', 'tools'],
+              smartConfig: false,
+              overrides: {
+                reasoningTemplate: { reasoning_effort: '{{level}}' },
+                reasoningLevels: [
+                  { id: 'low', params: {} },
+                  { id: 'custom', params: { reasoning_effort: 'high' } }
+                ],
+                defaultReasoningLevel: 'low'
+              }
+            },
+            {
+              id: 'bad-tpl-model',
+              label: 'bad-tpl-model',
+              enabled: true,
+              capabilities: ['tools'],
+              smartConfig: false,
+              overrides: {
+                reasoningTemplate: ['not-an-object'] as never,
+                reasoningLevels: []
+              }
+            }
+          ]
+        }
+      ]
+    });
+
+    const gpt5 = migrated.providers[0].models.find((m) => m.id === 'gpt-5');
+    expect(gpt5?.overrides?.reasoningTemplate).toEqual({ reasoning_effort: '{{level}}' });
+    expect(gpt5?.overrides?.reasoningLevels).toEqual([
+      { id: 'low' },
+      { id: 'custom', params: { reasoning_effort: 'high' } }
+    ]);
+
+    const badTpl = migrated.providers[0].models.find((m) => m.id === 'bad-tpl-model');
+    expect(badTpl?.overrides?.reasoningTemplate).toBeUndefined();
   });
 });

@@ -267,6 +267,25 @@ function toPositiveInt(val: unknown): number | undefined {
   return Math.round(val);
 }
 
+const UNSAFE_OBJECT_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+function cloneSafePlainRecord(raw: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [key, val] of Object.entries(raw)) {
+    if (UNSAFE_OBJECT_KEYS.has(key)) continue;
+    if (isPlainRecord(val)) {
+      out[key] = cloneSafePlainRecord(val);
+    } else if (Array.isArray(val)) {
+      out[key] = val.map((item) =>
+        isPlainRecord(item) ? cloneSafePlainRecord(item) : structuredClone(item)
+      );
+    } else {
+      out[key] = structuredClone(val);
+    }
+  }
+  return out;
+}
+
 function sanitizeReasoningLevels(raw: unknown): ReasoningLevel[] | undefined {
   if (!Array.isArray(raw)) return undefined;
   const result: ReasoningLevel[] = [];
@@ -276,8 +295,15 @@ function sanitizeReasoningLevels(raw: unknown): ReasoningLevel[] | undefined {
     const id = typeof item.id === 'string' ? item.id.trim() : '';
     if (!id || seen.has(id)) continue;
     seen.add(id);
-    const params = isPlainRecord(item.params) ? structuredClone(item.params) : {};
-    result.push({ id, params });
+    // 旧数据中 params 为 {} 视为无自定义，迁移时删除 params
+    const hasCustomParams =
+      isPlainRecord(item.params) && Object.keys(item.params).length > 0;
+    result.push({
+      id,
+      ...(hasCustomParams
+        ? { params: cloneSafePlainRecord(item.params as Record<string, unknown>) }
+        : {})
+    });
   }
   return result;
 }
@@ -287,13 +313,16 @@ function sanitizeModelMeta(raw: unknown): ModelMeta | undefined {
   const contextWindow = toPositiveInt(raw.contextWindow);
   const maxOutputTokens = toPositiveInt(raw.maxOutputTokens);
   const vision = typeof raw.vision === 'boolean' ? raw.vision : undefined;
+  const reasoningTemplate = isPlainRecord(raw.reasoningTemplate)
+    ? cloneSafePlainRecord(raw.reasoningTemplate)
+    : undefined;
   const reasoningLevels = sanitizeReasoningLevels(raw.reasoningLevels);
   const defaultReasoningLevel =
     typeof raw.defaultReasoningLevel === 'string' && raw.defaultReasoningLevel.trim()
       ? raw.defaultReasoningLevel.trim()
       : undefined;
   const extraParams = isPlainRecord(raw.extraParams)
-    ? structuredClone(raw.extraParams)
+    ? cloneSafePlainRecord(raw.extraParams)
     : undefined;
   const source: ModelMetaSource | undefined =
     raw.source === 'provider' || raw.source === 'catalog' || raw.source === 'heuristic'
@@ -304,6 +333,7 @@ function sanitizeModelMeta(raw: unknown): ModelMeta | undefined {
     ...(contextWindow !== undefined ? { contextWindow } : {}),
     ...(maxOutputTokens !== undefined ? { maxOutputTokens } : {}),
     ...(vision !== undefined ? { vision } : {}),
+    ...(reasoningTemplate !== undefined ? { reasoningTemplate } : {}),
     ...(reasoningLevels !== undefined ? { reasoningLevels } : {}),
     ...(defaultReasoningLevel !== undefined ? { defaultReasoningLevel } : {}),
     ...(extraParams !== undefined ? { extraParams } : {}),

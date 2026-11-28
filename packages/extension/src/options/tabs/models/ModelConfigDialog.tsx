@@ -9,6 +9,7 @@ import {
   Trash2
 } from 'lucide-react';
 import {
+  renderReasoningTemplate,
   resolveModelMeta,
   type ModelDescriptor,
   type ModelMeta,
@@ -22,6 +23,7 @@ import type { TFunction } from '../../../i18n';
 
 interface EditableLevelDraft {
   id: string;
+  hasCustomParams: boolean;
   paramsText: string;
 }
 
@@ -71,6 +73,7 @@ export function ModelConfigDialog({
   const [contextWindowStr, setContextWindowStr] = useState('');
   const [maxOutputStr, setMaxOutputStr] = useState('');
   const [vision, setVision] = useState(false);
+  const [templateText, setTemplateText] = useState('');
   const [levels, setLevels] = useState<EditableLevelDraft[]>([]);
   const [defaultLevelId, setDefaultLevelId] = useState<string>('');
   const [newLevelId, setNewLevelId] = useState('');
@@ -85,11 +88,16 @@ export function ModelConfigDialog({
     setContextWindowStr(meta.contextWindow ? String(meta.contextWindow) : '');
     setMaxOutputStr(meta.maxOutputTokens ? String(meta.maxOutputTokens) : '');
     setVision(meta.vision);
+    setTemplateText(meta.reasoningTemplate ? formatJsonObject(meta.reasoningTemplate) : '');
     setLevels(
-      meta.reasoningLevels.map((lvl) => ({
-        id: lvl.id,
-        paramsText: formatJsonObject(lvl.params)
-      }))
+      meta.reasoningLevels.map((lvl) => {
+        const hasCustom = Boolean(lvl.params && Object.keys(lvl.params).length > 0);
+        return {
+          id: lvl.id,
+          hasCustomParams: hasCustom,
+          paramsText: hasCustom ? formatJsonObject(lvl.params) : '{}'
+        };
+      })
     );
     setDefaultLevelId(meta.defaultReasoningLevel ?? meta.reasoningLevels[0]?.id ?? '');
     setExtraParamsText(formatJsonObject(meta.extraParams));
@@ -126,7 +134,8 @@ export function ModelConfigDialog({
       return;
     }
     setErrorText(null);
-    const nextLevels = [...levels, { id: cleanId, paramsText: '{}' }];
+    // 新增档位默认使用共用模板，不写入空对象
+    const nextLevels = [...levels, { id: cleanId, hasCustomParams: false, paramsText: '{}' }];
     setLevels(nextLevels);
     if (!defaultLevelId) {
       setDefaultLevelId(cleanId);
@@ -188,10 +197,22 @@ export function ModelConfigDialog({
       maxOutputTokens = parsed;
     }
 
+    let parsedTemplate: Record<string, unknown> | undefined;
     let parsedLevels: ReasoningLevel[] | undefined;
     let parsedExtraParams: Record<string, unknown> | undefined;
 
     if (!isGeminiCli) {
+      const tplRes = parseJsonObject(templateText);
+      if (!tplRes.ok) {
+        setErrorText(
+          t('options.models.editDialog.invalidJsonObject', {
+            field: t('options.models.editDialog.reasoningTemplateLabel')
+          })
+        );
+        return;
+      }
+      parsedTemplate = Object.keys(tplRes.value).length > 0 ? tplRes.value : undefined;
+
       const extraRes = parseJsonObject(extraParamsText);
       if (!extraRes.ok) {
         setErrorText(
@@ -212,6 +233,10 @@ export function ModelConfigDialog({
           return;
         }
         seenIds.add(cleanId);
+        if (!draft.hasCustomParams) {
+          builtLevels.push({ id: cleanId });
+          continue;
+        }
         const paramRes = parseJsonObject(draft.paramsText);
         if (!paramRes.ok) {
           setErrorText(
@@ -221,7 +246,11 @@ export function ModelConfigDialog({
           );
           return;
         }
-        builtLevels.push({ id: cleanId, params: paramRes.value });
+        builtLevels.push(
+          Object.keys(paramRes.value).length > 0
+            ? { id: cleanId, params: paramRes.value }
+            : { id: cleanId }
+        );
       }
       parsedLevels = builtLevels;
     }
@@ -230,6 +259,7 @@ export function ModelConfigDialog({
       ...(contextWindow !== undefined ? { contextWindow } : {}),
       ...(maxOutputTokens !== undefined ? { maxOutputTokens } : {}),
       vision,
+      ...(!isGeminiCli ? { reasoningTemplate: parsedTemplate } : {}),
       ...(!isGeminiCli && parsedLevels !== undefined
         ? {
             reasoningLevels: parsedLevels,
@@ -256,6 +286,10 @@ export function ModelConfigDialog({
   };
 
   const sourceText = t(`options.models.editDialog.sources.${autoResolved.source}`);
+  const previewTemplateObj = (() => {
+    const res = parseJsonObject(templateText);
+    return res.ok && Object.keys(res.value).length > 0 ? res.value : undefined;
+  })();
 
   return (
     <M3Dialog
@@ -367,6 +401,27 @@ export function ModelConfigDialog({
         {/* gemini-cli 不适用自定义推理映射与额外请求参数 */}
         {!isGeminiCli ? (
           <>
+            <div>
+              <label className="mb-1 block text-[11.5px] font-medium text-[var(--m3-text-2)]">
+                {t('options.models.editDialog.reasoningTemplateLabel')}
+              </label>
+              <textarea
+                rows={2}
+                disabled={smartConfig}
+                value={templateText}
+                onChange={(e) => setTemplateText(e.target.value)}
+                placeholder="{}"
+                className="w-full resize-y rounded-[10px] border border-transparent p-2.5 font-mono text-[11.5px] outline-none focus:border-[var(--m3-primary)] disabled:opacity-65"
+                style={{
+                  backgroundColor: 'var(--m3-surface)',
+                  color: 'var(--m3-text)'
+                }}
+              />
+              <div className="mt-1 text-[11px] text-[var(--m3-text-3)]">
+                {t('options.models.editDialog.reasoningTemplateHint')}
+              </div>
+            </div>
+
             <div className="flex flex-col gap-2">
               <div className="flex items-center justify-between gap-2">
                 <label className="text-[11.5px] font-medium text-[var(--m3-text-2)]">
@@ -501,25 +556,76 @@ export function ModelConfigDialog({
                           ) : null}
                         </div>
 
-                        <textarea
-                          rows={2}
-                          disabled={smartConfig}
-                          aria-label={t('options.models.editDialog.levelParamsLabel')}
-                          value={lvl.paramsText}
-                          onChange={(e) => {
-                            const nextText = e.target.value;
-                            setLevels((prev) =>
-                              prev.map((item, i) =>
-                                i === idx ? { ...item, paramsText: nextText } : item
-                              )
-                            );
-                          }}
-                          className="w-full resize-y rounded-[8px] border border-transparent p-2 font-mono text-[11px] outline-none focus:border-[var(--m3-primary)] disabled:opacity-65"
-                          style={{
-                            backgroundColor: 'var(--m3-bg)',
-                            color: 'var(--m3-text)'
-                          }}
-                        />
+                        <div className="flex items-center justify-between gap-2 text-[11px]">
+                          <span className="text-[var(--m3-text-3)]">
+                            {lvl.hasCustomParams
+                              ? t('options.models.editDialog.levelParamsLabel')
+                              : t('options.models.editDialog.usingTemplateLabel')}
+                          </span>
+                          {!smartConfig ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const rendered = renderReasoningTemplate(
+                                  previewTemplateObj,
+                                  lvl.id
+                                );
+                                setLevels((prev) =>
+                                  prev.map((item, i) =>
+                                    i === idx
+                                      ? {
+                                          ...item,
+                                          hasCustomParams: !item.hasCustomParams,
+                                          paramsText: !item.hasCustomParams
+                                            ? formatJsonObject(rendered)
+                                            : '{}'
+                                        }
+                                      : item
+                                  )
+                                );
+                              }}
+                              className="cursor-pointer rounded-full border-0 bg-transparent px-2 py-0.5 text-[11px] font-medium text-[var(--m3-primary)] hover:bg-[var(--m3-surface-high)]"
+                            >
+                              {lvl.hasCustomParams
+                                ? t('options.models.editDialog.restoreTemplate')
+                                : t('options.models.editDialog.customizeParams')}
+                            </button>
+                          ) : null}
+                        </div>
+
+                        {lvl.hasCustomParams ? (
+                          <textarea
+                            rows={2}
+                            disabled={smartConfig}
+                            aria-label={t('options.models.editDialog.levelParamsLabel')}
+                            value={lvl.paramsText}
+                            onChange={(e) => {
+                              const nextText = e.target.value;
+                              setLevels((prev) =>
+                                prev.map((item, i) =>
+                                  i === idx ? { ...item, paramsText: nextText } : item
+                                )
+                              );
+                            }}
+                            className="w-full resize-y rounded-[8px] border border-transparent p-2 font-mono text-[11px] outline-none focus:border-[var(--m3-primary)] disabled:opacity-65"
+                            style={{
+                              backgroundColor: 'var(--m3-bg)',
+                              color: 'var(--m3-text)'
+                            }}
+                          />
+                        ) : (
+                          <pre
+                            className="m-0 overflow-x-auto rounded-[8px] px-2.5 py-1.5 font-mono text-[11px] opacity-70"
+                            style={{
+                              backgroundColor: 'var(--m3-bg)',
+                              color: 'var(--m3-text-2)'
+                            }}
+                          >
+                            {formatJsonObject(
+                              renderReasoningTemplate(previewTemplateObj, lvl.id)
+                            )}
+                          </pre>
+                        )}
                       </div>
                     );
                   })}

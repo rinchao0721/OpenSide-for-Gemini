@@ -36,6 +36,7 @@ export interface ResolvedModelMeta {
   contextWindow?: number;
   maxOutputTokens?: number;
   vision: boolean;
+  reasoningTemplate?: Record<string, unknown>;
   reasoningLevels: ReasoningLevel[];
   defaultReasoningLevel?: string;
   extraParams: Record<string, unknown>;
@@ -130,13 +131,17 @@ export function inferHeuristicCapabilities(
 }
 
 /**
- * 按协议与模型系列生成默认推理档位列表。
+ * 按协议与模型系列生成默认推理模板与档位列表。
  */
 export function buildDefaultReasoningLevels(
   protocol: ProviderProtocol,
   modelId: string,
   supportsThinking: boolean
-): { reasoningLevels: ReasoningLevel[]; defaultReasoningLevel?: string } {
+): {
+  reasoningTemplate?: Record<string, unknown>;
+  reasoningLevels: ReasoningLevel[];
+  defaultReasoningLevel?: string;
+} {
   if (
     !supportsThinking ||
     protocol === 'gemini-cli' ||
@@ -161,24 +166,12 @@ export function buildDefaultReasoningLevels(
   if (protocol === 'gemini-api' || protocol === 'vertex-ai') {
     if (baseName.includes('gemini-3')) {
       return {
-        reasoningLevels: [
-          {
-            id: 'low',
-            params: {
-              generationConfig: {
-                thinkingConfig: { includeThoughts: true, thinkingLevel: 'low' }
-              }
-            }
-          },
-          {
-            id: 'high',
-            params: {
-              generationConfig: {
-                thinkingConfig: { includeThoughts: true, thinkingLevel: 'high' }
-              }
-            }
+        reasoningTemplate: {
+          generationConfig: {
+            thinkingConfig: { includeThoughts: true, thinkingLevel: '{{level}}' }
           }
-        ],
+        },
+        reasoningLevels: [{ id: 'low' }, { id: 'high' }],
         defaultReasoningLevel: 'low'
       };
     }
@@ -213,11 +206,8 @@ export function buildDefaultReasoningLevels(
   // openai-compat
   if (/^o[134](-|$)/.test(baseName) || /^gpt-5/.test(baseName)) {
     return {
-      reasoningLevels: [
-        { id: 'low', params: { reasoning_effort: 'low' } },
-        { id: 'medium', params: { reasoning_effort: 'medium' } },
-        { id: 'high', params: { reasoning_effort: 'high' } }
-      ],
+      reasoningTemplate: { reasoning_effort: '{{level}}' },
+      reasoningLevels: [{ id: 'low' }, { id: 'medium' }, { id: 'high' }],
       defaultReasoningLevel: 'medium'
     };
   }
@@ -237,11 +227,8 @@ export function buildDefaultReasoningLevels(
   }
 
   return {
-    reasoningLevels: [
-      { id: 'low', params: { reasoning_effort: 'low' } },
-      { id: 'medium', params: { reasoning_effort: 'medium' } },
-      { id: 'high', params: { reasoning_effort: 'high' } }
-    ],
+    reasoningTemplate: { reasoning_effort: '{{level}}' },
+    reasoningLevels: [{ id: 'low' }, { id: 'medium' }, { id: 'high' }],
     defaultReasoningLevel: 'medium'
   };
 }
@@ -295,16 +282,14 @@ export function inferAutoModelMeta(options: InferAutoModelMetaOptions): ModelMet
       ? 'catalog'
       : 'heuristic';
 
-  const { reasoningLevels, defaultReasoningLevel } = buildDefaultReasoningLevels(
-    protocol,
-    modelId,
-    supportsThinking
-  );
+  const { reasoningTemplate, reasoningLevels, defaultReasoningLevel } =
+    buildDefaultReasoningLevels(protocol, modelId, supportsThinking);
 
   return {
     ...(contextWindow !== undefined ? { contextWindow } : {}),
     ...(maxOutputTokens !== undefined ? { maxOutputTokens } : {}),
     vision,
+    ...(reasoningTemplate ? { reasoningTemplate } : {}),
     reasoningLevels,
     ...(defaultReasoningLevel ? { defaultReasoningLevel } : {}),
     extraParams: {},
@@ -316,14 +301,85 @@ function isPlainRecord(val: unknown): val is Record<string, unknown> {
   return Boolean(val && typeof val === 'object' && !Array.isArray(val));
 }
 
+const UNSAFE_MERGE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+function cloneSafeRecord(obj: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [key, val] of Object.entries(obj)) {
+    if (UNSAFE_MERGE_KEYS.has(key)) continue;
+    if (isPlainRecord(val)) {
+      out[key] = cloneSafeRecord(val);
+    } else if (Array.isArray(val)) {
+      out[key] = val.map((item) =>
+        isPlainRecord(item) ? cloneSafeRecord(item) : structuredClone(item)
+      );
+    } else {
+      out[key] = structuredClone(val);
+    }
+  }
+  return out;
+}
+
 function cloneReasoningLevels(levels: ReasoningLevel[] | undefined): ReasoningLevel[] {
   if (!Array.isArray(levels)) return [];
   return levels
     .filter((lvl) => lvl && typeof lvl.id === 'string' && lvl.id.trim())
-    .map((lvl) => ({
-      id: lvl.id.trim(),
-      params: isPlainRecord(lvl.params) ? structuredClone(lvl.params) : {}
-    }));
+    .map((lvl) => {
+      const hasParams = isPlainRecord(lvl.params) && Object.keys(lvl.params).length > 0;
+      return {
+        id: lvl.id.trim(),
+        ...(hasParams ? { params: cloneSafeRecord(lvl.params!) } : {})
+      };
+    });
+}
+
+function renderTemplateValue(val: unknown, levelId: string): unknown {
+  if (typeof val === 'string') {
+    return val === '{{level}}' ? levelId : val.replace(/\{\{level\}\}/g, levelId);
+  }
+  if (Array.isArray(val)) {
+    return val.map((item) => renderTemplateValue(item, levelId));
+  }
+  if (isPlainRecord(val)) {
+    const out: Record<string, unknown> = {};
+    for (const [key, item] of Object.entries(val)) {
+      if (UNSAFE_MERGE_KEYS.has(key)) continue;
+      out[key] = renderTemplateValue(item, levelId);
+    }
+    return out;
+  }
+  return structuredClone(val);
+}
+
+/**
+ * 渲染推理参数模板：深拷贝并替换字符串值中的 {{level}}，跳过原型相关键。
+ */
+export function renderReasoningTemplate(
+  template: Record<string, unknown> | undefined,
+  levelId: string
+): Record<string, unknown> | undefined {
+  if (!isPlainRecord(template) || Object.keys(template).length === 0) {
+    return undefined;
+  }
+  const rendered = renderTemplateValue(template, levelId);
+  if (!isPlainRecord(rendered) || Object.keys(rendered).length === 0) {
+    return undefined;
+  }
+  return rendered;
+}
+
+/**
+ * 解析档位最终生效参数：有自定义 params 时完全替换模板；否则渲染模板；均无则返回 undefined。
+ */
+export function resolveEffectiveReasoningParams(
+  level: ReasoningLevel | undefined,
+  template: Record<string, unknown> | undefined
+): Record<string, unknown> | undefined {
+  if (!level) return undefined;
+  if (isPlainRecord(level.params) && Object.keys(level.params).length > 0) {
+    return cloneSafeRecord(level.params);
+  }
+  return renderReasoningTemplate(template, level.id);
 }
 
 /**
@@ -351,6 +407,17 @@ export function resolveModelMeta(
         ? Boolean(auto.vision)
         : Boolean(model?.capabilities.includes('vision'));
 
+  const reasoningTemplate =
+    ovr.reasoningTemplate !== undefined
+      ? isPlainRecord(ovr.reasoningTemplate) &&
+        Object.keys(ovr.reasoningTemplate).length > 0
+        ? cloneSafeRecord(ovr.reasoningTemplate)
+        : undefined
+      : isPlainRecord(auto.reasoningTemplate) &&
+          Object.keys(auto.reasoningTemplate).length > 0
+        ? cloneSafeRecord(auto.reasoningTemplate)
+        : undefined;
+
   const reasoningLevels =
     ovr.reasoningLevels !== undefined
       ? cloneReasoningLevels(ovr.reasoningLevels)
@@ -367,15 +434,16 @@ export function resolveModelMeta(
 
   const extraParams =
     ovr.extraParams !== undefined && isPlainRecord(ovr.extraParams)
-      ? structuredClone(ovr.extraParams)
+      ? cloneSafeRecord(ovr.extraParams)
       : isPlainRecord(auto.extraParams)
-        ? structuredClone(auto.extraParams)
+        ? cloneSafeRecord(auto.extraParams)
         : {};
 
   return {
     ...(contextWindow !== undefined ? { contextWindow } : {}),
     ...(maxOutputTokens !== undefined ? { maxOutputTokens } : {}),
     vision,
+    ...(reasoningTemplate ? { reasoningTemplate } : {}),
     reasoningLevels,
     ...(defaultReasoningLevel ? { defaultReasoningLevel } : {}),
     extraParams,
@@ -404,8 +472,6 @@ export function deriveCapabilities(
 /**
  * 递归深合并请求体对象，后者覆盖前者，数组与基本类型直接替换。
  */
-const UNSAFE_MERGE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
-
 export function deepMergeParams(
   base: Record<string, unknown>,
   ...layers: Array<Record<string, unknown> | undefined>

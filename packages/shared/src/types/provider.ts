@@ -13,7 +13,8 @@ export type ModelCapability = 'vision' | 'thinking' | 'tools';
 // 模型推理强度档位定义
 export interface ReasoningLevel {
   id: string;
-  params: Record<string, unknown>;
+  // 可选覆盖参数；未提供时使用 reasoningTemplate 渲染结果
+  params?: Record<string, unknown>;
 }
 
 // 自动推断元数据来源
@@ -24,6 +25,7 @@ export interface ModelMeta {
   contextWindow?: number;
   maxOutputTokens?: number;
   vision?: boolean;
+  reasoningTemplate?: Record<string, unknown>;
   reasoningLevels?: ReasoningLevel[];
   defaultReasoningLevel?: string;
   extraParams?: Record<string, unknown>;
