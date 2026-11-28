@@ -14,6 +14,7 @@ export interface AgentRunCallbackParams {
   sessionId: string;
   assistantMsgId: string;
   targetTabId: number | undefined;
+  modelLabel: string;
   thinkingStartedAt: number;
   signal: AbortSignal;
   set: SessionSetFn;
@@ -42,6 +43,7 @@ export function buildAgentRunCallbacks(params: AgentRunCallbackParams) {
     sessionId,
     assistantMsgId,
     targetTabId,
+    modelLabel,
     thinkingStartedAt,
     signal,
     set,
@@ -55,7 +57,7 @@ export function buildAgentRunCallbacks(params: AgentRunCallbackParams) {
         type: 'VISUAL_INDICATOR_STATE',
         tabId: targetTabId,
         phase: 'working',
-        statusText: getT()('runtime.session.indicatorStep', { step, maxSteps })
+        statusText: getT()('runtime.session.indicatorStep', { model: modelLabel, step, maxSteps })
       });
     },
 
@@ -129,7 +131,7 @@ export function buildAgentRunCallbacks(params: AgentRunCallbackParams) {
           type: 'VISUAL_INDICATOR_STATE',
           tabId: targetTabId,
           phase: 'working',
-          statusText: getT()('runtime.session.indicatorOperating')
+          statusText: getT()('runtime.session.indicatorOperating', { model: modelLabel })
         });
       }
       return decisionResult;
@@ -187,7 +189,7 @@ export function buildAgentRunCallbacks(params: AgentRunCallbackParams) {
           type: 'VISUAL_INDICATOR_STATE',
           tabId: targetTabId,
           phase: 'working',
-          statusText: getT()('runtime.session.indicatorOperating')
+          statusText: getT()('runtime.session.indicatorOperating', { model: modelLabel })
         });
       }
       return decision;

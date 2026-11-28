@@ -299,6 +299,7 @@ export function createAgentExecutionActions(params: {
       activeAgentAbortController = controller;
       const assistantMsgId = `msg-a-${Date.now()}`;
       const thinkingStartedAt = Date.now();
+      const modelLabel = profile.roles.navigator.modelId.trim() || 'OpenSide';
 
       set({
         agentRunning: true,
@@ -326,7 +327,7 @@ export function createAgentExecutionActions(params: {
       void sendRuntimeMessage({
         type: 'VISUAL_INDICATOR_START',
         tabId: targetTabId,
-        statusText: t('runtime.session.indicatorThinking')
+        statusText: t('runtime.session.indicatorThinking', { model: modelLabel })
       });
 
       try {
@@ -352,6 +353,7 @@ export function createAgentExecutionActions(params: {
             sessionId,
             assistantMsgId,
             targetTabId,
+            modelLabel,
             thinkingStartedAt,
             signal: controller.signal,
             set,
