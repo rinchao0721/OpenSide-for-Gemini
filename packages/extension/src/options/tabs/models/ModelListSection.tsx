@@ -1,11 +1,17 @@
 import {
   Image as ImageIcon,
+  Pencil,
   Plus,
   RefreshCw,
   Search,
   Trash2
 } from 'lucide-react';
-import type { ModelDescriptor, ProviderConfig } from '@gemini-chrome/shared';
+import {
+  deriveCapabilities,
+  resolveModelMeta,
+  type ModelDescriptor,
+  type ProviderConfig
+} from '@gemini-chrome/shared';
 import { M3Switch } from '../../../components/M3Switch';
 import { M3Tooltip } from '../../../components/M3Tooltip';
 import type { TFunction } from '../../../i18n';
@@ -34,7 +40,7 @@ interface ModelListSectionProps {
     enabled: boolean
   ) => void;
   onToggleModelEnabled: (providerId: string, modelId: string) => void;
-  onToggleModelThinking: (providerId: string, modelId: string) => void;
+  onEditModel: (model: ModelDescriptor) => void;
   onRemoveModel: (providerId: string, modelId: string) => void;
 }
 
@@ -57,7 +63,7 @@ export function ModelListSection({
   onFetchModels,
   onSetProviderModelsEnabled,
   onToggleModelEnabled,
-  onToggleModelThinking,
+  onEditModel,
   onRemoveModel
 }: ModelListSectionProps) {
   return (
@@ -245,11 +251,10 @@ export function ModelListSection({
       ) : (
         <div className="flex flex-col gap-1.5">
           {visibleModels.map((model) => {
-            const hasVision = model.capabilities.includes('vision');
-            const hasThinking = model.capabilities.includes('thinking');
-            const staticCaps = model.capabilities.filter(
-              (c) => c !== 'vision' && c !== 'thinking'
-            );
+            const resolved = resolveModelMeta(model);
+            const effectiveCaps = deriveCapabilities(model.capabilities, resolved);
+            const hasVision = resolved.vision;
+            const badgeCaps = effectiveCaps.filter((c) => c !== 'vision');
             return (
               <div
                 key={model.id}
@@ -268,42 +273,28 @@ export function ModelListSection({
                     ) : null}
                   </div>
                   <div className="mt-1 flex flex-wrap items-center gap-1">
-                    {staticCaps.map((cap) => (
+                    {badgeCaps.map((cap) => (
                       <span
                         key={cap}
                         className="rounded-full px-2 py-0.5 text-[11px] font-medium"
                         style={{
-                          backgroundColor: 'var(--m3-surface-high)',
-                          color: 'var(--m3-text-2)'
+                          backgroundColor:
+                            cap === 'thinking'
+                              ? 'var(--m3-primary-container)'
+                              : 'var(--m3-surface-high)',
+                          color:
+                            cap === 'thinking'
+                              ? 'var(--m3-on-primary-container)'
+                              : 'var(--m3-text-2)'
                         }}
                       >
                         {getCapabilityLabel(t, cap)}
                       </span>
                     ))}
-                    {/* 思考能力可手动开关，覆盖名称推断结果 */}
-                    <M3Tooltip label={t('options.models.list.toggleThinkingTooltip')}>
-                      <button
-                        type="button"
-                        aria-pressed={hasThinking}
-                        onClick={() => onToggleModelThinking(provider.id, model.id)}
-                        className="cursor-pointer rounded-full border-0 px-2 py-0.5 text-[11px] font-medium transition-colors"
-                        style={{
-                          backgroundColor: hasThinking
-                            ? 'var(--m3-primary-container)'
-                            : 'transparent',
-                          color: hasThinking
-                            ? 'var(--m3-on-primary-container)'
-                            : 'var(--m3-text-3)',
-                          boxShadow: hasThinking ? 'none' : 'inset 0 0 0 1px var(--m3-outline)'
-                        }}
-                      >
-                        {getCapabilityLabel(t, 'thinking')}
-                      </button>
-                    </M3Tooltip>
                   </div>
                 </div>
 
-                <div className="flex shrink-0 items-center gap-2">
+                <div className="flex shrink-0 items-center gap-1.5">
                   {hasVision ? (
                     <M3Tooltip label={t('options.models.list.supportsVision')}>
                       <span
@@ -314,6 +305,16 @@ export function ModelListSection({
                       </span>
                     </M3Tooltip>
                   ) : null}
+                  <button
+                    type="button"
+                    onClick={() => onEditModel(model)}
+                    aria-label={t('options.models.list.editModelAria', {
+                      id: model.id
+                    })}
+                    className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-[var(--m3-text-2)] hover:bg-[var(--m3-surface-high)] hover:text-[var(--m3-text)]"
+                  >
+                    <Pencil size={14} />
+                  </button>
                   <M3Switch
                     ariaLabel={t('options.models.list.toggleModelAria', {
                       id: model.id

@@ -1,4 +1,4 @@
-import { Plus, Search } from 'lucide-react';
+import { Plus, RefreshCw, Search } from 'lucide-react';
 import type { ProviderConfig } from '@gemini-chrome/shared';
 import type { TFunction } from '../../../i18n';
 import { getProviderShort } from './modelUtils';
@@ -13,6 +13,10 @@ interface ProviderSidebarProps {
   catalogViewOpen: boolean;
   onSelectProvider: (providerId: string) => void;
   onOpenCatalog: () => void;
+  catalogUpdating: boolean;
+  catalogUpdatedAt: string | null;
+  catalogError: string | null;
+  onRefreshModelCatalog: () => void;
 }
 
 export function ProviderSidebar({
@@ -24,7 +28,11 @@ export function ProviderSidebar({
   selectedProviderId,
   catalogViewOpen,
   onSelectProvider,
-  onOpenCatalog
+  onOpenCatalog,
+  catalogUpdating,
+  catalogUpdatedAt,
+  catalogError,
+  onRefreshModelCatalog
 }: ProviderSidebarProps) {
   const renderProviderCatalogItem = (prov: ProviderConfig) => {
     const isActive = !catalogViewOpen && selectedProviderId === prov.id;
@@ -127,22 +135,56 @@ export function ProviderSidebar({
         ) : null}
       </div>
 
-      <button
-        type="button"
-        onClick={onOpenCatalog}
-        className="inline-flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 rounded-full border-0 text-[12.5px] font-medium transition-opacity hover:opacity-90"
-        style={{
-          backgroundColor: catalogViewOpen
-            ? 'var(--m3-primary)'
-            : 'var(--m3-primary-container)',
-          color: catalogViewOpen
-            ? 'var(--m3-on-primary)'
-            : 'var(--m3-on-primary-container)'
-        }}
-      >
-        <Plus size={15} />
-        <span>{t('options.models.sidebar.addProvider')}</span>
-      </button>
+      <div className="flex flex-col gap-1.5">
+        <button
+          type="button"
+          onClick={onOpenCatalog}
+          className="inline-flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 rounded-full border-0 text-[12.5px] font-medium transition-opacity hover:opacity-90"
+          style={{
+            backgroundColor: catalogViewOpen
+              ? 'var(--m3-primary)'
+              : 'var(--m3-primary-container)',
+            color: catalogViewOpen
+              ? 'var(--m3-on-primary)'
+              : 'var(--m3-on-primary-container)'
+          }}
+        >
+          <Plus size={15} />
+          <span>{t('options.models.sidebar.addProvider')}</span>
+        </button>
+
+        <button
+          type="button"
+          disabled={catalogUpdating}
+          onClick={onRefreshModelCatalog}
+          className="inline-flex h-8 w-full cursor-pointer items-center justify-center gap-1.5 rounded-full border-0 text-[11.5px] font-medium disabled:opacity-60"
+          style={{
+            backgroundColor: 'var(--m3-surface-high)',
+            color: 'var(--m3-text-2)'
+          }}
+        >
+          <RefreshCw size={12} className={catalogUpdating ? 'animate-spin' : ''} />
+          <span>
+            {catalogUpdating
+              ? t('options.models.catalogUpdate.updating')
+              : t('options.models.catalogUpdate.button')}
+          </span>
+        </button>
+
+        <div className="px-1 text-center text-[10.5px] leading-tight text-[var(--m3-text-3)]">
+          {catalogError ? (
+            <span className="text-[var(--m3-err)]">{catalogError}</span>
+          ) : catalogUpdatedAt ? (
+            <span>
+              {t('options.models.catalogUpdate.lastUpdated', {
+                time: new Date(catalogUpdatedAt).toLocaleString()
+              })}
+            </span>
+          ) : (
+            <span>{t('options.models.catalogUpdate.neverUpdated')}</span>
+          )}
+        </div>
+      </div>
     </aside>
   );
 }

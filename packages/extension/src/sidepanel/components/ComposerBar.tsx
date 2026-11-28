@@ -31,7 +31,10 @@ import {
   isSpeechRecognitionSupported,
   type SpeechDictationController
 } from '../../lib/speechRecognition';
-import type { PermissionMode } from '@gemini-chrome/shared';
+import {
+  getActiveReasoningLevel,
+  type PermissionMode
+} from '@gemini-chrome/shared';
 import { useSessionStore } from '../../stores/sessionStore';
 import {
   getEnabledModelOptions,
@@ -66,8 +69,8 @@ export const ComposerBar = forwardRef<ComposerHandle>(function ComposerBar(
     (s) => s.setAgentPermissionMode
   );
   const updateAgentRole = useSettingsStore((s) => s.updateAgentRole);
-  const setNavigatorThinkingLevel = useSettingsStore(
-    (s) => s.setNavigatorThinkingLevel
+  const setModelReasoningLevel = useSettingsStore(
+    (s) => s.setModelReasoningLevel
   );
 
   const agentRunning = useSessionStore((s) => s.agentRunning);
@@ -111,10 +114,12 @@ export const ComposerBar = forwardRef<ComposerHandle>(function ComposerBar(
 
   const currentModelKey = modelRefToKey(agentConfig.roles.navigator);
   const currentModelOption = modelOptions.find((m) => m.key === currentModelKey);
-  const currentModelSupportsThinking = Boolean(
-    currentModelOption?.capabilities.includes('thinking')
+  const currentReasoningLevels = currentModelOption?.reasoningLevels ?? [];
+  const currentActiveLevel = getActiveReasoningLevel(
+    currentModelOption?.model,
+    agentConfig,
+    currentModelKey
   );
-  const currentThinkingLevel = agentConfig.roles.navigatorThinking ?? 'medium';
   const currentProviderName =
     currentModelOption?.providerName ??
     providers.find((p) => p.id === agentConfig.roles.navigator.providerId)?.name ??
@@ -532,41 +537,39 @@ export const ComposerBar = forwardRef<ComposerHandle>(function ComposerBar(
                           </span>
                         </div>
 
-                        {currentModelSupportsThinking ? (
+                        {currentReasoningLevels.length > 0 ? (
                           <div
                             role="group"
                             aria-label={t('sidepanel.composer.thinkingLevelAria')}
                             className="grid grid-cols-4 gap-1 min-[420px]:flex min-[420px]:flex-col min-[420px]:gap-0.5"
                           >
-                            {(['off', 'low', 'medium', 'high'] as const).map(
-                              (level) => {
-                                const isActive = currentThinkingLevel === level;
-                                return (
-                                  <button
-                                    key={level}
-                                    type="button"
-                                    aria-pressed={isActive}
-                                    onClick={() => setNavigatorThinkingLevel(level)}
-                                    className="flex h-7 w-full cursor-pointer items-center justify-between gap-1.5 rounded-[8px] border-0 px-2 text-left text-[11.5px] font-medium transition-colors hover:bg-[var(--m3-surface-high)] focus-visible:outline-2 focus-visible:outline-[var(--m3-primary)]"
-                                    style={{
-                                      backgroundColor: isActive
-                                        ? 'var(--m3-primary-container)'
-                                        : 'transparent',
-                                      color: isActive
-                                        ? 'var(--m3-on-primary-container)'
-                                        : 'var(--m3-text-2)'
-                                    }}
-                                  >
-                                    <span>
-                                      {t(`sidepanel.composer.thinkingLevels.${level}`)}
-                                    </span>
-                                    {isActive ? (
-                                      <Check size={13} className="shrink-0" />
-                                    ) : null}
-                                  </button>
-                                );
-                              }
-                            )}
+                            {currentReasoningLevels.map((level) => {
+                              const isActive = currentActiveLevel?.id === level.id;
+                              return (
+                                <button
+                                  key={level.id}
+                                  type="button"
+                                  aria-pressed={isActive}
+                                  onClick={() =>
+                                    setModelReasoningLevel(currentModelKey, level.id)
+                                  }
+                                  className="flex h-7 w-full cursor-pointer items-center justify-between gap-1.5 rounded-[8px] border-0 px-2 text-left font-mono text-[11.5px] font-medium transition-colors hover:bg-[var(--m3-surface-high)] focus-visible:outline-2 focus-visible:outline-[var(--m3-primary)]"
+                                  style={{
+                                    backgroundColor: isActive
+                                      ? 'var(--m3-primary-container)'
+                                      : 'transparent',
+                                    color: isActive
+                                      ? 'var(--m3-on-primary-container)'
+                                      : 'var(--m3-text-2)'
+                                  }}
+                                >
+                                  <span className="truncate">{level.id}</span>
+                                  {isActive ? (
+                                    <Check size={13} className="shrink-0" />
+                                  ) : null}
+                                </button>
+                              );
+                            })}
                           </div>
                         ) : (
                           <div className="px-1 py-2 text-[11px] leading-relaxed text-[var(--m3-text-3)]">

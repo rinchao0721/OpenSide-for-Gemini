@@ -1,5 +1,9 @@
 import { useMemo, useState } from 'react';
-import { PROVIDER_PRESETS, type ProviderPreset } from '@gemini-chrome/shared';
+import {
+  PROVIDER_PRESETS,
+  type ModelDescriptor,
+  type ProviderPreset
+} from '@gemini-chrome/shared';
 import { useT } from '../../i18n';
 import { requestNativeMessagingPermission } from '../../lib/chrome';
 import { isLocalhostUrl } from '../../llm/providers/shared';
@@ -8,6 +12,7 @@ import {
   type CustomProviderProtocol
 } from '../../stores/settingsStore';
 import { CustomProviderDialog } from './models/CustomProviderDialog';
+import { ModelConfigDialog } from './models/ModelConfigDialog';
 import { ModelListSection } from './models/ModelListSection';
 import { CUSTOM_PROTOCOL_DEFAULTS, getProtocolLabel } from './models/modelUtils';
 import { PresetCatalogView } from './models/PresetCatalogView';
@@ -27,7 +32,8 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
   const removeProvider = useSettingsStore((s) => s.removeProvider);
   const toggleProviderEnabled = useSettingsStore((s) => s.toggleProviderEnabled);
   const toggleModelEnabled = useSettingsStore((s) => s.toggleModelEnabled);
-  const toggleModelThinking = useSettingsStore((s) => s.toggleModelThinking);
+  const updateModelConfig = useSettingsStore((s) => s.updateModelConfig);
+  const resetModelOverrides = useSettingsStore((s) => s.resetModelOverrides);
   const setProviderModelsEnabled = useSettingsStore(
     (s) => s.setProviderModelsEnabled
   );
@@ -35,11 +41,16 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
   const removeModel = useSettingsStore((s) => s.removeModel);
   const fetchProviderModels = useSettingsStore((s) => s.fetchProviderModels);
   const pingProvider = useSettingsStore((s) => s.pingProvider);
+  const catalogUpdatedAt = useSettingsStore((s) => s.catalogUpdatedAt);
+  const refreshModelCatalog = useSettingsStore((s) => s.refreshModelCatalog);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedId, setSelectedId] = useState<string>(providers[0]?.id ?? '');
   const [catalogViewOpen, setCatalogViewOpen] = useState(false);
   const [presetSearch, setPresetSearch] = useState('');
+  const [editingModelId, setEditingModelId] = useState<string | null>(null);
+  const [catalogUpdating, setCatalogUpdating] = useState(false);
+  const [catalogError, setCatalogError] = useState<string | null>(null);
 
   const [showKey, setShowKey] = useState(false);
   const [manualModelOpen, setManualModelOpen] = useState(false);
@@ -259,6 +270,37 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
     ? selectedProvider.models.filter((m) => m.enabled).length
     : 0;
 
+  const editingModel: ModelDescriptor | null =
+    selectedProvider && editingModelId
+      ? selectedProvider.models.find((m) => m.id === editingModelId) ?? null
+      : null;
+
+  const handleRefreshModelCatalog = async () => {
+    if (catalogUpdating) return;
+    setCatalogUpdating(true);
+    setCatalogError(null);
+    try {
+      const res = await refreshModelCatalog();
+      if (res.ok) {
+        onNotify(
+          t('options.models.catalogUpdate.success', { count: res.modelCount ?? 0 })
+        );
+      } else if (res.denied) {
+        const msg = t('options.models.catalogUpdate.denied');
+        setCatalogError(msg);
+        onNotify(msg);
+      } else {
+        const msg = t('options.models.catalogUpdate.failed', {
+          error: res.error || 'Unknown error'
+        });
+        setCatalogError(msg);
+        onNotify(msg);
+      }
+    } finally {
+      setCatalogUpdating(false);
+    }
+  };
+
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden md:flex-row">
       <ProviderSidebar
@@ -271,6 +313,10 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
         catalogViewOpen={catalogViewOpen}
         onSelectProvider={handleSelectProvider}
         onOpenCatalog={() => setCatalogViewOpen(true)}
+        catalogUpdating={catalogUpdating}
+        catalogUpdatedAt={catalogUpdatedAt}
+        catalogError={catalogError}
+        onRefreshModelCatalog={() => void handleRefreshModelCatalog()}
       />
 
       {catalogViewOpen ? (
@@ -344,7 +390,7 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
             onFetchModels={(id) => void handleFetchModels(id)}
             onSetProviderModelsEnabled={setProviderModelsEnabled}
             onToggleModelEnabled={toggleModelEnabled}
-            onToggleModelThinking={toggleModelThinking}
+            onEditModel={(model) => setEditingModelId(model.id)}
             onRemoveModel={(providerId, modelId) => {
               removeModel(providerId, modelId);
               onNotify(t('options.models.notify.removedModel', { id: modelId }));
@@ -374,6 +420,26 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
         onInitialModelChange={setCustomInitialModel}
         onSubmit={handleCreateCustom}
       />
+
+      {selectedProvider ? (
+        <ModelConfigDialog
+          t={t}
+          open={Boolean(editingModel)}
+          onOpenChange={(open) => {
+            if (!open) setEditingModelId(null);
+          }}
+          protocol={selectedProvider.protocol}
+          model={editingModel}
+          onSave={(modelId, patch) => {
+            updateModelConfig(selectedProvider.id, modelId, patch);
+            onNotify(t('options.models.editDialog.saved', { id: modelId }));
+          }}
+          onResetAuto={(modelId) => {
+            resetModelOverrides(selectedProvider.id, modelId);
+            onNotify(t('options.models.editDialog.resetDone', { id: modelId }));
+          }}
+        />
+      ) : null}
     </div>
   );
 }

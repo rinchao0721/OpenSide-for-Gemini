@@ -8,6 +8,7 @@ interface M3DialogProps {
   onOpenChange: (open: boolean) => void;
   title: string;
   description?: string;
+  maxWidthClass?: string;
   children: ReactNode;
 }
 
@@ -16,6 +17,7 @@ export function M3Dialog({
   onOpenChange,
   title,
   description,
+  maxWidthClass = 'max-w-[380px]',
   children
 }: M3DialogProps) {
   const { t } = useT();
@@ -27,7 +29,7 @@ export function M3Dialog({
           style={{ backgroundColor: 'var(--m3-scrim)' }}
         />
         <Dialog.Content
-          className="fixed left-1/2 top-1/2 z-[95] w-[calc(100%-24px)] max-w-[380px] -translate-x-1/2 -translate-y-1/2 rounded-2xl p-4 outline-none"
+          className={`fixed left-1/2 top-1/2 z-[95] max-h-[88vh] w-[calc(100%-24px)] ${maxWidthClass} -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl p-4 outline-none`}
           style={{
             backgroundColor: 'var(--m3-bg)',
             color: 'var(--m3-text)',

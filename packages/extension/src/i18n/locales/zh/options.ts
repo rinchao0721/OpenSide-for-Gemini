@@ -118,9 +118,51 @@ export const options = {
       deselectAllVisible: '取消当前',
       empty: '暂无匹配的模型条目',
       supportsVision: '支持图片读取',
-      toggleThinkingTooltip: '点击标记该模型是否支持思考，开启后可在侧边栏选择思考强度',
+      editModelAria: '编辑模型 {id} 配置',
       toggleModelAria: '启停模型 {id}',
       removeModelAria: '移除模型 {id}'
+    },
+    catalogUpdate: {
+      button: '更新模型数据',
+      updating: '更新中...',
+      lastUpdated: '上次更新：{time}',
+      neverUpdated: '使用内置模型数据',
+      success: '已更新 {count} 个模型数据',
+      denied: '未授予 models.dev 访问权限，继续使用内置数据',
+      failed: '更新失败：{error}'
+    },
+    editDialog: {
+      title: '编辑模型配置',
+      modelIdLabel: '模型 ID',
+      smartConfigLabel: '智能配置',
+      smartConfigHint: '开启时自动使用推断参数，关闭后可手动覆盖各项配置',
+      sourceLabel: '推断来源：{source}',
+      sources: {
+        provider: '服务商',
+        catalog: '模型数据',
+        heuristic: '名称推断'
+      },
+      contextWindowLabel: '上下文窗口（Tokens）',
+      maxOutputTokensLabel: '最大输出 Token',
+      visionLabel: '图片输入',
+      reasoningLevelsLabel: '推理档位',
+      addLevel: '添加档位',
+      newLevelPlaceholder: '档位 ID（如 low）',
+      levelNameAria: '档位名称',
+      setDefaultAria: '设为默认档位',
+      defaultBadge: '默认',
+      moveUpAria: '上移档位',
+      moveDownAria: '下移档位',
+      removeLevelAria: '删除档位',
+      levelParamsLabel: '档位参数（JSON 对象）',
+      noReasoningLevels: '当前未配置推理档位（视为不支持思考）',
+      extraParamsLabel: '额外请求参数（JSON 对象）',
+      resetAuto: '恢复自动推断',
+      invalidJsonObject: '{field} 必须是合法的 JSON 对象',
+      duplicateLevelId: '档位 ID 不能重复且不能为空',
+      invalidPositiveInt: '{field} 必须为正整数',
+      saved: '已保存模型配置：{id}',
+      resetDone: '已恢复自动推断：{id}'
     },
     customDialog: {
       title: '创建自定义供应商',
@@ -157,12 +199,7 @@ export const options = {
       sectionTitle: '默认模型',
       thinkingLabel: '思考强度',
       thinkingAria: '选择默认模型思考强度',
-      thinkingLevels: {
-        off: '关闭',
-        low: '低',
-        medium: '中',
-        high: '高'
-      },
+      thinkingUnsupported: '当前模型不支持思考',
       currentModelLabel: '当前模型',
       currentModelAria: '当前模型',
       noModelsPlaceholder: '请先在模型服务中启用模型'

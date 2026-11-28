@@ -113,12 +113,6 @@ export const sidepanel: WidenDict<typeof zhSidepanel> = {
     thinkingLevelTitle: 'Thinking level',
     thinkingLevelAria: 'Select thinking level',
     thinkingUnsupported: 'Thinking not supported',
-    thinkingLevels: {
-      off: 'Off',
-      low: 'Low',
-      medium: 'Medium',
-      high: 'High'
-    },
     toastModelSwitched: 'Switched model: {label}',
     permissionTitle: 'Toggle permission mode',
     permissionAuto: 'Auto-run',

@@ -110,12 +110,6 @@ export const sidepanel = {
     thinkingLevelTitle: '思考强度',
     thinkingLevelAria: '选择思考强度',
     thinkingUnsupported: '该模型不支持思考',
-    thinkingLevels: {
-      off: '关闭',
-      low: '低',
-      medium: '中',
-      high: '高'
-    },
     toastModelSwitched: '已切换模型：{label}',
     permissionTitle: '切换执行权限模式',
     permissionAuto: '自动托管',

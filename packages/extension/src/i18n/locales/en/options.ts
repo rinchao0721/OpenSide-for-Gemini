@@ -122,9 +122,51 @@ export const options: WidenDict<typeof zhOptions> = {
       deselectAllVisible: 'Disable all',
       empty: 'No matching models',
       supportsVision: 'Supports image input',
-      toggleThinkingTooltip: 'Mark whether this model supports thinking. When on, you can pick a thinking level in the side panel.',
+      editModelAria: 'Edit model {id} config',
       toggleModelAria: 'Toggle model {id}',
       removeModelAria: 'Remove model {id}'
+    },
+    catalogUpdate: {
+      button: 'Update model catalog',
+      updating: 'Updating...',
+      lastUpdated: 'Updated: {time}',
+      neverUpdated: 'Using built-in catalog',
+      success: 'Updated {count} model entries',
+      denied: 'Permission for models.dev denied; using built-in catalog',
+      failed: 'Update failed: {error}'
+    },
+    editDialog: {
+      title: 'Edit Model Configuration',
+      modelIdLabel: 'Model ID',
+      smartConfigLabel: 'Smart Config',
+      smartConfigHint: 'Automatically uses inferred metadata when enabled; turn off to override',
+      sourceLabel: 'Source: {source}',
+      sources: {
+        provider: 'Provider',
+        catalog: 'Model catalog',
+        heuristic: 'Name heuristic'
+      },
+      contextWindowLabel: 'Context Window (Tokens)',
+      maxOutputTokensLabel: 'Max Output Tokens',
+      visionLabel: 'Vision Input',
+      reasoningLevelsLabel: 'Reasoning Levels',
+      addLevel: 'Add level',
+      newLevelPlaceholder: 'Level ID (e.g. low)',
+      levelNameAria: 'Level name',
+      setDefaultAria: 'Set as default level',
+      defaultBadge: 'Default',
+      moveUpAria: 'Move up',
+      moveDownAria: 'Move down',
+      removeLevelAria: 'Remove level',
+      levelParamsLabel: 'Level Params (JSON object)',
+      noReasoningLevels: 'No reasoning levels configured (thinking disabled)',
+      extraParamsLabel: 'Extra Request Params (JSON object)',
+      resetAuto: 'Reset to auto',
+      invalidJsonObject: '{field} must be a valid JSON object',
+      duplicateLevelId: 'Level IDs must be unique and non-empty',
+      invalidPositiveInt: '{field} must be a positive integer',
+      saved: 'Saved model config: {id}',
+      resetDone: 'Reset to auto-inferred config: {id}'
     },
     customDialog: {
       title: 'Create Custom Provider',
@@ -162,12 +204,7 @@ export const options: WidenDict<typeof zhOptions> = {
       sectionTitle: 'Default Model',
       thinkingLabel: 'Thinking level',
       thinkingAria: 'Select default model thinking level',
-      thinkingLevels: {
-        off: 'Off',
-        low: 'Low',
-        medium: 'Medium',
-        high: 'High'
-      },
+      thinkingUnsupported: 'Thinking not supported',
       currentModelLabel: 'Current Model',
       currentModelAria: 'Current Model',
       noModelsPlaceholder: 'Enable a model in Model Providers first'
