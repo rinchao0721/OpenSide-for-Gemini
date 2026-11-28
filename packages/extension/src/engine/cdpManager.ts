@@ -10,6 +10,9 @@ import {
 } from './sensitiveField';
 
 export const CDP_PROTOCOL_VERSION = '1.3';
+export const CDP_IDLE_DETACH_MS = 20_000;
+export const CAPTURE_VISIBLE_TAB_MIN_INTERVAL_MS = 500;
+const CAPTURE_QUOTA_ERROR_RE = /MAX_CAPTURE_VISIBLE_TAB_CALLS_PER_SECOND|quota|exceed/i;
 const MAX_RING_BUFFER_SIZE = 300;
 const SENSITIVE_MASK_ATTR = 'data-gemini-sensitive-mask';
 const SENSITIVE_MASK_COLOR = '#747775';
@@ -89,6 +92,113 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function extractBase64FromDataUrl(dataUrl: string): string {
+  const commaIdx = dataUrl.indexOf(',');
+  return commaIdx >= 0 ? dataUrl.slice(commaIdx + 1) : dataUrl;
+}
+
+function base64ToUint8Array(base64: string): Uint8Array<ArrayBuffer> {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}
+
+function arrayBufferToBase64(buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer);
+  const chunkSize = 0x8000;
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+}
+
+async function getViewportMetrics(
+  tabId: number
+): Promise<{ dpr: number; viewportWidth: number; viewportHeight: number }> {
+  if (typeof chrome === 'undefined' || !chrome.scripting?.executeScript) {
+    return { dpr: 1, viewportWidth: 0, viewportHeight: 0 };
+  }
+  try {
+    const results = await chrome.scripting.executeScript({
+      target: { tabId },
+      func: () => ({
+        dpr: window.devicePixelRatio || 1,
+        viewportWidth: window.innerWidth || document.documentElement?.clientWidth || 0,
+        viewportHeight: window.innerHeight || document.documentElement?.clientHeight || 0
+      })
+    });
+    const metrics = results?.[0]?.result as
+      | { dpr?: number; viewportWidth?: number; viewportHeight?: number }
+      | undefined;
+    return {
+      dpr: typeof metrics?.dpr === 'number' && metrics.dpr > 0 ? metrics.dpr : 1,
+      viewportWidth:
+        typeof metrics?.viewportWidth === 'number' && metrics.viewportWidth > 0
+          ? metrics.viewportWidth
+          : 0,
+      viewportHeight:
+        typeof metrics?.viewportHeight === 'number' && metrics.viewportHeight > 0
+          ? metrics.viewportHeight
+          : 0
+    };
+  } catch {
+    return { dpr: 1, viewportWidth: 0, viewportHeight: 0 };
+  }
+}
+
+async function cropAndScaleDataUrl(
+  dataUrl: string,
+  clip: NonNullable<ScreenshotOptions['clip']>,
+  metrics: { dpr: number; viewportWidth: number; viewportHeight: number },
+  format: 'png' | 'jpeg',
+  quality?: number
+): Promise<string> {
+  if (typeof createImageBitmap !== 'function' || typeof OffscreenCanvas !== 'function') {
+    throw new Error('当前环境不支持 OffscreenCanvas 区域裁剪');
+  }
+  const srcMime = dataUrl.startsWith('data:image/jpeg') ? 'image/jpeg' : 'image/png';
+  const bytes = base64ToUint8Array(extractBase64FromDataUrl(dataUrl));
+  const bitmap = await createImageBitmap(new Blob([bytes], { type: srcMime }));
+  try {
+    const scaleX = metrics.viewportWidth > 0 ? bitmap.width / metrics.viewportWidth : metrics.dpr;
+    const scaleY =
+      metrics.viewportHeight > 0 ? bitmap.height / metrics.viewportHeight : metrics.dpr;
+
+    const sx = Math.min(Math.max(0, Math.round(clip.x * scaleX)), Math.max(0, bitmap.width - 1));
+    const sy = Math.min(Math.max(0, Math.round(clip.y * scaleY)), Math.max(0, bitmap.height - 1));
+    const sw = Math.max(1, Math.min(bitmap.width - sx, Math.round(clip.width * scaleX)));
+    const sh = Math.max(1, Math.min(bitmap.height - sy, Math.round(clip.height * scaleY)));
+
+    const outScale = typeof clip.scale === 'number' && clip.scale > 0 ? clip.scale : 1;
+    const targetWidth = Math.max(1, Math.round(clip.width * outScale));
+    const targetHeight = Math.max(1, Math.round(clip.height * outScale));
+
+    const canvas = new OffscreenCanvas(targetWidth, targetHeight);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      throw new Error('无法获取 OffscreenCanvas 2D 上下文');
+    }
+    ctx.drawImage(bitmap, sx, sy, sw, sh, 0, 0, targetWidth, targetHeight);
+
+    const outMime = format === 'jpeg' ? 'image/jpeg' : 'image/png';
+    const blobOptions: ImageEncodeOptions =
+      format === 'jpeg'
+        ? {
+            type: outMime,
+            quality: typeof quality === 'number' ? Math.min(1, Math.max(0, quality / 100)) : 0.8
+          }
+        : { type: outMime };
+    const outBlob = await canvas.convertToBlob(blobOptions);
+    return arrayBufferToBase64(await outBlob.arrayBuffer());
+  } finally {
+    bitmap.close();
+  }
+}
+
 // 注入与移除遮罩在页面隔离 world 执行，不可闭包引用模块外变量
 function injectSensitiveMasksInPage(
   maskAttr: string,
@@ -154,6 +264,12 @@ export class CdpManager {
   private tabLocks = new Map<number, Promise<unknown>>();
   private consoleBuffers = new Map<number, ConsoleLogEntry[]>();
   private networkBuffers = new Map<number, NetworkRequestEntry[]>();
+  private idleTimers = new Map<number, ReturnType<typeof setTimeout>>();
+  private activeCommandCounts = new Map<number, number>();
+  // 已开启控制台或网络追踪的标签不做空闲断开，避免丢失后续事件并保持追踪状态一致
+  private trackingTabs = new Set<number>();
+  private lastCaptureVisibleTabAt: number | null = null;
+  private captureThrottleLock: Promise<void> = Promise.resolve();
   private listenersReady = false;
 
   init(): void {
@@ -169,6 +285,8 @@ export class CdpManager {
     chrome.debugger?.onDetach?.addListener((source) => {
       if (typeof source.tabId === 'number') {
         this.attachedTabs.delete(source.tabId);
+        this.clearIdleTimer(source.tabId);
+        this.trackingTabs.delete(source.tabId);
       }
     });
 
@@ -178,10 +296,54 @@ export class CdpManager {
   }
 
   cleanupTab(tabId: number): void {
+    this.clearIdleTimer(tabId);
     this.attachedTabs.delete(tabId);
     this.consoleBuffers.delete(tabId);
     this.networkBuffers.delete(tabId);
     this.tabLocks.delete(tabId);
+    this.activeCommandCounts.delete(tabId);
+    this.trackingTabs.delete(tabId);
+  }
+
+  private clearIdleTimer(tabId: number): void {
+    const timer = this.idleTimers.get(tabId);
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      this.idleTimers.delete(tabId);
+    }
+  }
+
+  private scheduleIdleDetach(tabId: number): void {
+    this.clearIdleTimer(tabId);
+    if (!this.attachedTabs.has(tabId)) return;
+    if (this.trackingTabs.has(tabId)) return;
+    if ((this.activeCommandCounts.get(tabId) ?? 0) > 0) return;
+
+    const timer = setTimeout(() => {
+      this.idleTimers.delete(tabId);
+      if ((this.activeCommandCounts.get(tabId) ?? 0) > 0) return;
+      if (this.trackingTabs.has(tabId)) return;
+      void this.detach(tabId);
+    }, CDP_IDLE_DETACH_MS);
+    this.idleTimers.set(tabId, timer);
+  }
+
+  private async withCdpActivity<T>(tabId: number, fn: () => Promise<T>): Promise<T> {
+    this.clearIdleTimer(tabId);
+    const prevCount = this.activeCommandCounts.get(tabId) ?? 0;
+    this.activeCommandCounts.set(tabId, prevCount + 1);
+    try {
+      await this.attach(tabId);
+      return await fn();
+    } finally {
+      const current = (this.activeCommandCounts.get(tabId) ?? 1) - 1;
+      if (current <= 0) {
+        this.activeCommandCounts.delete(tabId);
+        this.scheduleIdleDetach(tabId);
+      } else {
+        this.activeCommandCounts.set(tabId, current);
+      }
+    }
   }
 
   getAttachedTabIds(): number[] {
@@ -326,9 +488,13 @@ export class CdpManager {
     }
   }
 
-  async attach(tabId: number): Promise<void> {
+  async attach(tabId: number, options?: { keepAlive?: boolean }): Promise<void> {
     this.init();
-    return this.withTabLock(tabId, async () => {
+    if (options?.keepAlive) {
+      this.trackingTabs.add(tabId);
+      this.clearIdleTimer(tabId);
+    }
+    await this.withTabLock(tabId, async () => {
       if (this.attachedTabs.has(tabId)) return;
       if (typeof chrome === 'undefined' || !chrome.debugger?.attach) {
         throw new EngineError('CDP_ATTACH_FAILED', '当前运行环境不支持 chrome.debugger');
@@ -359,10 +525,14 @@ export class CdpManager {
         );
       });
     });
+
+    this.scheduleIdleDetach(tabId);
   }
 
   async detach(tabId: number): Promise<void> {
     return this.withTabLock(tabId, async () => {
+      this.clearIdleTimer(tabId);
+      this.trackingTabs.delete(tabId);
       if (!this.attachedTabs.has(tabId)) return;
       this.attachedTabs.delete(tabId);
       if (typeof chrome !== 'undefined' && chrome.debugger?.detach) {
@@ -400,8 +570,7 @@ export class CdpManager {
     method: string,
     params?: Record<string, unknown>
   ): Promise<T> {
-    await this.attach(tabId);
-    return this.rawSendCommand<T>(tabId, method, params);
+    return this.withCdpActivity(tabId, () => this.rawSendCommand<T>(tabId, method, params));
   }
 
   private createSafeMatcher(pattern?: string): ((text: string) => boolean) | null {
@@ -465,36 +634,99 @@ export class CdpManager {
     });
   }
 
-  async captureScreenshot(
+  private async runThrottledCaptureVisibleTab(
+    windowId: number | undefined,
+    captureOptions: chrome.tabs.CaptureVisibleTabOptions
+  ): Promise<string> {
+    const executeCapture = async (): Promise<string> => {
+      if (typeof chrome === 'undefined' || !chrome.tabs?.captureVisibleTab) {
+        throw new Error('chrome.tabs.captureVisibleTab 不可用');
+      }
+
+      const invoke = async (): Promise<string> => {
+        if (this.lastCaptureVisibleTabAt !== null) {
+          const elapsed = Date.now() - this.lastCaptureVisibleTabAt;
+          if (elapsed < CAPTURE_VISIBLE_TAB_MIN_INTERVAL_MS) {
+            await sleep(CAPTURE_VISIBLE_TAB_MIN_INTERVAL_MS - elapsed);
+          }
+        }
+        this.lastCaptureVisibleTabAt = Date.now();
+        if (typeof windowId === 'number') {
+          return chrome.tabs.captureVisibleTab(windowId, captureOptions);
+        }
+        return chrome.tabs.captureVisibleTab(captureOptions);
+      };
+
+      try {
+        return await invoke();
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (!CAPTURE_QUOTA_ERROR_RE.test(msg)) {
+          throw err;
+        }
+        // 触发 Chrome 每秒 2 次截屏配额限制时等待一个间隔后重试一次
+        await sleep(CAPTURE_VISIBLE_TAB_MIN_INTERVAL_MS);
+        return invoke();
+      }
+    };
+
+    const run = this.captureThrottleLock.then(executeCapture, executeCapture);
+    this.captureThrottleLock = run.then(
+      () => undefined,
+      () => undefined
+    );
+    return run;
+  }
+
+  private async captureViaVisibleTab(
     tabId: number,
-    options: ScreenshotOptions = {}
+    options: ScreenshotOptions,
+    initialTab: chrome.tabs.Tab | null
   ): Promise<ScreenshotCaptureResult> {
-    await this.attach(tabId);
-
-    // 截图前先隐藏页面蓝色视觉指示器，避免遮挡或污染视觉上下文
-    await chrome.tabs
-      ?.sendMessage?.(tabId, { type: 'VISUAL_CAPTURE_HIDE', tabId })
-      .catch(() => {});
-
-    const shouldRedact = Boolean(options.redactSensitiveFields);
-    if (shouldRedact && typeof chrome !== 'undefined' && chrome.scripting?.executeScript) {
-      await chrome.scripting
-        .executeScript({
-          target: { tabId, allFrames: true },
-          func: injectSensitiveMasksInPage,
-          args: [
-            SENSITIVE_MASK_ATTR,
-            SENSITIVE_MASK_COLOR,
-            SENSITIVE_KEYWORD_RE.source,
-            SENSITIVE_AUTOCOMPLETE_RE.source
-          ]
-        })
-        .catch(() => {});
+    const beforeUrl = initialTab?.url ?? '';
+    const format = options.format ?? 'png';
+    const captureFormat = options.clip ? 'png' : format;
+    const captureOpts: chrome.tabs.CaptureVisibleTabOptions = { format: captureFormat };
+    if (captureFormat === 'jpeg' && typeof options.quality === 'number') {
+      captureOpts.quality = options.quality;
     }
 
-    await sleep(32);
+    const dataUrl = await this.runThrottledCaptureVisibleTab(initialTab?.windowId, captureOpts);
 
-    try {
+    let afterUrl = '';
+    if (typeof chrome !== 'undefined' && chrome.tabs?.get) {
+      const afterTab = await chrome.tabs.get(tabId).catch(() => null);
+      afterUrl = afterTab?.url ?? '';
+    }
+    if (beforeUrl && afterUrl && beforeUrl !== afterUrl) {
+      throw new EngineError(
+        'NAVIGATION_RACE',
+        `截图期间页面发生跳转（${beforeUrl} -> ${afterUrl}）`
+      );
+    }
+
+    const imageBase64 = options.clip
+      ? await cropAndScaleDataUrl(
+          dataUrl,
+          options.clip,
+          await getViewportMetrics(tabId),
+          format,
+          options.quality
+        )
+      : extractBase64FromDataUrl(dataUrl);
+
+    return {
+      imageBase64,
+      imageMimeType: format === 'jpeg' ? 'image/jpeg' : 'image/png',
+      url: afterUrl || beforeUrl
+    };
+  }
+
+  private async captureViaCdp(
+    tabId: number,
+    options: ScreenshotOptions
+  ): Promise<ScreenshotCaptureResult> {
+    return this.withCdpActivity(tabId, async () => {
       const beforeTree = await this.rawSendCommand<CdpFrameTreeResult>(
         tabId,
         'Page.getFrameTree'
@@ -540,6 +772,53 @@ export class CdpManager {
         imageMimeType: format === 'jpeg' ? 'image/jpeg' : 'image/png',
         url: afterUrl || beforeUrl
       };
+    });
+  }
+
+  async captureScreenshot(
+    tabId: number,
+    options: ScreenshotOptions = {}
+  ): Promise<ScreenshotCaptureResult> {
+    // 截图前先隐藏页面蓝色视觉指示器，避免遮挡或污染视觉上下文
+    await chrome.tabs
+      ?.sendMessage?.(tabId, { type: 'VISUAL_CAPTURE_HIDE', tabId })
+      .catch(() => {});
+
+    const shouldRedact = Boolean(options.redactSensitiveFields);
+    if (shouldRedact && typeof chrome !== 'undefined' && chrome.scripting?.executeScript) {
+      await chrome.scripting
+        .executeScript({
+          target: { tabId, allFrames: true },
+          func: injectSensitiveMasksInPage,
+          args: [
+            SENSITIVE_MASK_ATTR,
+            SENSITIVE_MASK_COLOR,
+            SENSITIVE_KEYWORD_RE.source,
+            SENSITIVE_AUTOCOMPLETE_RE.source
+          ]
+        })
+        .catch(() => {});
+    }
+
+    let initialTab: chrome.tabs.Tab | null = null;
+    if (typeof chrome !== 'undefined' && chrome.tabs?.get) {
+      initialTab = await chrome.tabs.get(tabId).catch(() => null);
+      if (initialTab && !initialTab.active && chrome.tabs?.update) {
+        await chrome.tabs.update(tabId, { active: true }).catch(() => {});
+      }
+    }
+
+    await sleep(32);
+
+    try {
+      try {
+        return await this.captureViaVisibleTab(tabId, options, initialTab);
+      } catch (err) {
+        if (err instanceof EngineError && err.code === 'NAVIGATION_RACE') {
+          throw err;
+        }
+        return await this.captureViaCdp(tabId, options);
+      }
     } finally {
       if (shouldRedact && typeof chrome !== 'undefined' && chrome.scripting?.executeScript) {
         await chrome.scripting
@@ -568,76 +847,77 @@ export class CdpManager {
     point: Point2D,
     endPoint?: Point2D
   ): Promise<void> {
-    await this.attach(tabId);
-    const x = Math.round(point.x);
-    const y = Math.round(point.y);
+    return this.withCdpActivity(tabId, async () => {
+      const x = Math.round(point.x);
+      const y = Math.round(point.y);
 
-    await this.rawSendCommand(tabId, 'Input.dispatchMouseEvent', {
-      type: 'mouseMoved',
-      x,
-      y
-    });
-
-    if (action === 'hover') {
-      return;
-    }
-
-    if (action === 'left_click_drag') {
-      const target = endPoint ?? point;
-      const tx = Math.round(target.x);
-      const ty = Math.round(target.y);
       await this.rawSendCommand(tabId, 'Input.dispatchMouseEvent', {
-        type: 'mousePressed',
+        type: 'mouseMoved',
         x,
-        y,
-        button: 'left',
-        buttons: 1,
-        clickCount: 1
+        y
       });
-      const steps = 6;
-      for (let i = 1; i <= steps; i++) {
+
+      if (action === 'hover') {
+        return;
+      }
+
+      if (action === 'left_click_drag') {
+        const target = endPoint ?? point;
+        const tx = Math.round(target.x);
+        const ty = Math.round(target.y);
         await this.rawSendCommand(tabId, 'Input.dispatchMouseEvent', {
-          type: 'mouseMoved',
-          x: Math.round(x + ((tx - x) * i) / steps),
-          y: Math.round(y + ((ty - y) * i) / steps),
+          type: 'mousePressed',
+          x,
+          y,
           button: 'left',
-          buttons: 1
+          buttons: 1,
+          clickCount: 1
+        });
+        const steps = 6;
+        for (let i = 1; i <= steps; i++) {
+          await this.rawSendCommand(tabId, 'Input.dispatchMouseEvent', {
+            type: 'mouseMoved',
+            x: Math.round(x + ((tx - x) * i) / steps),
+            y: Math.round(y + ((ty - y) * i) / steps),
+            button: 'left',
+            buttons: 1
+          });
+        }
+        await this.rawSendCommand(tabId, 'Input.dispatchMouseEvent', {
+          type: 'mouseReleased',
+          x: tx,
+          y: ty,
+          button: 'left',
+          buttons: 0,
+          clickCount: 1
+        });
+        return;
+      }
+
+      const button = action === 'right_click' ? 'right' : 'left';
+      const buttons = action === 'right_click' ? 2 : 1;
+      const clickCount =
+        action === 'triple_click' ? 3 : action === 'double_click' ? 2 : 1;
+
+      for (let count = 1; count <= clickCount; count++) {
+        await this.rawSendCommand(tabId, 'Input.dispatchMouseEvent', {
+          type: 'mousePressed',
+          x,
+          y,
+          button,
+          buttons,
+          clickCount: count
+        });
+        await this.rawSendCommand(tabId, 'Input.dispatchMouseEvent', {
+          type: 'mouseReleased',
+          x,
+          y,
+          button,
+          buttons: 0,
+          clickCount: count
         });
       }
-      await this.rawSendCommand(tabId, 'Input.dispatchMouseEvent', {
-        type: 'mouseReleased',
-        x: tx,
-        y: ty,
-        button: 'left',
-        buttons: 0,
-        clickCount: 1
-      });
-      return;
-    }
-
-    const button = action === 'right_click' ? 'right' : 'left';
-    const buttons = action === 'right_click' ? 2 : 1;
-    const clickCount =
-      action === 'triple_click' ? 3 : action === 'double_click' ? 2 : 1;
-
-    for (let count = 1; count <= clickCount; count++) {
-      await this.rawSendCommand(tabId, 'Input.dispatchMouseEvent', {
-        type: 'mousePressed',
-        x,
-        y,
-        button,
-        buttons,
-        clickCount: count
-      });
-      await this.rawSendCommand(tabId, 'Input.dispatchMouseEvent', {
-        type: 'mouseReleased',
-        x,
-        y,
-        button,
-        buttons: 0,
-        clickCount: count
-      });
-    }
+    });
   }
 
   async dispatchScroll(
@@ -705,25 +985,25 @@ export class CdpManager {
       throw new EngineError('INVALID_INPUT', `无效的键盘快捷键表达式: ${keyExpr}`);
     }
 
-    await this.attach(tabId);
+    return this.withCdpActivity(tabId, async () => {
+      const basePayload: Record<string, unknown> = {
+        key: parsed.key,
+        code: parsed.code,
+        windowsVirtualKeyCode: parsed.windowsVirtualKeyCode,
+        nativeVirtualKeyCode: parsed.windowsVirtualKeyCode,
+        modifiers: parsed.modifiers
+      };
 
-    const basePayload: Record<string, unknown> = {
-      key: parsed.key,
-      code: parsed.code,
-      windowsVirtualKeyCode: parsed.windowsVirtualKeyCode,
-      nativeVirtualKeyCode: parsed.windowsVirtualKeyCode,
-      modifiers: parsed.modifiers
-    };
+      await this.rawSendCommand(tabId, 'Input.dispatchKeyEvent', {
+        ...basePayload,
+        type: parsed.text ? 'keyDown' : 'rawKeyDown',
+        ...(parsed.text ? { text: parsed.text, unmodifiedText: parsed.text } : {})
+      });
 
-    await this.rawSendCommand(tabId, 'Input.dispatchKeyEvent', {
-      ...basePayload,
-      type: parsed.text ? 'keyDown' : 'rawKeyDown',
-      ...(parsed.text ? { text: parsed.text, unmodifiedText: parsed.text } : {})
-    });
-
-    await this.rawSendCommand(tabId, 'Input.dispatchKeyEvent', {
-      ...basePayload,
-      type: 'keyUp'
+      await this.rawSendCommand(tabId, 'Input.dispatchKeyEvent', {
+        ...basePayload,
+        type: 'keyUp'
+      });
     });
   }
 
@@ -763,70 +1043,71 @@ export class CdpManager {
     targetRefOrSelector: string,
     files: string[]
   ): Promise<void> {
-    await this.attach(tabId);
-    const markerValue = `gemini-upload-${Date.now().toString(36)}`;
-    const isRef = targetRefOrSelector.startsWith('ref_');
+    return this.withCdpActivity(tabId, async () => {
+      const markerValue = `gemini-upload-${Date.now().toString(36)}`;
+      const isRef = targetRefOrSelector.startsWith('ref_');
 
-    // 先在目标元素上打临时标记属性，确保支持 ref_x 与 Shadow DOM 定位
-    if (typeof chrome !== 'undefined' && chrome.scripting?.executeScript) {
-      const results = await chrome.scripting.executeScript({
-        target: { tabId, allFrames: true },
-        func: (target: string, useRef: boolean, marker: string) => {
-          let el: Element | null = null;
-          if (useRef) {
-            const bridge = (
-              window as unknown as {
-                __geminiA11y?: { resolveRef?: (id: string) => Element | null };
-              }
-            ).__geminiA11y;
-            el = bridge?.resolveRef?.(target) ?? null;
-          } else {
-            el = document.querySelector(target);
-          }
-          if (!el) return false;
-          el.setAttribute('data-gemini-file-target', marker);
-          return true;
-        },
-        args: [targetRefOrSelector, isRef, markerValue]
-      });
-      if (!results.some((r) => r.result === true)) {
-        throw new EngineError(
-          'INVALID_INPUT',
-          `未找到目标文件上传控件: ${targetRefOrSelector}`
-        );
-      }
-    }
-
-    try {
-      const docRes = await this.rawSendCommand<{ root?: CdpDomNode }>(
-        tabId,
-        'DOM.getDocument',
-        { depth: -1, pierce: true }
-      );
-      const nodeId = this.findNodeIdByAttribute(
-        docRes.root,
-        'data-gemini-file-target',
-        markerValue
-      );
-      if (!nodeId) {
-        throw new EngineError('CDP_COMMAND_FAILED', '无法通过 CDP 定位文件输入框节点');
-      }
-      await this.rawSendCommand(tabId, 'DOM.setFileInputFiles', {
-        nodeId,
-        files
-      });
-    } finally {
-      await chrome.scripting
-        ?.executeScript?.({
+      // 先在目标元素上打临时标记属性，确保支持 ref_x 与 Shadow DOM 定位
+      if (typeof chrome !== 'undefined' && chrome.scripting?.executeScript) {
+        const results = await chrome.scripting.executeScript({
           target: { tabId, allFrames: true },
-          func: (marker: string) => {
-            const el = document.querySelector(`[data-gemini-file-target="${marker}"]`);
-            el?.removeAttribute('data-gemini-file-target');
+          func: (target: string, useRef: boolean, marker: string) => {
+            let el: Element | null = null;
+            if (useRef) {
+              const bridge = (
+                window as unknown as {
+                  __geminiA11y?: { resolveRef?: (id: string) => Element | null };
+                }
+              ).__geminiA11y;
+              el = bridge?.resolveRef?.(target) ?? null;
+            } else {
+              el = document.querySelector(target);
+            }
+            if (!el) return false;
+            el.setAttribute('data-gemini-file-target', marker);
+            return true;
           },
-          args: [markerValue]
-        })
-        .catch(() => {});
-    }
+          args: [targetRefOrSelector, isRef, markerValue]
+        });
+        if (!results.some((r) => r.result === true)) {
+          throw new EngineError(
+            'INVALID_INPUT',
+            `未找到目标文件上传控件: ${targetRefOrSelector}`
+          );
+        }
+      }
+
+      try {
+        const docRes = await this.rawSendCommand<{ root?: CdpDomNode }>(
+          tabId,
+          'DOM.getDocument',
+          { depth: -1, pierce: true }
+        );
+        const nodeId = this.findNodeIdByAttribute(
+          docRes.root,
+          'data-gemini-file-target',
+          markerValue
+        );
+        if (!nodeId) {
+          throw new EngineError('CDP_COMMAND_FAILED', '无法通过 CDP 定位文件输入框节点');
+        }
+        await this.rawSendCommand(tabId, 'DOM.setFileInputFiles', {
+          nodeId,
+          files
+        });
+      } finally {
+        await chrome.scripting
+          ?.executeScript?.({
+            target: { tabId, allFrames: true },
+            func: (marker: string) => {
+              const el = document.querySelector(`[data-gemini-file-target="${marker}"]`);
+              el?.removeAttribute('data-gemini-file-target');
+            },
+            args: [markerValue]
+          })
+          .catch(() => {});
+      }
+    });
   }
 
   private findNodeIdByAttribute(
