@@ -63,6 +63,9 @@ export interface LlmCompletionRequest {
   systemPrompt?: string;
   messages: LlmMessage[];
   tools?: ToolDefinition[];
+  sessionId?: string;
+  webConversationId?: string;
+  onEphemeralTabCreated?: (tabId: number) => void;
   temperature?: number;
   maxOutputTokens?: number;
   // 兼容旧测试字段；优先使用 extraParams 与 reasoningParams
@@ -78,6 +81,7 @@ export interface LlmCompletionResponse {
   toolCalls: LlmToolCall[];
   usage?: LlmUsage;
   stopReason: LlmStopReason;
+  webConversationId?: string;
 }
 
 export interface ProviderPingResult {
@@ -115,6 +119,8 @@ export interface AgentRunCallbacks {
   ) => Promise<PermissionDecision>;
   // 步数变更回调，maxSteps 为 0 表示不限制
   onStepChange?: (stepIndex: number, maxSteps: number) => void;
+  onWebConversationId?: (conversationId: string) => void;
+  onEphemeralTabCreated?: (tabId: number) => void;
   onError?: (error: string) => void;
 }
 

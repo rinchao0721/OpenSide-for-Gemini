@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import { SIDEPANEL_LIFECYCLE_PORT_NAME } from '@gemini-chrome/shared';
-import { attachSidepanelLifecyclePort, PANEL_CLOSE_SETTLE_MS } from '../sidepanelLifecycle';
+import {
+  attachSidepanelLifecyclePort,
+  forgetEphemeralTab,
+  PANEL_CLOSE_SETTLE_MS,
+  releaseEphemeralTabsForSession
+} from '../sidepanelLifecycle';
 
 describe('sidepanelLifecycle Port 断开清理', () => {
   it('Port 断开时中止运行中会话、释放调试器挂载并停止页面视觉指示器', async () => {
@@ -166,5 +171,110 @@ describe('sidepanelLifecycle 面板关闭还原分组', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('sidepanelLifecycle 后台临时标签页回收', () => {
+  function createPort() {
+    const messageListeners: Array<(msg: unknown) => void> = [];
+    const disconnectListeners: Array<() => void> = [];
+    const port = {
+      name: SIDEPANEL_LIFECYCLE_PORT_NAME,
+      onMessage: { addListener: (fn: (msg: unknown) => void) => messageListeners.push(fn) },
+      onDisconnect: { addListener: (fn: () => void) => disconnectListeners.push(fn) }
+    } as unknown as chrome.runtime.Port;
+    return {
+      port,
+      send: (msg: unknown) => messageListeners.forEach((fn) => fn(msg)),
+      disconnect: () => disconnectListeners.forEach((fn) => fn())
+    };
+  }
+
+  function createDeps(removeTab: (tabId: number) => Promise<void>) {
+    return {
+      abortSession: vi.fn(() => 0),
+      detachTab: vi.fn(async () => {}),
+      isTabAttached: vi.fn(() => false),
+      getSessionGroupTabIds: vi.fn(async () => []),
+      stopVisualIndicator: vi.fn(async () => {}),
+      removeTab
+    };
+  }
+
+  it('SIDEPANEL_RUN_ENDED 保留临时页复用，收到 SIDEPANEL_RELEASE_EPHEMERAL_TAB 后关闭', async () => {
+    const removeTab = vi.fn(async () => {});
+    const deps = createDeps(removeTab);
+    const { port, send } = createPort();
+    attachSidepanelLifecyclePort(port, deps);
+
+    send({ type: 'SIDEPANEL_RUN_STARTED', sessionId: 'sess-ephem-1', tabIds: [1] });
+    send({ type: 'SIDEPANEL_TRACK_EPHEMERAL_TAB', sessionId: 'sess-ephem-1', tabId: 301 });
+    send({ type: 'SIDEPANEL_RUN_ENDED', sessionId: 'sess-ephem-1' });
+    expect(removeTab).not.toHaveBeenCalled();
+
+    send({ type: 'SIDEPANEL_RELEASE_EPHEMERAL_TAB', sessionId: 'sess-ephem-1' });
+    await vi.waitFor(() => {
+      expect(removeTab).toHaveBeenCalledTimes(1);
+      expect(removeTab).toHaveBeenCalledWith(301);
+    });
+
+    // 仅传 tabId 释放单个临时页
+    send({ type: 'SIDEPANEL_TRACK_EPHEMERAL_TAB', sessionId: 'sess-ephem-1', tabId: 302 });
+    send({ type: 'SIDEPANEL_TRACK_EPHEMERAL_TAB', sessionId: 'sess-ephem-1', tabId: 303 });
+    send({ type: 'SIDEPANEL_RELEASE_EPHEMERAL_TAB', tabId: 302 });
+    await vi.waitFor(() => {
+      expect(removeTab).toHaveBeenCalledWith(302);
+    });
+    expect(removeTab).not.toHaveBeenCalledWith(303);
+
+    await releaseEphemeralTabsForSession('sess-ephem-1', removeTab);
+    expect(removeTab).toHaveBeenCalledWith(303);
+  });
+
+  it('侧边栏真关闭在 settle 后自动回收临时页，settle 内重连不误关', async () => {
+    vi.useFakeTimers();
+    try {
+      const removeTab = vi.fn(async () => {});
+      const deps = createDeps(removeTab);
+
+      const first = createPort();
+      attachSidepanelLifecyclePort(first.port, deps);
+      first.send({ type: 'SIDEPANEL_BIND_WINDOW', windowId: 18 });
+      first.send({ type: 'SIDEPANEL_TRACK_EPHEMERAL_TAB', sessionId: 'sess-ephem-2', tabId: 401 });
+      first.send({ type: 'SIDEPANEL_RUN_ENDED', sessionId: 'sess-ephem-2' });
+      first.disconnect();
+
+      // settle 期间重连同一窗口，保留临时页不误关
+      const reopened = createPort();
+      attachSidepanelLifecyclePort(reopened.port, deps);
+      reopened.send({ type: 'SIDEPANEL_BIND_WINDOW', windowId: 18 });
+      await vi.advanceTimersByTimeAsync(PANEL_CLOSE_SETTLE_MS + 10);
+      expect(removeTab).not.toHaveBeenCalled();
+
+      // 重连端口关闭且超时无重连，自动回收先前窗口继承的临时页
+      reopened.disconnect();
+      await vi.advanceTimersByTimeAsync(PANEL_CLOSE_SETTLE_MS + 10);
+      expect(removeTab).toHaveBeenCalledTimes(1);
+      expect(removeTab).toHaveBeenCalledWith(401);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('forgetEphemeralTab 移除已外部关闭的标签后不再重复关闭，未绑定窗口断开时可清理', async () => {
+    const removeTab = vi.fn(async () => {});
+    const deps = createDeps(removeTab);
+    const { port, send, disconnect } = createPort();
+    attachSidepanelLifecyclePort(port, deps);
+
+    send({ type: 'SIDEPANEL_TRACK_EPHEMERAL_TAB', sessionId: 'sess-ephem-3', tabId: 501 });
+    send({ type: 'SIDEPANEL_TRACK_EPHEMERAL_TAB', sessionId: 'sess-ephem-3', tabId: 502 });
+    forgetEphemeralTab(501);
+    disconnect();
+
+    await vi.waitFor(() => {
+      expect(removeTab).toHaveBeenCalledTimes(1);
+      expect(removeTab).toHaveBeenCalledWith(502);
+    });
   });
 });

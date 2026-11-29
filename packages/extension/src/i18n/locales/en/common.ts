@@ -31,7 +31,6 @@ export const common: WidenDict<typeof zhCommon> = {
   pageTitle: {
     sidepanel: 'OpenSide for Gemini',
     options: 'Settings — OpenSide',
-    pairing: 'Connect MCP client — OpenSide',
     blocked: 'Page blocked by security rules — OpenSide',
     gifViewer: 'Replays — OpenSide'
   }

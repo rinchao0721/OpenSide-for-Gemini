@@ -30,31 +30,6 @@ export function ProviderDetailHeader({
   onToggleProviderEnabled
 }: ProviderDetailHeaderProps) {
   const renderStatusBadge = (prov: ProviderConfig) => {
-    if (prov.protocol === 'gemini-cli') {
-      const ready = Boolean(prov.cliHostReady);
-      return (
-        <span
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium"
-          style={{
-            backgroundColor: ready ? 'var(--m3-ok-bg)' : 'var(--m3-warn-bg)',
-            color: ready ? 'var(--m3-ok)' : 'var(--m3-warn)'
-          }}
-        >
-          <span
-            className="h-1.5 w-1.5 shrink-0 rounded-full"
-            style={{ backgroundColor: ready ? 'var(--m3-ok)' : 'var(--m3-warn)' }}
-          />
-          <span>
-            {ready
-              ? typeof prov.lastPingMs === 'number'
-                ? t('options.models.header.cliReadyWithMs', { ms: prov.lastPingMs })
-                : t('options.models.header.cliReady')
-              : t('options.models.header.cliDisconnected')}
-          </span>
-        </span>
-      );
-    }
-
     const status = prov.lastPingStatus;
     return (
       <span
@@ -96,16 +71,13 @@ export function ProviderDetailHeader({
     );
   };
 
-  const isCli = provider.protocol === 'gemini-cli';
   const isWebBridge = provider.protocol === 'gemini-web-experimental';
-  const authReady = isCli
-    ? Boolean(provider.cliHostReady)
-    : isWebBridge
-      ? true
-      : provider.protocol === 'vertex-ai'
-        ? Boolean(provider.apiKey?.trim()) ||
-          (provider.vertexAuthMode === 'adc-proxy' && Boolean(provider.baseUrl?.trim()))
-        : Boolean(provider.apiKey?.trim()) || Boolean(provider.allowEmptyApiKey);
+  const authReady = isWebBridge
+    ? true
+    : provider.protocol === 'vertex-ai'
+      ? Boolean(provider.apiKey?.trim()) ||
+        (provider.vertexAuthMode === 'adc-proxy' && Boolean(provider.baseUrl?.trim()))
+      : Boolean(provider.apiKey?.trim()) || Boolean(provider.allowEmptyApiKey);
   const switchDisabled = provider.models.length === 0 && !authReady;
 
   return (
@@ -213,9 +185,7 @@ export function ProviderDetailHeader({
         ) : null}
         {switchDisabled ? (
           <span className="text-[11px] text-[var(--m3-text-3)]">
-            {isCli
-              ? t('options.models.header.cliHostAndFetchHint')
-              : t('options.models.header.keyAndFetchHint')}
+            {t('options.models.header.keyAndFetchHint')}
           </span>
         ) : null}
         <M3Switch

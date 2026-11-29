@@ -1,26 +1,4 @@
 export const pages = {
-  pairing: {
-    title: 'MCP 客户端请求配对',
-    subtitle: '一个本地程序想要控制浏览器',
-    codePrompt: '输入 MCP 客户端终端里显示的配对码',
-    codePlaceholder: '例如 GMC-1234',
-    clientLabel: '客户端',
-    unnamedClient: '未命名客户端',
-    endpointLabel: '连接端点',
-    securityNote: '批准后只能操作受控标签页，黑名单和点击审批照常生效。',
-    reject: '拒绝',
-    approve: '批准配对',
-    verifying: '核验中...',
-    submitting: '提交中...',
-    approvedMessage: '已批准配对，你可以返回客户端继续执行任务。',
-    rejectedMessage: '已拒绝此次连接请求，未授予浏览器控制权限。',
-    errors: {
-      expiredOrMissing: '配对请求已过期或不存在，请在外部客户端重新发起连接。',
-      missingRequestId: '缺少配对请求编号，无法提交决策。',
-      missingCode: '请输入 MCP 客户端终端里显示的配对码。',
-      submitFailed: '提交配对决策失败，请确认宿主连接状态。'
-    }
-  },
   blocked: {
     title: '这个网站已被安全规则拦截',
     description: 'OpenSide 不会读取、截图或操作此页面。',

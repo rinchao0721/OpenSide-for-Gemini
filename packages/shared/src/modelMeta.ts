@@ -142,11 +142,7 @@ export function buildDefaultReasoningLevels(
   reasoningLevels: ReasoningLevel[];
   defaultReasoningLevel?: string;
 } {
-  if (
-    !supportsThinking ||
-    protocol === 'gemini-cli' ||
-    protocol === 'gemini-web-experimental'
-  ) {
+  if (!supportsThinking || protocol === 'gemini-web-experimental') {
     return { reasoningLevels: [], defaultReasoningLevel: undefined };
   }
 

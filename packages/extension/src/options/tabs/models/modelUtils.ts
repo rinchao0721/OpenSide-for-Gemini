@@ -30,9 +30,9 @@ export function getProtocolLabel(t: TFunction, protocol: ProviderConfig['protoco
       return t('options.models.protocols.openaiCompat');
     case 'anthropic-compat':
       return t('options.models.protocols.anthropicCompat');
-    case 'gemini-cli':
-      return t('options.models.protocols.geminiCli');
     case 'gemini-web-experimental':
+      return t('options.models.protocols.custom');
+    default:
       return t('options.models.protocols.custom');
   }
 }
@@ -93,13 +93,13 @@ export function getProviderShort(prov: ProviderConfig): string {
       return prov.isBuiltin ? 'O' : 'OA';
     case 'anthropic-compat':
       return 'A';
-    case 'gemini-cli':
-      return 'C';
     case 'gemini-web-experimental':
       return typeof __ENABLE_EXPERIMENTAL_WEB_BRIDGE__ !== 'undefined' &&
         __ENABLE_EXPERIMENTAL_WEB_BRIDGE__ === true
         ? 'W'
         : 'G';
+    default:
+      return 'G';
   }
 }
 
@@ -115,9 +115,6 @@ export function getEndpointPreview(prov: ProviderConfig): string {
 }
 
 export function getHeaderSubtitle(prov: ProviderConfig, t: TFunction): string {
-  if (prov.protocol === 'gemini-cli') {
-    return prov.cliAccountHint || t('options.models.cli.defaultHint');
-  }
   if (prov.protocol === 'vertex-ai') {
     return prov.baseUrl?.trim() || `${prov.gcpLocation ?? 'us-central1'}-aiplatform.googleapis.com`;
   }

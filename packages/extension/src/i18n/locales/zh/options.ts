@@ -4,7 +4,6 @@ export const options = {
     ariaLabel: '设置分组',
     models: '模型服务',
     routing: '模型与执行',
-    mcp: 'MCP 桥接',
     security: '安全与快捷指令'
   },
   models: {
@@ -18,7 +17,6 @@ export const options = {
       vertexAi: 'Vertex AI',
       openaiCompat: 'OpenAI 兼容',
       anthropicCompat: 'Anthropic 兼容',
-      geminiCli: 'Native Messaging',
       webSession: 'Web Session',
       custom: '自定义'
     },
@@ -65,11 +63,7 @@ export const options = {
       statusOk: '已连通 · {ms} ms',
       statusError: '连接异常',
       statusPending: '待检测',
-      cliReadyWithMs: '已就绪 · {ms} ms',
-      cliReady: '已就绪',
-      cliDisconnected: '未连接本地宿主',
-      keyAndFetchHint: '先填写密钥并拉取模型',
-      cliHostAndFetchHint: '先连接本地宿主并拉取模型'
+      keyAndFetchHint: '先填写密钥并拉取模型'
     },
     auth: {
       sectionTitle: '连接鉴权与接口地址',
@@ -95,15 +89,6 @@ export const options = {
       authModeAria: '选择 Vertex 鉴权模式',
       authModeAdcProxy: '本地 ADC 代理通道',
       authModeBearerToken: 'Bearer Access Token'
-    },
-    cli: {
-      sectionTitle: 'Native Messaging 本地宿主',
-      defaultHint: '通过 Native Messaging 复用本机已登录的 Gemini CLI 额度',
-      retest: '重测连接',
-      probing: '探测中...',
-      permissionHint: '连接本机 Gemini CLI 需一次性授予本机进程通信权限。',
-      grantPermission: '授予本机通信权限',
-      granting: '授权中...'
     },
     webBridge: {
       sectionTitle: '网页会话通道',
@@ -198,8 +183,6 @@ export const options = {
       removedProvider: '已删除供应商',
       providerEnabled: '{name} 已启用',
       providerDisabled: '{name} 已停用',
-      nativeGranted: '已授予本机通信权限，正在连接本地宿主',
-      nativeDenied: '未授予本机通信权限',
       pingOk: '连通性检测通过：{ms} ms',
       pingFailed: '连通性检测失败，请检查密钥与网络配置',
       fetchedAdded: '已拉取远端完整列表，新增 {added} 个默认未启用模型（共 {total} 个）',

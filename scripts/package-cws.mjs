@@ -18,7 +18,6 @@ const REQUIRED_DIST_FILES = [
   'manifest.json',
   'sidepanel.html',
   'options.html',
-  'pairing.html',
   'blocked.html',
   'offscreen.html',
   'gif_viewer.html',
@@ -227,18 +226,6 @@ function validateAndAuditDist() {
   }
   if (!manifest.version || typeof manifest.version !== 'string') {
     throw new Error('manifest.version 缺失');
-  }
-  if (
-    Array.isArray(manifest.permissions) &&
-    manifest.permissions.includes('nativeMessaging')
-  ) {
-    throw new Error('manifest.permissions 不得包含 nativeMessaging（应位于 optional_permissions）');
-  }
-  if (
-    !Array.isArray(manifest.optional_permissions) ||
-    !manifest.optional_permissions.includes('nativeMessaging')
-  ) {
-    throw new Error('manifest.optional_permissions 缺少 nativeMessaging');
   }
 
   const distFiles = walkFiles(extDistDir);

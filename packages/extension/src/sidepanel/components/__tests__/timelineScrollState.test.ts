@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ChatMessage, ExternalMcpPermissionItem } from '@gemini-chrome/shared';
+import type { ChatMessage } from '@gemini-chrome/shared';
 import {
   BOTTOM_THRESHOLD_PX,
   buildContentSnapshot,
@@ -126,38 +126,15 @@ describe('hasNewTimelineContent & collectBlockKeys', () => {
       text: '你好',
       createdAt: 1
     };
-    const snap1 = buildContentSnapshot([baseMsg], []);
+    const snap1 = buildContentSnapshot([baseMsg]);
 
     // 流式文本增长 -> 新内容
-    const snap2 = buildContentSnapshot(
-      [{ ...baseMsg, text: '你好，世界' }],
-      []
-    );
+    const snap2 = buildContentSnapshot([{ ...baseMsg, text: '你好，世界' }]);
     expect(hasNewTimelineContent(snap1, snap2)).toBe(true);
 
     // 文本不变、无新增块 -> 不算新内容
-    const snapSame = buildContentSnapshot(
-      [{ ...baseMsg, text: '你好，世界' }],
-      []
-    );
+    const snapSame = buildContentSnapshot([{ ...baseMsg, text: '你好，世界' }]);
     expect(hasNewTimelineContent(snap2, snapSame)).toBe(false);
-
-    // 新增外部权限请求 -> 新内容
-    const ext: ExternalMcpPermissionItem = {
-      requestId: 'req-1',
-      clientName: 'MCP',
-      status: 'pending',
-      permissionRequest: {
-        id: 'p1',
-        domain: 'example.com',
-        actionLabel: 'Click',
-        targetLabel: 'button',
-        riskLevel: 'normal',
-        status: 'pending'
-      }
-    };
-    const snapExt = buildContentSnapshot([{ ...baseMsg, text: '你好，世界' }], [ext]);
-    expect(hasNewTimelineContent(snap2, snapExt)).toBe(true);
-    expect(collectBlockKeys([baseMsg], [ext])).toEqual(['msg:m1', 'ext:req-1']);
+    expect(collectBlockKeys([baseMsg])).toEqual(['msg:m1']);
   });
 });

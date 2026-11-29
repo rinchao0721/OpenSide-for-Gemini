@@ -1,9 +1,6 @@
 import {
-  BRIDGE_DEFAULT_WS_PORT,
   buildDefaultReasoningLevels,
   DEFAULT_AGENT_CONFIG,
-  DEFAULT_MCP_BRIDGE_STATUS,
-  DEFAULT_MCP_SERVERS,
   DEFAULT_PROVIDERS,
   DEFAULT_SCHEDULED_TASKS,
   DEFAULT_SECURITY_CONFIG,
@@ -12,8 +9,6 @@ import {
   inferAutoModelMeta,
   resolveModelMeta,
   type AgentConfig,
-  type BridgeRuntimeState,
-  type McpBridgeStatus,
   type ModelCapability,
   type ModelDescriptor,
   type ModelMeta,
@@ -46,7 +41,9 @@ export function getDefaultSnapshot(): PersistedSettings {
     typeof __ENABLE_EXPERIMENTAL_WEB_BRIDGE__ !== 'undefined' &&
     __ENABLE_EXPERIMENTAL_WEB_BRIDGE__ === true;
 
-  const baseProviders = structuredClone(DEFAULT_PROVIDERS);
+  const baseProviders = structuredClone(DEFAULT_PROVIDERS).filter(
+    (prov) => (prov.protocol as string) !== 'gemini-cli' && prov.id !== 'local-gemini-cli'
+  );
   const providers = experimentalWebEnabled
     ? baseProviders.map((prov) =>
         prov.protocol === 'gemini-web-experimental'
@@ -61,8 +58,6 @@ export function getDefaultSnapshot(): PersistedSettings {
     developerMode: false,
     providers,
     agentConfig: structuredClone(DEFAULT_AGENT_CONFIG),
-    mcpBridgeStatus: structuredClone(DEFAULT_MCP_BRIDGE_STATUS),
-    mcpServers: structuredClone(DEFAULT_MCP_SERVERS),
     security: structuredClone(DEFAULT_SECURITY_CONFIG),
     shortcuts: structuredClone(DEFAULT_SHORTCUTS),
     scheduledTasks: structuredClone(DEFAULT_SCHEDULED_TASKS),
@@ -653,33 +648,25 @@ export function sanitizeSnapshot(
 
   const needsMaxStepsMigration = raw.maxStepsLimitMigrated !== true;
 
-  const migratedProviders = rawProviders.map((prov) => {
-    const baseProv =
-      prov.id === 'openai-compat-relay' && prov.name === 'OpenAI 兼容中转'
-        ? { ...prov, name: '自定义' }
-        : prov.id === 'local-gemini-cli' || prov.protocol === 'gemini-cli'
-          ? {
-              ...prov,
-              cliHostReady: false,
-              cliAccountHint:
-                typeof prov.cliAccountHint === 'string' &&
-                prov.cliAccountHint.includes('阶段 4')
-                  ? '通过 Native Messaging 复用本机 Gemini CLI 宿主'
-                  : prov.cliAccountHint
-            }
+  const migratedProviders = rawProviders
+    .filter((prov) => prov.id !== 'local-gemini-cli' && (prov.protocol as string) !== 'gemini-cli')
+    .map((prov) => {
+      const baseProv =
+        prov.id === 'openai-compat-relay' && prov.name === 'OpenAI 兼容中转'
+          ? { ...prov, name: '自定义' }
           : prov;
 
-    const sanitizedModels = Array.isArray(baseProv.models)
-      ? baseProv.models
-          .map((m) => sanitizeModelDescriptor(m, baseProv.protocol))
-          .filter((m): m is ModelDescriptor => m !== null)
-      : [];
+      const sanitizedModels = Array.isArray(baseProv.models)
+        ? baseProv.models
+            .map((m) => sanitizeModelDescriptor(m, baseProv.protocol))
+            .filter((m): m is ModelDescriptor => m !== null)
+        : [];
 
-    return {
-      ...baseProv,
-      models: sanitizedModels
-    };
-  });
+      return {
+        ...baseProv,
+        models: sanitizedModels
+      };
+    });
 
   const providers = experimentalWebEnabled
     ? mergeExperimentalWebBridgeProvider(migratedProviders, defaults.providers)
@@ -704,26 +691,6 @@ export function sanitizeSnapshot(
     needsMaxStepsMigration
   );
 
-  const rawBridge = raw.mcpBridgeStatus;
-  const wsPort =
-    typeof rawBridge?.wsPort === 'number' &&
-    Number.isInteger(rawBridge.wsPort) &&
-    rawBridge.wsPort >= 1024 &&
-    rawBridge.wsPort <= 65535
-      ? rawBridge.wsPort
-      : defaults.mcpBridgeStatus.wsPort;
-
-  const mcpBridgeStatus: McpBridgeStatus = {
-    localServerEnabled:
-      typeof rawBridge?.localServerEnabled === 'boolean'
-        ? rawBridge.localServerEnabled
-        : defaults.mcpBridgeStatus.localServerEnabled,
-    // 运行时连接态不持久化，防止历史假连接状态残留
-    nativeMessagingReady: false,
-    wsPort,
-    connectedClients: []
-  };
-
   const shortcuts: ShortcutItem[] = Array.isArray(raw.shortcuts)
     ? raw.shortcuts.map((item, idx) => ({
         ...item,
@@ -745,8 +712,6 @@ export function sanitizeSnapshot(
     developerMode: typeof raw.developerMode === 'boolean' ? raw.developerMode : false,
     providers,
     agentConfig,
-    mcpBridgeStatus,
-    mcpServers: Array.isArray(raw.mcpServers) ? raw.mcpServers : defaults.mcpServers,
     security: raw.security ?? defaults.security,
     shortcuts,
     scheduledTasks,
@@ -792,59 +757,13 @@ export async function loadSnapshot(): Promise<PersistedSettings> {
   return getDefaultSnapshot();
 }
 
-export function buildBridgeStatePatch(
-  prev: Pick<SettingsStoreState, 'providers' | 'mcpBridgeStatus'>,
-  runtime: BridgeRuntimeState
-): Pick<SettingsStoreState, 'bridgeRuntime' | 'mcpBridgeStatus' | 'providers'> {
-  const t = getT();
-  const cliReady = Boolean(runtime.nativeMessagingReady && runtime.cliInstalled);
-  const cliHint = cliReady
-    ? runtime.cliVersion
-      ? t('runtime.settings.cliDetectedWithVersion', { version: runtime.cliVersion })
-      : t('runtime.settings.cliDetectedReady')
-    : runtime.nativeMessagingReady
-      ? t('runtime.settings.cliHostOnlineNoCmd')
-      : t('runtime.settings.cliHostOffline');
-
-  return {
-    bridgeRuntime: runtime,
-    mcpBridgeStatus: {
-      localServerEnabled: prev.mcpBridgeStatus.localServerEnabled,
-      nativeMessagingReady: runtime.nativeMessagingReady,
-      wsPort:
-        runtime.wsPort || prev.mcpBridgeStatus.wsPort || BRIDGE_DEFAULT_WS_PORT,
-      connectedClients: runtime.connectedClients.map((c) => c.clientName)
-    },
-    providers: prev.providers.map((prov) =>
-      prov.id === 'local-gemini-cli'
-        ? {
-            ...prov,
-            cliHostReady: cliReady,
-            cliAccountHint: cliHint
-          }
-        : prov
-    )
-  };
-}
-
 export function extractPersisted(state: SettingsStoreState): PersistedSettings {
   return {
     themeMode: state.themeMode,
     uiLanguage: state.uiLanguage,
     developerMode: Boolean(state.developerMode),
-    providers: state.providers.map((prov) =>
-      prov.id === 'local-gemini-cli' || prov.protocol === 'gemini-cli'
-        ? { ...prov, cliHostReady: false }
-        : prov
-    ),
+    providers: state.providers,
     agentConfig: state.agentConfig,
-    mcpBridgeStatus: {
-      localServerEnabled: state.mcpBridgeStatus.localServerEnabled,
-      nativeMessagingReady: false,
-      wsPort: state.mcpBridgeStatus.wsPort,
-      connectedClients: []
-    },
-    mcpServers: state.mcpServers,
     security: state.security,
     shortcuts: state.shortcuts,
     scheduledTasks: state.scheduledTasks,

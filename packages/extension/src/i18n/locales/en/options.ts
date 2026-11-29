@@ -7,7 +7,6 @@ export const options: WidenDict<typeof zhOptions> = {
     ariaLabel: 'Settings sections',
     models: 'Model Providers',
     routing: 'Models & Execution',
-    mcp: 'MCP Bridge',
     security: 'Security & Shortcuts'
   },
   models: {
@@ -21,7 +20,6 @@ export const options: WidenDict<typeof zhOptions> = {
       vertexAi: 'Vertex AI',
       openaiCompat: 'OpenAI Compatible',
       anthropicCompat: 'Anthropic Compatible',
-      geminiCli: 'Native Messaging',
       webSession: 'Web Session',
       custom: 'Custom'
     },
@@ -69,11 +67,7 @@ export const options: WidenDict<typeof zhOptions> = {
       statusOk: 'Connected · {ms} ms',
       statusError: 'Connection error',
       statusPending: 'Not tested',
-      cliReadyWithMs: 'Ready · {ms} ms',
-      cliReady: 'Ready',
-      cliDisconnected: 'Host disconnected',
-      keyAndFetchHint: 'Enter API key & fetch models first',
-      cliHostAndFetchHint: 'Connect host & fetch models first'
+      keyAndFetchHint: 'Enter API key & fetch models first'
     },
     auth: {
       sectionTitle: 'Authentication & Endpoint',
@@ -99,15 +93,6 @@ export const options: WidenDict<typeof zhOptions> = {
       authModeAria: 'Select Vertex auth mode',
       authModeAdcProxy: 'Local ADC Proxy',
       authModeBearerToken: 'Bearer Access Token'
-    },
-    cli: {
-      sectionTitle: 'Native Messaging Host',
-      defaultHint: 'Reuse your signed-in local Gemini CLI quota via Native Messaging',
-      retest: 'Retest',
-      probing: 'Probing...',
-      permissionHint: 'Native messaging permission is required once to connect local Gemini CLI.',
-      grantPermission: 'Grant permission',
-      granting: 'Granting...'
     },
     webBridge: {
       sectionTitle: 'Web Session Bridge',
@@ -203,8 +188,6 @@ export const options: WidenDict<typeof zhOptions> = {
       removedProvider: 'Provider deleted',
       providerEnabled: '{name} enabled',
       providerDisabled: '{name} disabled',
-      nativeGranted: 'Permission granted, connecting to local host',
-      nativeDenied: 'Native messaging permission not granted',
       pingOk: 'Connection succeeded: {ms} ms',
       pingFailed: 'Connection failed. Check your API key and network.',
       fetchedAdded: 'Fetched {total} models ({added} new, disabled by default)',

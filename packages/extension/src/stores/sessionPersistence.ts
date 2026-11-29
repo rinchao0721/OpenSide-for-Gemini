@@ -91,6 +91,10 @@ export function markInterruptedMessages(sessions: ChatSession[]): ChatSession[] 
 
 function sanitizeLoadedSession(raw: Partial<ChatSession>, index: number): ChatSession {
   const messages = Array.isArray(raw.messages) ? raw.messages : [];
+  const webBridgeConversationId =
+    typeof raw.webBridgeConversationId === 'string' && raw.webBridgeConversationId.trim()
+      ? raw.webBridgeConversationId.trim()
+      : undefined;
   return {
     id: typeof raw.id === 'string' && raw.id ? raw.id : `session-restored-${index}`,
     title: typeof raw.title === 'string' && raw.title ? raw.title : getT()('runtime.session.newChat'),
@@ -98,7 +102,8 @@ function sanitizeLoadedSession(raw: Partial<ChatSession>, index: number): ChatSe
     messages,
     groupId: typeof raw.groupId === 'number' ? raw.groupId : null,
     windowId: typeof raw.windowId === 'number' ? raw.windowId : null,
-    archived: Boolean(raw.archived)
+    archived: Boolean(raw.archived),
+    ...(webBridgeConversationId ? { webBridgeConversationId } : {})
   };
 }
 

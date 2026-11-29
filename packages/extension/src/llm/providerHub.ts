@@ -19,11 +19,6 @@ import {
   streamGeminiCompletion
 } from './providers/geminiProvider';
 import {
-  fetchGeminiCliModels,
-  pingGeminiCliProvider,
-  streamGeminiCliCompletion
-} from './providers/geminiCliProvider';
-import {
   fetchGeminiWebBridgeModels,
   pingGeminiWebBridgeProvider,
   streamGeminiWebBridgeCompletion
@@ -86,10 +81,6 @@ export function checkProviderCredentials(
       code: 'experimentalDisabled',
       providerName: provider.name
     };
-  }
-
-  if (provider.protocol === 'gemini-cli') {
-    return { ok: true };
   }
 
   if (provider.protocol === 'gemini-api') {
@@ -200,8 +191,6 @@ export async function streamCompletion(
       return streamOpenAiCompatCompletion(req, onEvent);
     case 'anthropic-compat':
       return streamAnthropicCompletion(req, onEvent);
-    case 'gemini-cli':
-      return streamGeminiCliCompletion(req, onEvent);
     case 'gemini-web-experimental':
       if (
         typeof __ENABLE_EXPERIMENTAL_WEB_BRIDGE__ !== 'undefined' &&
@@ -243,8 +232,6 @@ export async function pingProvider(
       return pingOpenAiCompatProvider(provider);
     case 'anthropic-compat':
       return pingAnthropicProvider(provider);
-    case 'gemini-cli':
-      return pingGeminiCliProvider(provider);
     case 'gemini-web-experimental':
       if (
         typeof __ENABLE_EXPERIMENTAL_WEB_BRIDGE__ !== 'undefined' &&
@@ -280,8 +267,6 @@ export async function fetchProviderModels(
       return fetchOpenAiCompatModels(provider);
     case 'anthropic-compat':
       return fetchAnthropicModels(provider);
-    case 'gemini-cli':
-      return fetchGeminiCliModels(provider);
     case 'gemini-web-experimental':
       if (
         typeof __ENABLE_EXPERIMENTAL_WEB_BRIDGE__ !== 'undefined' &&

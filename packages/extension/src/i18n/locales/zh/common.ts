@@ -28,7 +28,6 @@ export const common = {
   pageTitle: {
     sidepanel: 'OpenSide for Gemini',
     options: '设置 — OpenSide',
-    pairing: '连接外部 MCP 客户端 — OpenSide',
     blocked: '页面已被安全规则拦截 — OpenSide',
     gifViewer: '操作回放 — OpenSide'
   }

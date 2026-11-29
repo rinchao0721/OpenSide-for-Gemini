@@ -1,6 +1,6 @@
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import * as Tabs from '@radix-ui/react-tabs';
-import { Check, ChevronDown, Cpu, Languages, Moon, Plug, Route, Shield, Sun } from 'lucide-react';
+import { Check, ChevronDown, Cpu, Languages, Moon, Route, Shield, Sun } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { GeminiLogo } from '../components/GeminiLogo';
 import { M3Tooltip, M3TooltipProvider } from '../components/M3Tooltip';
@@ -10,12 +10,11 @@ import {
   type ThemeMode,
   type UiLanguagePreference
 } from '../stores/settingsStore';
-import { McpTab } from './tabs/McpTab';
 import { ModelsTab } from './tabs/ModelsTab';
 import { RoutingTab } from './tabs/RoutingTab';
 import { SecurityTab } from './tabs/SecurityTab';
 
-type OptionTabId = 'models' | 'routing' | 'mcp' | 'security';
+type OptionTabId = 'models' | 'routing' | 'security';
 
 const LANGUAGE_OPTIONS: UiLanguagePreference[] = ['system', 'zh', 'en'];
 const THEME_OPTIONS: Array<{ value: ThemeMode; labelKey: TranslationKey }> = [
@@ -33,7 +32,6 @@ export function OptionsApp() {
     if (
       tabParam === 'models' ||
       tabParam === 'routing' ||
-      tabParam === 'mcp' ||
       tabParam === 'security'
     ) {
       return tabParam;
@@ -74,7 +72,6 @@ export function OptionsApp() {
   const navItems: Array<{ id: OptionTabId; label: string; icon: typeof Cpu }> = [
     { id: 'models', label: t('options.nav.models'), icon: Cpu },
     { id: 'routing', label: t('options.nav.routing'), icon: Route },
-    { id: 'mcp', label: t('options.nav.mcp'), icon: Plug },
     { id: 'security', label: t('options.nav.security'), icon: Shield }
   ];
 
@@ -320,13 +317,6 @@ export function OptionsApp() {
               className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden outline-none data-[state=inactive]:hidden"
             >
               <RoutingTab onNotify={notify} />
-            </Tabs.Content>
-
-            <Tabs.Content
-              value="mcp"
-              className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden outline-none data-[state=inactive]:hidden"
-            >
-              <McpTab onNotify={notify} />
             </Tabs.Content>
 
             <Tabs.Content

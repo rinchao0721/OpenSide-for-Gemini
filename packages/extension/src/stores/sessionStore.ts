@@ -164,6 +164,21 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
       schedulePersist
     });
 
+  const isSessionRunning = (targetSessionId: string): boolean => {
+    const state = get();
+    if (!state.agentRunning) return false;
+    return state.runningSessionId === null || state.runningSessionId === targetSessionId;
+  };
+
+  const releaseIdleSessionEphemeralTabs = (targetSessionId?: string | null): void => {
+    if (!targetSessionId || targetSessionId === DRAFT_SESSION_ID) return;
+    if (isSessionRunning(targetSessionId)) return;
+    postLifecyclePortMessage({
+      type: 'SIDEPANEL_RELEASE_EPHEMERAL_TAB',
+      sessionId: targetSessionId
+    });
+  };
+
   return {
     sessions: createInitialSessions(),
     activeSessionId: 'session-default',
@@ -268,6 +283,15 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
         });
       }
 
+      for (const matchedId of matchedIds) {
+        if (matchedId !== DRAFT_SESSION_ID) {
+          postLifecyclePortMessage({
+            type: 'SIDEPANEL_RELEASE_EPHEMERAL_TAB',
+            sessionId: matchedId
+          });
+        }
+      }
+
       set((s) => ({
         sessions: s.sessions.map((sess) =>
           matchedIds.includes(sess.id)
@@ -288,11 +312,17 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
     },
 
     selectSession: (sessionId) => {
+      const prevSessionId = get().activeSessionId;
+      if (prevSessionId && prevSessionId !== sessionId) {
+        releaseIdleSessionEphemeralTabs(prevSessionId);
+      }
       // 运行中切换查看其它会话不得中止原任务，仅切换视图
       set({ activeSessionId: sessionId });
     },
 
     createNewSession: () => {
+      const prevSessionId = get().activeSessionId;
+      releaseIdleSessionEphemeralTabs(prevSessionId);
       const newId = `session-${Date.now().toString(36)}`;
       const newSession: ChatSession = {
         id: newId,
@@ -313,6 +343,12 @@ export const useSessionStore = create<SessionStoreState>((set, get) => {
     deleteSession: (sessionId) => {
       if (get().runningSessionId === sessionId) {
         get().stopAgentRun(getT()('runtime.session.abortedBySessionDelete'));
+      }
+      if (sessionId && sessionId !== DRAFT_SESSION_ID) {
+        postLifecyclePortMessage({
+          type: 'SIDEPANEL_RELEASE_EPHEMERAL_TAB',
+          sessionId
+        });
       }
       set((s) => {
         const remaining = s.sessions.filter((sess) => sess.id !== sessionId);

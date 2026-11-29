@@ -50,29 +50,6 @@ export function SidepanelHeader({
   const uiLanguage = useSettingsStore((s) => s.uiLanguage);
   const setUiLanguage = useSettingsStore((s) => s.setUiLanguage);
   const developerMode = useSettingsStore((s) => s.developerMode);
-  const bridgeRuntime = useSettingsStore((s) => s.bridgeRuntime);
-
-  const clientCount = bridgeRuntime.connectedClients.length;
-  const mcpStatusText =
-    !bridgeRuntime.nativePermissionGranted && !bridgeRuntime.nativeMessagingReady
-      ? t('sidepanel.header.mcpNotEnabled')
-      : !bridgeRuntime.nativeMessagingReady
-        ? t('sidepanel.header.mcpDisconnected')
-        : !bridgeRuntime.wsListening
-          ? t('sidepanel.header.mcpHostOnline')
-          : clientCount > 0
-            ? t('sidepanel.header.mcpConnectedCount', { n: clientCount })
-            : t('sidepanel.header.mcpListening');
-
-  const showMcpShortText =
-    bridgeRuntime.nativePermissionGranted && !bridgeRuntime.nativeMessagingReady;
-
-  const mcpDotColor =
-    bridgeRuntime.nativeMessagingReady && bridgeRuntime.wsListening
-      ? 'var(--m3-ok)'
-      : bridgeRuntime.nativeMessagingReady
-        ? 'var(--m3-primary)'
-        : 'var(--m3-text-3)';
 
   const sessions = useSessionStore((s) => s.sessions);
   const activeSessionId = useSessionStore((s) => s.activeSessionId);
@@ -114,25 +91,6 @@ export function SidepanelHeader({
         <span className="text-[14px] font-semibold text-[var(--m3-text)]">
           {t('common.appName')}
         </span>
-
-        <M3Tooltip label={t('sidepanel.header.mcpTooltip', { status: mcpStatusText })}>
-          <button
-            type="button"
-            onClick={() => openExtensionOptionsPage('mcp')}
-            aria-label={t('sidepanel.header.mcpTooltip', { status: mcpStatusText })}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border-0 bg-transparent px-1.5 py-1 text-[11px] font-medium text-[var(--m3-text-2)] transition-colors hover:bg-[var(--m3-surface-high)]"
-          >
-            <span
-              className="h-1.5 w-1.5 shrink-0 rounded-full"
-              style={{ backgroundColor: mcpDotColor }}
-            />
-            {showMcpShortText ? (
-              <span className="whitespace-nowrap">
-                {t('sidepanel.header.mcpDisconnectedShort')}
-              </span>
-            ) : null}
-          </button>
-        </M3Tooltip>
       </div>
 
       <div className="flex shrink-0 items-center gap-0.5">

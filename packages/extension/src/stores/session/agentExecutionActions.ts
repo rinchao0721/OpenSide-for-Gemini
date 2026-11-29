@@ -341,6 +341,7 @@ export function createAgentExecutionActions(params: {
             shortcuts: settings.shortcuts
           },
           sessionId,
+          webConversationId: currentSession?.webBridgeConversationId,
           tabId: targetTabId,
           executeTool: (req) => executeEngineTool(req),
           onAllowDomain: async (domain) => {
@@ -357,6 +358,32 @@ export function createAgentExecutionActions(params: {
             signal: controller.signal,
             set,
             updateMessageById,
+            onWebConversationId: (conversationId) => {
+              const normalized = conversationId.trim();
+              if (!normalized) return;
+              set((state) => ({
+                sessions: state.sessions.map((sess) =>
+                  sess.id === sessionId
+                    ? {
+                        ...sess,
+                        webBridgeConversationId: normalized,
+                        updatedAt: Date.now()
+                      }
+                    : sess
+                )
+              }));
+              schedulePersist();
+            },
+            onEphemeralTabCreated: (tabId) => {
+              if (typeof tabId !== 'number' || !Number.isInteger(tabId) || tabId < 0) {
+                return;
+              }
+              postLifecyclePortMessage({
+                type: 'SIDEPANEL_TRACK_EPHEMERAL_TAB',
+                sessionId,
+                tabId
+              });
+            },
             onRegisterPlanResolver: (resolver) => {
               pendingPlanResolver = resolver;
             },

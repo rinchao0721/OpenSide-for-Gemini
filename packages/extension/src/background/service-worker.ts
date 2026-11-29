@@ -1,8 +1,5 @@
 import {
-  BRIDGE_CLI_PORT_NAME,
   type ActiveTabInfo,
-  type BridgeCliPortRequest,
-  type BridgeCliPortResponse,
   type EngineRuntimeStatus,
   type ExtensionRuntimeMessage
 } from '@gemini-chrome/shared';
@@ -18,16 +15,17 @@ import {
 import type { SecurityConfig } from '@gemini-chrome/shared';
 import { formatTabGroupTitle, tabGroupManager } from '../engine/tabGroupManager';
 import { toolRegistry } from '../engine/toolRegistry';
-import { registerLocalCliBridgeAdapter } from '../llm/providers/geminiCliProvider';
 import { getT, initBackgroundLocale } from '../i18n/runtimeLocale';
 import { authorizeRuntimeMessage } from './messageSecurity';
-import {
-  MCP_PERMISSION_NOTIFICATION_PREFIX,
-  nativeBridgeClient
-} from './nativeBridgeClient';
 import { schedulerManager } from './schedulerManager';
 import { SidePanelScope } from './sidePanelScope';
-import { attachSidepanelLifecyclePort, createDefaultLifecycleDeps, trackSessionTabForLifecycle } from './sidepanelLifecycle';
+import {
+  attachSidepanelLifecyclePort,
+  createDefaultLifecycleDeps,
+  forgetEphemeralTab,
+  releaseEphemeralTabsForSession,
+  trackSessionTabForLifecycle
+} from './sidepanelLifecycle';
 import { workflowRecorderManager } from './workflowRecorderManager';
 
 function isInjectableUrl(url?: string, security?: SecurityConfig): boolean {
@@ -110,19 +108,9 @@ function buildEngineStatus(): EngineRuntimeStatus {
   };
 }
 
-let bridgeConnectAttempted = false;
-
-function ensureBridgeConnectOnce(): void {
-  if (bridgeConnectAttempted) return;
-  bridgeConnectAttempted = true;
-  void nativeBridgeClient.syncPermissionAndConnect(true);
-}
-
 function initBackgroundEngine(): void {
   cdpManager.init();
   void offscreenManager.ensureOffscreenDocument();
-  bridgeConnectAttempted = true;
-  void nativeBridgeClient.syncPermissionAndConnect(true);
   void schedulerManager.syncAllAlarms();
 }
 
@@ -135,55 +123,18 @@ tabGroupManager.setTabGroupedListener((tabId) => sidePanelScope.markTabGrouped(t
 // Service Worker 每次唤醒都重放一次，保证全局禁用与按标签启用状态一致
 void sidePanelScope.init();
 
-// 注册 Service Worker 本地 CLI 直连适配器，支持定时任务后台免 Port 运行 local-gemini-cli
 void initBackgroundLocale({ mirror: true });
-registerLocalCliBridgeAdapter({
-  startCliRun: (req, onEvent) => {
-    ensureBridgeConnectOnce();
-    nativeBridgeClient.startCliRun(req, onEvent);
-  },
-  abortCliRun: (runId) => {
-    nativeBridgeClient.abortCliRun(runId);
-  },
-  pingCli: () => {
-    ensureBridgeConnectOnce();
-    return nativeBridgeClient.pingCli();
-  }
-});
 
-// 顶层同步注册调试器、可选权限变更、定时闹钟与系统通知监听，确保 MV3 冷启动唤醒首拍即捕获事件
+// 顶层同步注册调试器、定时闹钟与系统通知监听，确保 MV3 冷启动唤醒首拍即捕获事件
 cdpManager.init();
-
-chrome.permissions?.onAdded?.addListener((permissions) => {
-  if (permissions.permissions?.includes('nativeMessaging')) {
-    bridgeConnectAttempted = true;
-    void nativeBridgeClient.syncPermissionAndConnect(true);
-  }
-});
-
-chrome.permissions?.onRemoved?.addListener((permissions) => {
-  if (permissions.permissions?.includes('nativeMessaging')) {
-    void nativeBridgeClient.syncPermissionAndConnect(false);
-  }
-});
 
 chrome.alarms?.onAlarm?.addListener((alarm) => {
   void schedulerManager.handleAlarm(alarm);
 });
 
 chrome.notifications?.onClicked?.addListener((notificationId) => {
-  if (notificationId.startsWith(MCP_PERMISSION_NOTIFICATION_PREFIX)) {
-    void nativeBridgeClient.handleNotificationClicked(notificationId);
-    return;
-  }
   void schedulerManager.handleNotificationClicked(notificationId);
 });
-
-chrome.notifications?.onButtonClicked?.addListener(
-  (notificationId, buttonIndex) => {
-    nativeBridgeClient.handleNotificationButtonClicked(notificationId, buttonIndex);
-  }
-);
 
 chrome.runtime.onInstalled.addListener(() => {
   void sidePanelScope.init();
@@ -207,6 +158,7 @@ chrome.runtime.onStartup?.addListener(() => {
 chrome.tabs?.onRemoved?.addListener((tabId) => {
   cdpManager.cleanupTab(tabId);
   sidePanelScope.forgetTab(tabId);
+  forgetEphemeralTab(tabId);
 });
 
 chrome.tabs?.onCreated?.addListener((tab) => {
@@ -226,6 +178,10 @@ chrome.tabGroups?.onRemoved?.addListener((group) => {
   const removedSessionId = tabGroupManager.handleGroupRemoved(group.id);
   if (removedSessionId) {
     toolRegistry.abortSession(removedSessionId);
+    void releaseEphemeralTabsForSession(
+      removedSessionId,
+      sidepanelLifecycleDeps.removeTab
+    );
   }
   chrome.runtime
     .sendMessage({
@@ -263,67 +219,7 @@ const sidepanelLifecycleDeps = createDefaultLifecycleDeps((tabId) =>
 );
 
 chrome.runtime.onConnect?.addListener((port) => {
-  if (attachSidepanelLifecyclePort(port, sidepanelLifecycleDeps)) {
-    return;
-  }
-  if (port.name !== BRIDGE_CLI_PORT_NAME) {
-    return;
-  }
-
-  const activeRunIds = new Set<string>();
-  let portDisconnected = false;
-
-  const postToPort = (payload: BridgeCliPortResponse) => {
-    if (portDisconnected) return;
-    try {
-      port.postMessage(payload);
-    } catch {
-      // 忽略端口已关闭导致的发送异常
-    }
-  };
-
-  const unsubscribeState = nativeBridgeClient.addStateListener((state) => {
-    postToPort({ type: 'BRIDGE_STATE_EVENT', state });
-  });
-
-  port.onMessage.addListener((raw: unknown) => {
-    if (!raw || typeof raw !== 'object') return;
-    const msg = raw as BridgeCliPortRequest;
-
-    if (msg.type === 'CLI_RUN_START') {
-      bridgeConnectAttempted = true;
-      activeRunIds.add(msg.runId);
-      nativeBridgeClient.startCliRun(
-        {
-          runId: msg.runId,
-          modelId: msg.modelId,
-          prompt: msg.prompt,
-          systemPrompt: msg.systemPrompt
-        },
-        (event) => {
-          postToPort({ type: 'CLI_STREAM_EVENT', event });
-          if (event.kind === 'done' || event.kind === 'error') {
-            activeRunIds.delete(msg.runId);
-          }
-        }
-      );
-      return;
-    }
-
-    if (msg.type === 'CLI_RUN_ABORT') {
-      activeRunIds.delete(msg.runId);
-      nativeBridgeClient.abortCliRun(msg.runId);
-    }
-  });
-
-  port.onDisconnect.addListener(() => {
-    portDisconnected = true;
-    unsubscribeState();
-    for (const runId of activeRunIds) {
-      nativeBridgeClient.abortCliRun(runId);
-    }
-    activeRunIds.clear();
-  });
+  attachSidepanelLifecyclePort(port, sidepanelLifecycleDeps);
 });
 
 chrome.commands?.onCommand.addListener((command, commandTab) => {
@@ -442,20 +338,8 @@ chrome.runtime.onMessage.addListener(
 
     if (message.type === 'ENGINE_LIST_TOOLS') {
       const builtInTools = toolRegistry.listToolDefinitions();
-      if (!nativeBridgeClient.isConnected()) {
-        sendResponse({ ok: true, tools: builtInTools });
-        return false;
-      }
-      void nativeBridgeClient
-        .getCachedExternalToolsAsDefinitions()
-        .then((externalTools) =>
-          sendResponse({
-            ok: true,
-            tools: [...builtInTools, ...externalTools]
-          })
-        )
-        .catch(() => sendResponse({ ok: true, tools: builtInTools }));
-      return true;
+      sendResponse({ ok: true, tools: builtInTools });
+      return false;
     }
 
     if (message.type === 'ENGINE_GET_STATUS') {
@@ -481,22 +365,6 @@ chrome.runtime.onMessage.addListener(
 
     if (message.type === 'ENGINE_EXECUTE_TOOL') {
       void offscreenManager.ensureOffscreenDocument();
-      const toolName = String(message.request?.toolName ?? '');
-      if (toolName.startsWith('mcp__')) {
-        void nativeBridgeClient
-          .executeNamespacedMcpTool(message.request)
-          .then((result) => sendResponse(result))
-          .catch((err) =>
-            sendResponse({
-              ok: false,
-              toolName: message.request?.toolName ?? 'computer',
-              durationMs: 0,
-              errorCode: 'UNKNOWN',
-              error: err instanceof Error ? err.message : String(err)
-            })
-          );
-        return true;
-      }
       void toolRegistry
         .executeTool(message.request)
         .then((result) => {
@@ -605,164 +473,6 @@ chrome.runtime.onMessage.addListener(
         .then((res) => sendResponse(res))
         .catch((err) =>
           sendResponse({
-            ok: false,
-            error: err instanceof Error ? err.message : String(err)
-          })
-        );
-      return true;
-    }
-
-    if (message.type === 'BRIDGE_GET_STATUS') {
-      bridgeConnectAttempted = true;
-      void nativeBridgeClient
-        .syncPermissionAndConnect(true)
-        .then((state) => sendResponse(state))
-        .catch(() => sendResponse(nativeBridgeClient.getRuntimeState()));
-      return true;
-    }
-
-    if (message.type === 'BRIDGE_RECONNECT') {
-      bridgeConnectAttempted = true;
-      void nativeBridgeClient
-        .reconnect()
-        .then((state) => sendResponse(state))
-        .catch(() => sendResponse(nativeBridgeClient.getRuntimeState()));
-      return true;
-    }
-
-    if (message.type === 'BRIDGE_UPDATE_CONFIG') {
-      ensureBridgeConnectOnce();
-      const ok = nativeBridgeClient.updateConfig(
-        message.wsPort,
-        message.localServerEnabled
-      );
-      sendResponse({ ok });
-      return false;
-    }
-
-    if (message.type === 'BRIDGE_GET_PAIRING_INFO') {
-      const pairing = nativeBridgeClient.getPairingInfo(message.requestId);
-      // 配对码只能由用户从客户端终端手动转录，绝不下发给页面
-      sendResponse({
-        ok: true,
-        pairing: pairing ? { ...pairing, pairCode: '' } : null
-      });
-      return false;
-    }
-
-    if (message.type === 'BRIDGE_PAIRING_DECISION') {
-      const ok = nativeBridgeClient.resolvePairingDecision(
-        message.requestId,
-        message.approved,
-        message.pairCode
-      );
-      if (ok) {
-        sendResponse({ ok: true });
-      } else if (
-        nativeBridgeClient.wasPairingRejectedForAttempts(message.requestId)
-      ) {
-        sendResponse({
-          ok: false,
-          locked: true,
-          error: getT()('runtime.background.pairingLocked')
-        });
-      } else {
-        sendResponse({
-          ok: false,
-          error: message.approved
-            ? getT()('runtime.background.pairingCodeInvalid')
-            : getT()('runtime.background.pairingHostDisconnected')
-        });
-      }
-      return false;
-    }
-
-    if (message.type === 'BRIDGE_REVOKE_CLIENT') {
-      const ok = nativeBridgeClient.revokeClient(message.clientId);
-      sendResponse({ ok });
-      return false;
-    }
-
-    if (message.type === 'BRIDGE_CLI_PING') {
-      bridgeConnectAttempted = true;
-      void nativeBridgeClient
-        .pingCli()
-        .then((res) => sendResponse(res))
-        .catch((err) =>
-          sendResponse({
-            type: 'CLI_PING_RESULT',
-            requestId: '',
-            installed: false,
-            latencyMs: 0,
-            error: err instanceof Error ? err.message : String(err)
-          })
-        );
-      return true;
-    }
-
-    if (message.type === 'BRIDGE_EXTERNAL_MCP_PING') {
-      bridgeConnectAttempted = true;
-      void nativeBridgeClient
-        .pingExternalMcp(message.server)
-        .then((res) => sendResponse(res))
-        .catch((err) =>
-          sendResponse({
-            type: 'EXTERNAL_MCP_PING_RESULT',
-            requestId: '',
-            ok: false,
-            latencyMs: 0,
-            toolCount: 0,
-            error: err instanceof Error ? err.message : String(err)
-          })
-        );
-      return true;
-    }
-
-    if (message.type === 'BRIDGE_EXTERNAL_MCP_LIST_TOOLS') {
-      bridgeConnectAttempted = true;
-      void nativeBridgeClient
-        .listExternalMcpTools(message.servers)
-        .then((res) => sendResponse(res))
-        .catch((err) =>
-          sendResponse({
-            type: 'EXTERNAL_MCP_TOOLS_RESULT',
-            requestId: '',
-            ok: false,
-            tools: [],
-            errors: {
-              bridge: err instanceof Error ? err.message : String(err)
-            }
-          })
-        );
-      return true;
-    }
-
-    if (message.type === 'MCP_PERMISSION_DECISION') {
-      const handled = nativeBridgeClient.resolveMcpPermissionDecision(
-        message.requestId,
-        message.decision
-      );
-      sendResponse({ ok: handled });
-      return false;
-    }
-
-    if (message.type === 'GET_PENDING_MCP_PERMISSIONS') {
-      sendResponse({
-        ok: true,
-        items: nativeBridgeClient.getPendingMcpPermissions()
-      });
-      return false;
-    }
-
-    if (message.type === 'BRIDGE_EXTERNAL_MCP_CALL_TOOL') {
-      bridgeConnectAttempted = true;
-      void nativeBridgeClient
-        .callExternalMcpTool(message.server, message.toolName, message.args)
-        .then((res) => sendResponse(res))
-        .catch((err) =>
-          sendResponse({
-            type: 'EXTERNAL_MCP_CALL_RESULT',
-            requestId: '',
             ok: false,
             error: err instanceof Error ? err.message : String(err)
           })

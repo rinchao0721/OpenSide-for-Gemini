@@ -3,9 +3,6 @@ import { contentIndicator } from './contentIndicator';
 export const runtime = {
   background: {
     invalidSender: '非法消息来源',
-    pairingLocked: '配对码错误次数过多，本次配对已拒绝',
-    pairingCodeInvalid: '配对码校验失败或请求已失效，请核对终端显示的配对码',
-    pairingHostDisconnected: '未连接到本地桥接宿主或配对请求已失效',
     noActiveTab: '未找到可用的活动标签页',
     scheduler: {
       audioUnsupported: '当前运行环境不支持音频播放通道',
@@ -32,33 +29,13 @@ export const runtime = {
       injectFailed: '注入页面录制脚本失败：{error}',
       stoppedRestricted: '页面已跳转至受限协议页，已安全停止录制',
       stoppedBlocked: '页面进入高危黑名单 ({rule})，已安全停止录制'
-    },
-    bridge: {
-      missingNativePermission: '尚未授予本机通信权限（nativeMessaging），请在配置中心授权后使用。',
-      connectFailed: '无法连接本地 Native Messaging 宿主',
-      hostNotInstalled: '本地 Native Messaging 宿主未安装或连接已断开',
-      hostNotConnected: '本地 Native Messaging 宿主未安装或未连接',
-      mcpHostDisconnected: '本地 MCP 桥接宿主未连接，无法执行外部 MCP 工具',
-      mcpBridgeOffline: '本地 MCP 桥接宿主未连接',
-      sendFrameFailed: '发送 Native Messaging 帧失败',
-      hostDisconnected: '本地 Native Messaging 宿主连接已断开',
-      cliHostNotConnected: '本地 Native Messaging 宿主未连接，请先运行宿主安装脚本并重载扩展',
-      cliHostUnexpectedDisconnect: '本地 Native Messaging 宿主意外断开，CLI 执行已终止',
-      cliStartFailed: '向本地宿主发送 CLI 启动指令失败',
-      rpcTimeout: '本地桥接请求超时 ({requestId})',
-      rpcUnavailable: '本地 Native Messaging 宿主连接不可用',
-      permissionDeniedOrTimeout: '用户拒绝了本次外部操作授权，或授权请求已超时'
     }
   },
   notifications: {
     schedulerReminderTitle: '定时任务提醒：{title}',
     schedulerFailedTitle: '定时任务执行失败：{title}',
     schedulerStoppedTitle: '定时任务已停止：{title}',
-    schedulerCompletedTitle: '定时任务已完成：{title}',
-    mcpPermissionTitle: '外部客户端请求操作授权',
-    mcpPermissionBody: '{clientName} 请求在 {domain} 执行「{actionLabel}」（{targetLabel}）',
-    mcpPermissionAllowOnce: '允许一次',
-    mcpPermissionReject: '拒绝'
+    schedulerCompletedTitle: '定时任务已完成：{title}'
   },
   content: {
     indicator: contentIndicator
@@ -120,19 +97,12 @@ export const runtime = {
     previewOmitted: '[预览图已省略]'
   },
   settings: {
-    invalidWsPort: '端口号须为 1024 至 65535 之间的整数',
-    mcpServerNotFound: '未找到指定的 MCP 服务',
-    mcpConnectFailed: '连接失败',
     customProviderName: '自定义',
     providerNotFound: '未找到指定服务商',
     fetchModelsFailed: '拉取模型列表失败',
     taskNotRunYet: '尚未执行',
     justNow: '刚刚',
-    unnamedTask: '未命名定时任务',
-    cliDetectedWithVersion: '已检测到本机 Gemini CLI ({version})',
-    cliDetectedReady: '已检测到本机 Gemini CLI，可直接调用',
-    cliHostOnlineNoCmd: '本地宿主已在线，未检测到本机 gemini 命令',
-    cliHostOffline: '未连接本地宿主，请先安装并连接 Native Messaging Host'
+    unnamedTask: '未命名定时任务'
   },
   chrome: {
     previewPageTitle: '当前浏览页面（预览模式）',
@@ -140,28 +110,11 @@ export const runtime = {
     previewNeedExtensionForTools: '当前处于普通网页预览环境，请在 Chrome 中加载扩展后再实机执行引擎工具。',
     previewNoDebugger: '当前处于普通网页预览环境，无法操作 Chrome Debugger。',
     previewNeedExtensionPermission: '当前处于普通网页预览环境，请在 Chrome 扩展中授权。',
-    requestNativePermissionFailed: '申请本机通信权限失败',
-    previewNoHostConnect: '当前处于普通网页预览环境，无法连接本地宿主。',
-    previewNoHostConfig: '当前处于普通网页预览环境，无法更新本地宿主配置。',
-    previewNoPairingRead: '当前处于普通网页预览环境，无法读取配对请求。',
-    previewNoPairingSubmit: '当前处于普通网页预览环境，无法提交配对决定。',
-    previewNoRevokeClient: '当前处于普通网页预览环境，无法断开客户端连接。',
-    previewNoExternalMcpPing: '当前处于普通网页预览环境，无法测活外部 MCP 服务。',
     previewNoWorkflowStart: '当前处于普通网页预览环境，请在 Chrome 扩展中启动工作流录制。',
     previewNoWorkflowStop: '当前处于普通网页预览环境，无法停止工作流录制。',
     previewNoGifExport: '当前处于普通网页预览环境，请在 Chrome 扩展中生成并查看回放 GIF。',
     previewNoScheduleRun: '当前处于普通网页预览环境，无法在后台试跑定时任务。',
     previewNoSoundTest: '当前处于普通网页预览环境，无法播放扩展提示音。'
-  },
-  mcpJson: {
-    invalidSyntax: 'JSON 语法有误，请检查引号、逗号或括号匹配',
-    missingRootObject: '根节点必须包含 mcpServers 对象',
-    invalidServersField: 'mcpServers 字段必须为键值对象',
-    emptyServerKey: '存在空名称的 MCP Server 键名',
-    serverConfigNotObject: '服务器 "{key}" 配置必须为对象',
-    stdioMissingCommand: 'stdio 服务器 "{key}" 缺少有效的 command 字段',
-    remoteMissingUrl: '远程服务器 "{key}" 缺少有效的 url 字段',
-    invalidEnvObject: '服务器 "{key}" 的 env 必须为字符串键值对象'
   },
   speech: {
     notAllowed: '未授予麦克风权限，请在浏览器地址栏或扩展设置中允许使用麦克风。',

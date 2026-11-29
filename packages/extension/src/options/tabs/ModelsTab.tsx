@@ -5,7 +5,6 @@ import {
   type ProviderPreset
 } from '@gemini-chrome/shared';
 import { useT } from '../../i18n';
-import { requestNativeMessagingPermission } from '../../lib/chrome';
 import { isLocalhostUrl } from '../../llm/providers/shared';
 import {
   useSettingsStore,
@@ -23,9 +22,6 @@ import { ProviderSidebar } from './models/ProviderSidebar';
 export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
   const { t } = useT();
   const providers = useSettingsStore((s) => s.providers);
-  const bridgeRuntime = useSettingsStore((s) => s.bridgeRuntime);
-  const refreshBridgeStatus = useSettingsStore((s) => s.refreshBridgeStatus);
-  const reconnectBridge = useSettingsStore((s) => s.reconnectBridge);
   const addPresetProvider = useSettingsStore((s) => s.addPresetProvider);
   const addCustomProvider = useSettingsStore((s) => s.addCustomProvider);
   const updateProvider = useSettingsStore((s) => s.updateProvider);
@@ -77,7 +73,6 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
 
   const [pinging, setPinging] = useState(false);
   const [fetching, setFetching] = useState(false);
-  const [grantingPermission, setGrantingPermission] = useState(false);
   const [pingFeedback, setPingFeedback] = useState<{
     ok: boolean;
     text: string;
@@ -188,23 +183,6 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
         protocol: getProtocolLabel(t, customProtocol)
       })
     );
-  };
-
-  const handleGrantNativePermission = async () => {
-    if (grantingPermission) return;
-    setGrantingPermission(true);
-    try {
-      const res = await requestNativeMessagingPermission();
-      if (res.granted) {
-        await refreshBridgeStatus();
-        await reconnectBridge();
-        onNotify(t('options.models.notify.nativeGranted'));
-      } else {
-        onNotify(res.error || t('options.models.notify.nativeDenied'));
-      }
-    } finally {
-      setGrantingPermission(false);
-    }
   };
 
   const handlePing = async (providerId: string) => {
@@ -364,11 +342,8 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
             supportsEmptyKeyHint={supportsEmptyKeyHint}
             pinging={pinging}
             pingFeedback={pingFeedback}
-            nativePermissionGranted={Boolean(bridgeRuntime.nativePermissionGranted)}
-            grantingPermission={grantingPermission}
             onUpdateProvider={updateProvider}
             onPing={(id) => void handlePing(id)}
-            onGrantNativePermission={() => void handleGrantNativePermission()}
           />
 
           <ModelListSection
@@ -428,7 +403,6 @@ export function ModelsTab({ onNotify }: { onNotify: (msg: string) => void }) {
           onOpenChange={(open) => {
             if (!open) setEditingModelId(null);
           }}
-          protocol={selectedProvider.protocol}
           model={editingModel}
           onSave={(modelId, patch) => {
             updateModelConfig(selectedProvider.id, modelId, patch);

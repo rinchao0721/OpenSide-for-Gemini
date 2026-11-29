@@ -376,17 +376,6 @@ describe('providers & providerHub', () => {
     const okOpenAiPing = await pingProvider(OPENAI_PROVIDER);
     expect(okOpenAiPing.ok).toBe(true);
 
-    // 未激活协议返回自然中文提示
-    const cliPing = await pingProvider({
-      id: 'cli',
-      name: 'CLI',
-      protocol: 'gemini-cli',
-      enabled: true,
-      models: []
-    });
-    expect(cliPing.ok).toBe(false);
-    expect(cliPing.error).toContain('本地 Gemini CLI 桥接');
-
     const webProviderDisabledBuild: ProviderConfig = {
       id: 'web',
       name: 'Web',

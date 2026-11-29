@@ -3,9 +3,6 @@ import {
   resolveModelMeta,
   type AgentConfig,
   type AutoApprovePolicy,
-  type BridgeRuntimeState,
-  type McpBridgeStatus,
-  type McpServerEntry,
   type ModelCapability,
   type ModelDescriptor,
   type ModelMeta,
@@ -43,8 +40,6 @@ export interface PersistedSettings {
   developerMode: boolean;
   providers: ProviderConfig[];
   agentConfig: AgentConfig;
-  mcpBridgeStatus: McpBridgeStatus;
-  mcpServers: McpServerEntry[];
   security: SecurityConfig;
   shortcuts: ShortcutItem[];
   scheduledTasks: ScheduledTaskItem[];
@@ -135,25 +130,6 @@ export interface SettingsStoreState extends PersistedSettings {
     key: keyof AutoApprovePolicy,
     value: boolean
   ) => void;
-
-  // MCP 桥接配置与实时状态
-  bridgeRuntime: BridgeRuntimeState;
-  mcpServerErrors: Record<string, string>;
-  refreshBridgeStatus: () => Promise<BridgeRuntimeState>;
-  reconnectBridge: () => Promise<BridgeRuntimeState>;
-  setLocalMcpServerEnabled: (enabled: boolean) => Promise<{ ok: boolean; error?: string }>;
-  setBridgeWsPort: (wsPort: number) => Promise<{ ok: boolean; error?: string }>;
-  revokeBridgeClient: (clientId: string) => Promise<{ ok: boolean; error?: string }>;
-  toggleMcpServer: (serverId: string) => void;
-  removeMcpServer: (serverId: string) => void;
-  pingMcpServer: (serverId: string) => Promise<{
-    ok: boolean;
-    latencyMs: number;
-    toolCount?: number;
-    error?: string;
-  }>;
-  replaceMcpServers: (servers: McpServerEntry[]) => void;
-  addMcpServer: (entry: McpServerEntry) => void;
 
   // 安全策略与快捷指令
   addBlockedDomain: (pattern: string) => void;

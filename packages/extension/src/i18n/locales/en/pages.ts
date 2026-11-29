@@ -2,28 +2,6 @@ import type { WidenDict } from '../../types';
 import type { pages as zhPages } from '../zh/pages';
 
 export const pages: WidenDict<typeof zhPages> = {
-  pairing: {
-    title: 'MCP client pairing request',
-    subtitle: 'A local app wants to control the browser',
-    codePrompt: "Enter the pairing code shown in your MCP client's terminal",
-    codePlaceholder: 'e.g. GMC-1234',
-    clientLabel: 'Client',
-    unnamedClient: 'Unnamed client',
-    endpointLabel: 'Endpoint',
-    securityNote: 'Once approved, the client can only access controlled tabs. Blocklist and click approvals still apply.',
-    reject: 'Reject',
-    approve: 'Approve',
-    verifying: 'Verifying...',
-    submitting: 'Submitting...',
-    approvedMessage: 'Pairing approved. You can return to your client.',
-    rejectedMessage: 'Connection rejected. No browser access was granted.',
-    errors: {
-      expiredOrMissing: 'Pairing request expired or not found. Please retry from your client.',
-      missingRequestId: 'Missing pairing request ID.',
-      missingCode: "Enter the pairing code shown in your MCP client's terminal.",
-      submitFailed: 'Failed to submit pairing decision. Check host connection.'
-    }
-  },
   blocked: {
     title: 'This site is blocked by security rules',
     description: 'OpenSide will not read, capture, or act on this page.',

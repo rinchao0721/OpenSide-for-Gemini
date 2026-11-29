@@ -17,7 +17,6 @@ export default defineConfig({
       input: {
         sidepanel: resolve(__dirname, 'sidepanel.html'),
         options: resolve(__dirname, 'options.html'),
-        pairing: resolve(__dirname, 'pairing.html'),
         blocked: resolve(__dirname, 'blocked.html'),
         offscreen: resolve(__dirname, 'offscreen.html'),
         gif_viewer: resolve(__dirname, 'gif_viewer.html')

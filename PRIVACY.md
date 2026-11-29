@@ -24,11 +24,7 @@ All persistent extension data is stored exclusively on your device via Chrome's 
 - **High-Risk Domain Hard Blocking**: Restricted browser schemes (`chrome://`, `chrome-extension://`, `edge://`, `about:`) and configurable sensitive domain patterns (such as banking, payment, and password-manager sites) are blocked by default.
 - **Automatic Field Redaction**: Before capturing accessibility trees or screenshots on web pages, sensitive input fields (`password` inputs and token/secret fields) are masked locally whenever sensitive field redaction is enabled (on by default).
 
-### 5. Optional Native Messaging & Local MCP Bridge
-- The `nativeMessaging` permission is declared under `optional_permissions` and is **never requested during installation**.
-- Only if you explicitly grant this permission in the Options page to connect local developer tools (such as local Gemini CLI or local MCP servers via `@gemini-chrome/mcp-bridge`), the extension communicates strictly over Chrome Native Messaging and the local loopback interface (`127.0.0.1`) with explicit 6-character pairing approval.
-
-### 6. Data Deletion & User Control
+### 5. Data Deletion & User Control
 You can inspect, edit, or delete API keys, conversation sessions, allowlisted sites, and exported GIFs directly within the extension UI at any time, or remove all extension data permanently by uninstalling the extension or clearing extension storage in Chrome.
 
 ---
@@ -52,9 +48,5 @@ You can inspect, edit, or delete API keys, conversation sessions, allowlisted si
 - **高危域与受限页强制拦截**：浏览器内部协议页（`chrome://`、`chrome-extension://`、`edge://`、`about:`）以及预设/自定义敏感域名黑名单（银行、支付、密码管理器等）享有最高拦截优先级。
 - **密码与令牌自动遮罩**：默认开启敏感字段脱敏，在提取页面无障碍树或执行页面采样截屏前自动在本地对密码与令牌类输入值进行遮罩处理。
 
-### 5. 可选的本机通信（`nativeMessaging`）权限
-- `nativeMessaging` 作为 `optional_permissions`（按需可选权限）声明，安装扩展时不申请。
-- 仅当你需要在配置中心连接本机工具（本地 Gemini CLI 或 `@gemini-chrome/mcp-bridge`）并主动点击授权按钮后，扩展才会通过 Chrome Native Messaging 与本机回环地址（`127.0.0.1`）通信，且任何外部 MCP 客户端接入均须经过独立配对码人工确认。
-
-### 6. 数据控制与清除
+### 5. 数据控制与清除
 你可以随时在扩展内部界面删除历史会话、撤销站点白名单授权、清空 API Key 或清除导出的 GIF；卸载扩展或清除 Chrome 扩展存储即可彻底删除所有本地留存数据。

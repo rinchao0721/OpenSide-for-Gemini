@@ -13,7 +13,6 @@ import {
   resolveModelMeta,
   type ModelDescriptor,
   type ModelMeta,
-  type ProviderProtocol,
   type ReasoningLevel
 } from '@gemini-chrome/shared';
 import { M3Dialog } from '../../../components/M3Dialog';
@@ -31,7 +30,6 @@ interface ModelConfigDialogProps {
   t: TFunction;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  protocol: ProviderProtocol;
   model: ModelDescriptor | null;
   onSave: (
     modelId: string,
@@ -62,13 +60,10 @@ export function ModelConfigDialog({
   t,
   open,
   onOpenChange,
-  protocol,
   model,
   onSave,
   onResetAuto
 }: ModelConfigDialogProps) {
-  const isGeminiCli = protocol === 'gemini-cli';
-
   const [smartConfig, setSmartConfig] = useState(true);
   const [contextWindowStr, setContextWindowStr] = useState('');
   const [maxOutputStr, setMaxOutputStr] = useState('');
@@ -197,81 +192,68 @@ export function ModelConfigDialog({
       maxOutputTokens = parsed;
     }
 
-    let parsedTemplate: Record<string, unknown> | undefined;
-    let parsedLevels: ReasoningLevel[] | undefined;
-    let parsedExtraParams: Record<string, unknown> | undefined;
+    const tplRes = parseJsonObject(templateText);
+    if (!tplRes.ok) {
+      setErrorText(
+        t('options.models.editDialog.invalidJsonObject', {
+          field: t('options.models.editDialog.reasoningTemplateLabel')
+        })
+      );
+      return;
+    }
+    const parsedTemplate = Object.keys(tplRes.value).length > 0 ? tplRes.value : undefined;
 
-    if (!isGeminiCli) {
-      const tplRes = parseJsonObject(templateText);
-      if (!tplRes.ok) {
+    const extraRes = parseJsonObject(extraParamsText);
+    if (!extraRes.ok) {
+      setErrorText(
+        t('options.models.editDialog.invalidJsonObject', {
+          field: t('options.models.editDialog.extraParamsLabel')
+        })
+      );
+      return;
+    }
+    const parsedExtraParams = extraRes.value;
+
+    const seenIds = new Set<string>();
+    const parsedLevels: ReasoningLevel[] = [];
+    for (const draft of levels) {
+      const cleanId = draft.id.trim();
+      if (!cleanId || seenIds.has(cleanId)) {
+        setErrorText(t('options.models.editDialog.duplicateLevelId'));
+        return;
+      }
+      seenIds.add(cleanId);
+      if (!draft.hasCustomParams) {
+        parsedLevels.push({ id: cleanId });
+        continue;
+      }
+      const paramRes = parseJsonObject(draft.paramsText);
+      if (!paramRes.ok) {
         setErrorText(
           t('options.models.editDialog.invalidJsonObject', {
-            field: t('options.models.editDialog.reasoningTemplateLabel')
+            field: `${t('options.models.editDialog.levelParamsLabel')} (${cleanId})`
           })
         );
         return;
       }
-      parsedTemplate = Object.keys(tplRes.value).length > 0 ? tplRes.value : undefined;
-
-      const extraRes = parseJsonObject(extraParamsText);
-      if (!extraRes.ok) {
-        setErrorText(
-          t('options.models.editDialog.invalidJsonObject', {
-            field: t('options.models.editDialog.extraParamsLabel')
-          })
-        );
-        return;
-      }
-      parsedExtraParams = extraRes.value;
-
-      const seenIds = new Set<string>();
-      const builtLevels: ReasoningLevel[] = [];
-      for (const draft of levels) {
-        const cleanId = draft.id.trim();
-        if (!cleanId || seenIds.has(cleanId)) {
-          setErrorText(t('options.models.editDialog.duplicateLevelId'));
-          return;
-        }
-        seenIds.add(cleanId);
-        if (!draft.hasCustomParams) {
-          builtLevels.push({ id: cleanId });
-          continue;
-        }
-        const paramRes = parseJsonObject(draft.paramsText);
-        if (!paramRes.ok) {
-          setErrorText(
-            t('options.models.editDialog.invalidJsonObject', {
-              field: `${t('options.models.editDialog.levelParamsLabel')} (${cleanId})`
-            })
-          );
-          return;
-        }
-        builtLevels.push(
-          Object.keys(paramRes.value).length > 0
-            ? { id: cleanId, params: paramRes.value }
-            : { id: cleanId }
-        );
-      }
-      parsedLevels = builtLevels;
+      parsedLevels.push(
+        Object.keys(paramRes.value).length > 0
+          ? { id: cleanId, params: paramRes.value }
+          : { id: cleanId }
+      );
     }
 
     const overrides: ModelMeta = {
       ...(contextWindow !== undefined ? { contextWindow } : {}),
       ...(maxOutputTokens !== undefined ? { maxOutputTokens } : {}),
       vision,
-      ...(!isGeminiCli ? { reasoningTemplate: parsedTemplate } : {}),
-      ...(!isGeminiCli && parsedLevels !== undefined
-        ? {
-            reasoningLevels: parsedLevels,
-            defaultReasoningLevel:
-              parsedLevels.some((l) => l.id === defaultLevelId)
-                ? defaultLevelId
-                : parsedLevels[0]?.id
-          }
-        : {}),
-      ...(!isGeminiCli && parsedExtraParams !== undefined
-        ? { extraParams: parsedExtraParams }
-        : {})
+      reasoningTemplate: parsedTemplate,
+      reasoningLevels: parsedLevels,
+      defaultReasoningLevel:
+        parsedLevels.some((l) => l.id === defaultLevelId)
+          ? defaultLevelId
+          : parsedLevels[0]?.id,
+      extraParams: parsedExtraParams
     };
 
     onSave(model.id, { smartConfig: false, overrides });
@@ -398,13 +380,10 @@ export function ModelConfigDialog({
           />
         </div>
 
-        {/* gemini-cli 不适用自定义推理映射与额外请求参数 */}
-        {!isGeminiCli ? (
-          <>
-            <div>
-              <label className="mb-1 block text-[11.5px] font-medium text-[var(--m3-text-2)]">
-                {t('options.models.editDialog.reasoningTemplateLabel')}
-              </label>
+        <div>
+          <label className="mb-1 block text-[11.5px] font-medium text-[var(--m3-text-2)]">
+            {t('options.models.editDialog.reasoningTemplateLabel')}
+          </label>
               <textarea
                 rows={2}
                 disabled={smartConfig}
@@ -649,8 +628,6 @@ export function ModelConfigDialog({
                 }}
               />
             </div>
-          </>
-        ) : null}
 
         {errorText ? (
           <div

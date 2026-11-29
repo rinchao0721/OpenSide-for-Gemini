@@ -1,4 +1,4 @@
-import type { ChatMessage, ExternalMcpPermissionItem } from '@gemini-chrome/shared';
+import type { ChatMessage } from '@gemini-chrome/shared';
 
 export const BOTTOM_THRESHOLD_PX = 48;
 
@@ -128,13 +128,11 @@ export interface TimelineContentSnapshot {
   hasLastPlan: boolean;
   hasLastPermission: boolean;
   lastCodeLength: number;
-  externalPermissionCount: number;
 }
 
 /** 提取时间线内容摘要，用于区分真实新内容与局部 UI 交互 */
 export function buildContentSnapshot(
-  messages: ChatMessage[],
-  externalPermissions: ExternalMcpPermissionItem[]
+  messages: ChatMessage[]
 ): TimelineContentSnapshot {
   const last = messages.length > 0 ? messages[messages.length - 1] : undefined;
   return {
@@ -146,8 +144,7 @@ export function buildContentSnapshot(
     lastToolCount: last?.toolCalls?.length ?? 0,
     hasLastPlan: Boolean(last?.plan),
     hasLastPermission: Boolean(last?.permissionRequest),
-    lastCodeLength: last?.codeBlock?.code.length ?? 0,
-    externalPermissionCount: externalPermissions.length
+    lastCodeLength: last?.codeBlock?.code.length ?? 0
   };
 }
 
@@ -157,7 +154,6 @@ export function hasNewTimelineContent(
   next: TimelineContentSnapshot
 ): boolean {
   if (next.messageCount > prev.messageCount) return true;
-  if (next.externalPermissionCount > prev.externalPermissionCount) return true;
   if (next.lastMessageId !== prev.lastMessageId && next.lastMessageId !== null) {
     return true;
   }
@@ -171,10 +167,7 @@ export function hasNewTimelineContent(
 }
 
 /** 收集当前渲染的所有消息及卡片唯一标识，用于入场动画去重 */
-export function collectBlockKeys(
-  messages: ChatMessage[],
-  externalPermissions: ExternalMcpPermissionItem[]
-): string[] {
+export function collectBlockKeys(messages: ChatMessage[]): string[] {
   const keys: string[] = [];
   for (const msg of messages) {
     keys.push(`msg:${msg.id}`);
@@ -185,9 +178,6 @@ export function collectBlockKeys(
       if (msg.permissionRequest) keys.push(`perm:${msg.id}`);
       if (msg.codeBlock) keys.push(`code:${msg.id}`);
     }
-  }
-  for (const ext of externalPermissions) {
-    keys.push(`ext:${ext.requestId}`);
   }
   return keys;
 }

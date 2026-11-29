@@ -2,9 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Circle, Globe, Loader2, Lock, Square } from 'lucide-react';
 import {
   SIDEPANEL_LIFECYCLE_PORT_NAME,
-  type ExtensionRuntimeMessage,
-  type ExternalMcpPermissionItem,
-  type PermissionDecision
+  type ExtensionRuntimeMessage
 } from '@gemini-chrome/shared';
 import { M3Dialog } from '../components/M3Dialog';
 import { M3TooltipProvider } from '../components/M3Tooltip';
@@ -41,7 +39,6 @@ export function SidepanelApp() {
   const developerMode = useSettingsStore((s) => s.developerMode);
   const providers = useSettingsStore((s) => s.providers);
   const agentConfig = useSettingsStore((s) => s.agentConfig);
-  const bridgeRuntime = useSettingsStore((s) => s.bridgeRuntime);
   const sessions = useSessionStore((s) => s.sessions);
   const activeSessionId = useSessionStore((s) => s.activeSessionId);
   const agentRunning = useSessionStore((s) => s.agentRunning);
@@ -83,9 +80,6 @@ export function SidepanelApp() {
   const [draftTitle, setDraftTitle] = useState('');
   const [draftDomain, setDraftDomain] = useState('');
   const [draftPrompt, setDraftPrompt] = useState('');
-  const [externalPermissions, setExternalPermissions] = useState<
-    ExternalMcpPermissionItem[]
-  >([]);
 
   useEffect(() => {
     if (!pendingRecordedDraft) return;
@@ -139,21 +133,6 @@ export function SidepanelApp() {
         });
       }
 
-      chrome.runtime
-        .sendMessage({ type: 'GET_PENDING_MCP_PERMISSIONS' })
-        .then((resp: { ok?: boolean; items?: ExternalMcpPermissionItem[] } | undefined) => {
-          if (resp?.ok && Array.isArray(resp.items) && resp.items.length > 0) {
-            setExternalPermissions((prev) => {
-              const existingIds = new Set(prev.map((item) => item.requestId));
-              const incoming = resp.items!.filter(
-                (item) => !existingIds.has(item.requestId)
-              );
-              return incoming.length > 0 ? [...prev, ...incoming] : prev;
-            });
-          }
-        })
-        .catch(() => {});
-
       const onMsg = (message: ExtensionRuntimeMessage) => {
         if (message?.type === 'USER_STOP_AGENT') {
           handleExternalUserStop();
@@ -189,34 +168,6 @@ export function SidepanelApp() {
             getT()('sidepanel.app.toastScheduledLoaded', { title: message.title })
           );
           return;
-        }
-        if (message?.type === 'MCP_PERMISSION_REQUEST') {
-          setExternalPermissions((prev) => {
-            const exists = prev.some((item) => item.requestId === message.requestId);
-            if (exists) return prev;
-            return [
-              ...prev,
-              {
-                requestId: message.requestId,
-                clientName: message.clientName,
-                permissionRequest: {
-                  ...message.permissionRequest,
-                  status: 'pending'
-                },
-                status: 'pending'
-              }
-            ];
-          });
-          return;
-        }
-        if (message?.type === 'MCP_PERMISSION_RESOLVED') {
-          setExternalPermissions((prev) =>
-            prev.map((item) =>
-              item.requestId === message.requestId
-                ? { ...item, status: message.decision }
-                : item
-            )
-          );
         }
       };
       chrome.runtime.onMessage.addListener(onMsg);
@@ -332,24 +283,17 @@ export function SidepanelApp() {
   const credStatus = mainProvider
     ? checkProviderCredentials(mainProvider)
     : { ok: false, reason: t('sidepanel.app.setupEnableModel') };
-  const cliNeedsPermission =
-    mainProvider?.protocol === 'gemini-cli' &&
-    hasChromeRuntime() &&
-    !bridgeRuntime.nativePermissionGranted;
   const needsModelSetup =
     enabledModelOptions.length === 0 ||
     !resolvedMainModel ||
-    !credStatus.ok ||
-    cliNeedsPermission;
-  const setupHint = cliNeedsPermission
-    ? t('sidepanel.app.setupCliPermission')
-    : !credStatus.ok
-      ? 'code' in credStatus && credStatus.code
-        ? t(`sidepanel.credential.${credStatus.code}`, {
-            name: credStatus.providerName ?? ''
-          })
-        : credStatus.reason
-      : t('sidepanel.app.setupEnableModel');
+    !credStatus.ok;
+  const setupHint = !credStatus.ok
+    ? 'code' in credStatus && credStatus.code
+      ? t(`sidepanel.credential.${credStatus.code}`, {
+          name: credStatus.providerName ?? ''
+        })
+      : credStatus.reason
+    : t('sidepanel.app.setupEnableModel');
 
   const isRestrictedPage =
     Boolean(activeTabInfo) && activeTabInfo?.injectable === false;
@@ -484,25 +428,8 @@ export function SidepanelApp() {
           credentialGuideMessageIds={credentialGuideMessageIds}
           needsModelSetup={needsModelSetup}
           setupHint={setupHint}
-          externalPermissions={externalPermissions}
           onPlanDecision={updatePlanState}
           onPermissionDecision={resolvePermissionDecision}
-          onExternalPermissionDecision={(requestId, decision: PermissionDecision) => {
-            setExternalPermissions((prev) =>
-              prev.map((item) =>
-                item.requestId === requestId ? { ...item, status: decision } : item
-              )
-            );
-            if (hasChromeRuntime() && chrome.runtime.sendMessage) {
-              chrome.runtime
-                .sendMessage({
-                  type: 'MCP_PERMISSION_DECISION',
-                  requestId,
-                  decision
-                })
-                .catch(() => {});
-            }
-          }}
           onFocusComposerForAdjust={() => composerRef.current?.focusWithPlaceholder()}
           onApplySuggestion={(prompt) => {
             void useSessionStore.getState().sendUserPrompt(prompt);

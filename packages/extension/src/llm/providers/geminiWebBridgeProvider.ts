@@ -20,10 +20,29 @@ import { abortableSleep, LlmProviderError } from './shared';
 
 const WEB_BRIDGE_TAB_URL_PATTERNS = ['https://gemini.google.com/*'];
 const WEB_BRIDGE_ENTRY_URL = 'https://gemini.google.com/';
+const WEB_BRIDGE_APP_URL = 'https://gemini.google.com/app';
 const WEB_BRIDGE_POLL_INTERVAL_MS = 350;
 const WEB_BRIDGE_TIMEOUT_MS = 90_000;
+const WEB_BRIDGE_WAIT_TAB_LOAD_MS = 30_000;
+const WEB_BRIDGE_LOAD_POLL_INTERVAL_MS = 150;
+const WEB_BRIDGE_MAX_GENERATION_MS = 180_000;
+const WEB_BRIDGE_STALL_WAKEUP_MS = 10_000;
+const WEB_BRIDGE_STALL_RECOVERY_MS = 30_000;
+const WEB_BRIDGE_WAKEUP_HOLD_MS = 350;
+const WEB_BRIDGE_CDP_VERSION = '1.3';
+const WEB_BRIDGE_DEBUGGER_IDLE_DETACH_MS = 25_000;
 const WEB_PROMPT_MAX_CHARS = 24_000;
 const WEB_MAX_IMAGES_PER_TURN = 3;
+
+export type WebBridgeCompletionRequest = LlmCompletionRequest & {
+  sessionId?: string;
+  webConversationId?: string;
+  onEphemeralTabCreated?: (tabId: number) => void;
+};
+
+export type WebBridgeCompletionResponse = LlmCompletionResponse & {
+  webConversationId?: string;
+};
 
 export interface WebBridgeDeps {
   queryTabs?: (queryInfo: chrome.tabs.QueryInfo) => Promise<chrome.tabs.Tab[]>;
@@ -35,6 +54,8 @@ export interface WebBridgeDeps {
     tabId: number,
     updateProperties: chrome.tabs.UpdateProperties
   ) => Promise<chrome.tabs.Tab | undefined>;
+  removeTab?: (tabId: number) => Promise<void>;
+  reloadTab?: (tabId: number) => Promise<void>;
   updateWindow?: (
     windowId: number,
     updateInfo: chrome.windows.UpdateInfo
@@ -44,8 +65,26 @@ export interface WebBridgeDeps {
     func: (...args: unknown[]) => T | Promise<T>,
     args?: unknown[]
   ) => Promise<T | undefined>;
+  executeMainWorldScript?: (
+    tabId: number,
+    func: () => unknown
+  ) => Promise<unknown>;
+  attachDebugger?: (tabId: number, version: string) => Promise<void>;
+  sendDebuggerCommand?: (
+    tabId: number,
+    method: string,
+    params?: Record<string, unknown>
+  ) => Promise<unknown>;
+  detachDebugger?: (tabId: number) => Promise<void>;
+  debuggerIdleDetachMs?: number;
   pollIntervalMs?: number;
   maxPollTimeoutMs?: number;
+  waitForTabLoadMs?: number;
+  loadPollIntervalMs?: number;
+  maxGenerationMs?: number;
+  stallWakeupMs?: number;
+  stallRecoveryMs?: number;
+  wakeupHoldMs?: number;
   guideLogin?: boolean;
 }
 
@@ -53,6 +92,7 @@ interface ProbePageResult {
   ready: boolean;
   reason?: 'not_logged_in' | 'no_editor';
   baselineCount?: number;
+  pageUrl?: string;
 }
 
 interface WebImageAttachment {
@@ -72,6 +112,7 @@ interface PollResponseResult {
   text: string;
   generating: boolean;
   count: number;
+  pageUrl?: string;
 }
 
 interface WebTabSessionState {
@@ -82,8 +123,25 @@ interface WebTabSessionState {
   firstMessageKey: string;
 }
 
+type WaitTabReadyResult =
+  | { ready: true; tab?: chrome.tabs.Tab; baselineCount?: number }
+  | {
+      ready: false;
+      reason: 'not_logged_in' | 'timeout' | 'tab_closed' | 'tab_discarded' | 'aborted';
+      tab?: chrome.tabs.Tab;
+    };
+
 let lastGuidedLoginTabId: number | null = null;
 let tabSessionCache: Map<number, WebTabSessionState> | null = null;
+let sessionBridgeTabs: Map<string, number> | null = null;
+let ephemeralCreatedTabIds: Set<number> | null = null;
+let tabMutexQueue: Map<number, Promise<void>> | null = null;
+let sessionResolveQueue: Map<string, Promise<void>> | null = null;
+let debuggerAttachedTabIds: Set<number> | null = null;
+let debuggerActiveRuns: Map<number, number> | null = null;
+let debuggerIdleTimers: Map<number, ReturnType<typeof setTimeout>> | null = null;
+let debuggerMutexQueue: Map<number, Promise<void>> | null = null;
+let debuggerListenersRegistered = false;
 
 function getTabSessionCache(): Map<number, WebTabSessionState> {
   if (!tabSessionCache) {
@@ -92,12 +150,288 @@ function getTabSessionCache(): Map<number, WebTabSessionState> {
   return tabSessionCache;
 }
 
+function getSessionBridgeTabs(): Map<string, number> {
+  if (!sessionBridgeTabs) {
+    sessionBridgeTabs = new Map();
+  }
+  return sessionBridgeTabs;
+}
+
+function getEphemeralCreatedTabIds(): Set<number> {
+  if (!ephemeralCreatedTabIds) {
+    ephemeralCreatedTabIds = new Set();
+  }
+  return ephemeralCreatedTabIds;
+}
+
+function getTabMutexQueue(): Map<number, Promise<void>> {
+  if (!tabMutexQueue) {
+    tabMutexQueue = new Map();
+  }
+  return tabMutexQueue;
+}
+
+function getSessionResolveQueue(): Map<string, Promise<void>> {
+  if (!sessionResolveQueue) {
+    sessionResolveQueue = new Map();
+  }
+  return sessionResolveQueue;
+}
+
 /**
- * 清理模块内缓存的引导标签页 ID 与网页会话增量状态（仅用于单元测试隔离）。
+ * 清理模块内缓存的引导标签页 ID、临时会话标签与增量状态（仅用于单元测试隔离）。
  */
 export function resetWebBridgeStateForTesting(): void {
   lastGuidedLoginTabId = null;
   tabSessionCache?.clear();
+  sessionBridgeTabs?.clear();
+  ephemeralCreatedTabIds?.clear();
+  tabMutexQueue?.clear();
+  sessionResolveQueue?.clear();
+  if (debuggerIdleTimers) {
+    for (const timer of debuggerIdleTimers.values()) {
+      clearTimeout(timer);
+    }
+    debuggerIdleTimers.clear();
+  }
+  debuggerAttachedTabIds?.clear();
+  debuggerActiveRuns?.clear();
+  debuggerMutexQueue?.clear();
+}
+
+function getDebuggerAttachedTabIds(): Set<number> {
+  if (!debuggerAttachedTabIds) {
+    debuggerAttachedTabIds = new Set<number>();
+  }
+  return debuggerAttachedTabIds;
+}
+
+function getDebuggerActiveRuns(): Map<number, number> {
+  if (!debuggerActiveRuns) {
+    debuggerActiveRuns = new Map<number, number>();
+  }
+  return debuggerActiveRuns;
+}
+
+function getDebuggerIdleTimers(): Map<number, ReturnType<typeof setTimeout>> {
+  if (!debuggerIdleTimers) {
+    debuggerIdleTimers = new Map<number, ReturnType<typeof setTimeout>>();
+  }
+  return debuggerIdleTimers;
+}
+
+function getDebuggerMutexQueue(): Map<number, Promise<void>> {
+  if (!debuggerMutexQueue) {
+    debuggerMutexQueue = new Map<number, Promise<void>>();
+  }
+  return debuggerMutexQueue;
+}
+
+function clearDebuggerIdleTimer(tabId: number): void {
+  const timers = getDebuggerIdleTimers();
+  const existing = timers.get(tabId);
+  if (existing !== undefined) {
+    clearTimeout(existing);
+    timers.delete(tabId);
+  }
+}
+
+function ensureDebuggerListeners(): void {
+  if (debuggerListenersRegistered) return;
+  debuggerListenersRegistered = true;
+  if (typeof chrome === 'undefined') return;
+
+  chrome.debugger?.onDetach?.addListener((source) => {
+    if (typeof source?.tabId === 'number') {
+      clearDebuggerIdleTimer(source.tabId);
+      getDebuggerAttachedTabIds().delete(source.tabId);
+    }
+  });
+
+  chrome.tabs?.onRemoved?.addListener((tabId) => {
+    clearDebuggerIdleTimer(tabId);
+    getDebuggerAttachedTabIds().delete(tabId);
+    getDebuggerActiveRuns().delete(tabId);
+  });
+}
+
+function resolveAttachDebugger(
+  deps: WebBridgeDeps
+): ((tabId: number, version: string) => Promise<void>) | undefined {
+  if (deps.attachDebugger) return deps.attachDebugger;
+  if (typeof chrome !== 'undefined' && chrome.debugger?.attach) {
+    return (tabId, version) => chrome.debugger.attach({ tabId }, version);
+  }
+  return undefined;
+}
+
+function resolveSendDebuggerCommand(
+  deps: WebBridgeDeps
+):
+  | ((
+      tabId: number,
+      method: string,
+      params?: Record<string, unknown>
+    ) => Promise<unknown>)
+  | undefined {
+  if (deps.sendDebuggerCommand) return deps.sendDebuggerCommand;
+  if (typeof chrome !== 'undefined' && chrome.debugger?.sendCommand) {
+    return (tabId, method, params) =>
+      chrome.debugger.sendCommand({ tabId }, method, params);
+  }
+  return undefined;
+}
+
+function resolveDetachDebugger(
+  deps: WebBridgeDeps
+): ((tabId: number) => Promise<void>) | undefined {
+  if (deps.detachDebugger) return deps.detachDebugger;
+  if (typeof chrome !== 'undefined' && chrome.debugger?.detach) {
+    return (tabId) => chrome.debugger.detach({ tabId });
+  }
+  return undefined;
+}
+
+function withDebuggerMutex<T>(
+  tabId: number,
+  task: () => Promise<T>
+): Promise<T> {
+  return withQueuedMutex(getDebuggerMutexQueue(), tabId, task) as Promise<T>;
+}
+
+/**
+ * 附着 CDP 调试器并开启焦点模拟与活跃生命周期状态，防止后台标签页被 Chromium 节流冻结。
+ */
+async function ensureBridgeDebuggerKeepalive(
+  tabId: number,
+  deps: WebBridgeDeps
+): Promise<boolean> {
+  ensureDebuggerListeners();
+  return withDebuggerMutex(tabId, async () => {
+    clearDebuggerIdleTimer(tabId);
+    const attach = resolveAttachDebugger(deps);
+    const send = resolveSendDebuggerCommand(deps);
+    if (!attach || !send) return false;
+
+    const attachedIds = getDebuggerAttachedTabIds();
+    if (!attachedIds.has(tabId)) {
+      try {
+        await attach(tabId, WEB_BRIDGE_CDP_VERSION);
+        attachedIds.add(tabId);
+      } catch {
+        // 外部调试器已占用或目标不可附着时不写入集合，避免后续误调用 detach
+        return false;
+      }
+    }
+
+    const isDetachedErr = (msg: string) =>
+      /not attached|no target|detached|cannot access/i.test(msg);
+
+    const applyKeepaliveCommands = async (): Promise<boolean> => {
+      let anySucceeded = false;
+      for (const [method, params] of [
+        ['Emulation.setFocusEmulationEnabled', { enabled: true }],
+        ['Page.setWebLifecycleState', { state: 'active' }]
+      ] as const) {
+        try {
+          await send(tabId, method, params);
+          anySucceeded = true;
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          if (isDetachedErr(msg)) {
+            throw err;
+          }
+        }
+      }
+      return anySucceeded;
+    };
+
+    try {
+      return await applyKeepaliveCommands();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (isDetachedErr(msg)) {
+        attachedIds.delete(tabId);
+        try {
+          await attach(tabId, WEB_BRIDGE_CDP_VERSION);
+          attachedIds.add(tabId);
+          return await applyKeepaliveCommands();
+        } catch {
+          attachedIds.delete(tabId);
+          return false;
+        }
+      }
+      return false;
+    }
+  });
+}
+
+async function detachBridgeDebugger(
+  tabId: number,
+  deps: WebBridgeDeps
+): Promise<void> {
+  await withDebuggerMutex(tabId, async () => {
+    clearDebuggerIdleTimer(tabId);
+    const attachedIds = getDebuggerAttachedTabIds();
+    if (!attachedIds.has(tabId)) return;
+    attachedIds.delete(tabId);
+    const detach = resolveDetachDebugger(deps);
+    if (!detach) return;
+    await detach(tabId).catch(() => undefined);
+  });
+}
+
+function beginDebuggerActivity(tabId: number): void {
+  clearDebuggerIdleTimer(tabId);
+  const runs = getDebuggerActiveRuns();
+  runs.set(tabId, (runs.get(tabId) ?? 0) + 1);
+}
+
+function endDebuggerActivity(tabId: number, deps: WebBridgeDeps): void {
+  const runs = getDebuggerActiveRuns();
+  const remaining = (runs.get(tabId) ?? 0) - 1;
+  if (remaining > 0) {
+    runs.set(tabId, remaining);
+    return;
+  }
+  runs.delete(tabId);
+  if (!getDebuggerAttachedTabIds().has(tabId)) return;
+
+  const delayMs = deps.debuggerIdleDetachMs ?? WEB_BRIDGE_DEBUGGER_IDLE_DETACH_MS;
+  if (delayMs <= 0) {
+    void detachBridgeDebugger(tabId, deps);
+    return;
+  }
+
+  clearDebuggerIdleTimer(tabId);
+  const timer = setTimeout(() => {
+    getDebuggerIdleTimers().delete(tabId);
+    if ((getDebuggerActiveRuns().get(tabId) ?? 0) === 0) {
+      void detachBridgeDebugger(tabId, deps);
+    }
+  }, delayMs);
+  getDebuggerIdleTimers().set(tabId, timer);
+}
+
+/**
+ * 构建指定会话 ID 或新对话的网页端目标 URL。
+ */
+export function buildWebBridgeConversationUrl(conversationId?: string): string {
+  const cleaned = conversationId?.trim();
+  return cleaned
+    ? `https://gemini.google.com/app/${encodeURIComponent(cleaned)}`
+    : WEB_BRIDGE_APP_URL;
+}
+
+/**
+ * 从网页会话 URL 中提取 `/app/<id>` 会话标识，不匹配时返回 undefined。
+ */
+export function extractWebConversationId(url?: string): string | undefined {
+  if (!url) return undefined;
+  const match = url.match(
+    /^https:\/\/gemini\.google\.com\/(?:u\/\d+\/)?app\/([a-zA-Z0-9_-]{4,})(?:[/?#]|$)/i
+  );
+  return match?.[1];
 }
 
 function resolveQueryTabs(
@@ -134,6 +468,22 @@ function resolveUpdateTab(deps: WebBridgeDeps): WebBridgeDeps['updateTab'] | und
   return undefined;
 }
 
+function resolveRemoveTab(deps: WebBridgeDeps): WebBridgeDeps['removeTab'] | undefined {
+  if (deps.removeTab) return deps.removeTab;
+  if (typeof chrome !== 'undefined' && typeof chrome.tabs?.remove === 'function') {
+    return (tabId) => chrome.tabs.remove(tabId);
+  }
+  return undefined;
+}
+
+function resolveReloadTab(deps: WebBridgeDeps): WebBridgeDeps['reloadTab'] | undefined {
+  if (deps.reloadTab) return deps.reloadTab;
+  if (typeof chrome !== 'undefined' && typeof chrome.tabs?.reload === 'function') {
+    return (tabId) => chrome.tabs.reload(tabId);
+  }
+  return undefined;
+}
+
 function resolveUpdateWindow(
   deps: WebBridgeDeps
 ): WebBridgeDeps['updateWindow'] | undefined {
@@ -162,6 +512,37 @@ async function defaultExecuteScript<T>(
   return results[0]?.result as T | undefined;
 }
 
+async function defaultExecuteMainWorldScript(
+  tabId: number,
+  func: () => unknown
+): Promise<unknown> {
+  if (typeof chrome === 'undefined' || !chrome.scripting?.executeScript) {
+    return undefined;
+  }
+  try {
+    const results = await chrome.scripting.executeScript({
+      target: { tabId, allFrames: false },
+      world: 'MAIN',
+      injectImmediately: true,
+      func: func as () => unknown
+    });
+    return results[0]?.result;
+  } catch {
+    return undefined;
+  }
+}
+
+async function preventTabAutoDiscard(
+  tabId: number,
+  tab: chrome.tabs.Tab | undefined,
+  deps: WebBridgeDeps
+): Promise<void> {
+  if (tab?.autoDiscardable === false) return;
+  const updateTab = resolveUpdateTab(deps);
+  if (!updateTab) return;
+  await updateTab(tabId, { autoDiscardable: false }).catch(() => undefined);
+}
+
 function isAccountsLoginUrl(url?: string): boolean {
   return Boolean(url && /accounts\.google\.com/i.test(url));
 }
@@ -169,6 +550,115 @@ function isAccountsLoginUrl(url?: string): boolean {
 function isExpectedBridgeOrLoginUrl(url?: string): boolean {
   if (!url) return true;
   return /gemini\.google\.com|accounts\.google\.com/i.test(url);
+}
+
+function isTabDiscarded(tab?: chrome.tabs.Tab | null): boolean {
+  return Boolean((tab as (chrome.tabs.Tab & { discarded?: boolean }) | null)?.discarded);
+}
+
+function cleanupTabBindings(tabId: number, sessionId?: string): void {
+  clearDebuggerIdleTimer(tabId);
+  getTabSessionCache().delete(tabId);
+  getEphemeralCreatedTabIds().delete(tabId);
+  if (lastGuidedLoginTabId === tabId) {
+    lastGuidedLoginTabId = null;
+  }
+  const sessionTabs = getSessionBridgeTabs();
+  if (sessionId && sessionTabs.get(sessionId) === tabId) {
+    sessionTabs.delete(sessionId);
+  }
+  for (const [sid, boundId] of Array.from(sessionTabs.entries())) {
+    if (boundId === tabId) {
+      sessionTabs.delete(sid);
+    }
+  }
+}
+
+/**
+ * 释放指定侧边栏会话或标签页关联的后台临时页；仅关闭由本桥接器自主新建的临时标签页。
+ */
+export async function releaseWebBridgeSessionTab(
+  sessionIdOrTabId: string | number,
+  deps: WebBridgeDeps = {}
+): Promise<boolean> {
+  const sessionTabs = getSessionBridgeTabs();
+  const ephemeralIds = getEphemeralCreatedTabIds();
+  const cache = getTabSessionCache();
+
+  let targetTabId: number | undefined;
+  if (typeof sessionIdOrTabId === 'string') {
+    targetTabId = sessionTabs.get(sessionIdOrTabId);
+    sessionTabs.delete(sessionIdOrTabId);
+  } else if (typeof sessionIdOrTabId === 'number') {
+    targetTabId = sessionIdOrTabId;
+    for (const [sid, boundId] of Array.from(sessionTabs.entries())) {
+      if (boundId === targetTabId) {
+        sessionTabs.delete(sid);
+      }
+    }
+  }
+
+  if (typeof targetTabId !== 'number') {
+    return false;
+  }
+
+  cache.delete(targetTabId);
+  if (!ephemeralIds.has(targetTabId)) {
+    return false;
+  }
+
+  ephemeralIds.delete(targetTabId);
+  getDebuggerActiveRuns().delete(targetTabId);
+  await detachBridgeDebugger(targetTabId, deps);
+  const removeTab = resolveRemoveTab(deps);
+  if (!removeTab) {
+    return false;
+  }
+
+  try {
+    await removeTab(targetTabId);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function withQueuedMutex<K>(
+  queues: Map<K, Promise<void>>,
+  key: K,
+  fn: () => Promise<void> | Promise<unknown>
+): Promise<unknown> {
+  const prev = queues.get(key) ?? Promise.resolve();
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const tail = prev.then(
+    () => gate,
+    () => gate
+  );
+  queues.set(key, tail);
+
+  await prev.catch(() => undefined);
+  try {
+    return await fn();
+  } finally {
+    release();
+    if (queues.get(key) === tail) {
+      queues.delete(key);
+    }
+  }
+}
+
+function withTabMutex<T>(tabId: number, fn: () => Promise<T>): Promise<T> {
+  return withQueuedMutex(getTabMutexQueue(), tabId, fn) as Promise<T>;
+}
+
+function withSessionResolveMutex<T>(
+  sessionId: string,
+  fn: () => Promise<T>
+): Promise<T> {
+  return withQueuedMutex(getSessionResolveQueue(), sessionId, fn) as Promise<T>;
 }
 
 async function findWebBridgeTab(
@@ -378,8 +868,17 @@ function isSimpleSingleTurnUserText(req: LlmCompletionRequest): string | null {
   return texts.join('\n').trim();
 }
 
+function findLastAssistantIndex(messages: LlmMessage[]): number {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (messages[i].role === 'assistant') {
+      return i;
+    }
+  }
+  return -1;
+}
+
 function buildWebPromptPayload(
-  req: LlmCompletionRequest,
+  req: WebBridgeCompletionRequest,
   cachedState: WebTabSessionState | undefined,
   currentBaselineCount?: number
 ): {
@@ -447,6 +946,62 @@ function buildWebPromptPayload(
     }
   }
 
+  // 通过 webConversationId 重新接入已载入历史对话的 /app/<id> 页面时，仅注入系统/工具协议与最新尾部消息
+  const hasConversationId = Boolean(req.webConversationId?.trim());
+  if (!cachedState && hasConversationId) {
+    const lastAssistantIdx = findLastAssistantIndex(req.messages);
+    const tailStartIndex = lastAssistantIdx >= 0 ? lastAssistantIdx + 1 : 0;
+    if (tailStartIndex > 0 && tailStartIndex < req.messages.length) {
+      const tailImages = collectCurrentTurnImages(req, tailStartIndex);
+      const tailSlice = req.messages.slice(tailStartIndex);
+      const hasTools = Boolean(req.tools && req.tools.length > 0);
+      const hasSystem =
+        Boolean(req.systemPrompt?.trim()) || req.messages.some((m) => m.role === 'system');
+      const hasToolParts = tailSlice.some(
+        (m) =>
+          m.role === 'tool' ||
+          m.parts.some((p) => p.type === 'tool_result' || p.type === 'tool_call')
+      );
+
+      if (!hasSystem && !hasTools && !hasToolParts && tailSlice.length === 1 && tailSlice[0].role === 'user') {
+        const plainTail = tailSlice[0].parts
+          .filter((p) => p.type === 'text')
+          .map((p) => (p as { text: string }).text.trim())
+          .filter(Boolean)
+          .join('\n')
+          .trim();
+        if (plainTail) {
+          return { promptText: plainTail, images: tailImages };
+        }
+        if (tailImages.length > 0) {
+          return { promptText: '请结合附带图片进行分析和回答。', images: tailImages };
+        }
+      }
+
+      const { systemPrompt, prompt } = serializeConversationPrompt(req, {
+        startIndex: tailStartIndex,
+        skipLeadingAssistant: true,
+        includeSystemPrompt: true,
+        includeToolsProtocol: true,
+        maxTotalChars: WEB_PROMPT_MAX_CHARS
+      });
+
+      const sections: string[] = [];
+      if (systemPrompt) {
+        sections.push(`[系统指令与工具协议]\n${systemPrompt}`);
+      }
+      if (prompt) {
+        sections.push(systemPrompt ? `[当前待处理消息]\n${prompt}` : prompt);
+      } else if (tailImages.length > 0) {
+        sections.push('请结合附带图片进行分析和回答。');
+      }
+      const resumedCombined = sections.join('\n\n').trim();
+      if (resumedCombined) {
+        return { promptText: resumedCombined, images: tailImages };
+      }
+    }
+  }
+
   // 单轮纯文本直发路径，保持与轻量对话一致
   const images = collectCurrentTurnImages(req);
   const simpleText = isSimpleSingleTurnUserText(req);
@@ -488,7 +1043,7 @@ function buildWebPromptPayload(
 function probePageInTab(): ProbePageResult {
   const href = window.location?.href ?? '';
   if (/accounts\.google\.com/i.test(href)) {
-    return { ready: false, reason: 'not_logged_in' };
+    return { ready: false, reason: 'not_logged_in', pageUrl: href };
   }
   const signInLink = document.querySelector(
     'a[href*="accounts.google.com"], button[aria-label*="Sign in" i]'
@@ -499,13 +1054,14 @@ function probePageInTab(): ProbePageResult {
   if (!editor) {
     return {
       ready: false,
-      reason: signInLink ? 'not_logged_in' : 'no_editor'
+      reason: signInLink ? 'not_logged_in' : 'no_editor',
+      pageUrl: href
     };
   }
   const responseNodes = document.querySelectorAll(
     'model-response, [data-message-author-role="model"], .model-response-text, .response-container-content'
   );
-  return { ready: true, baselineCount: responseNodes.length };
+  return { ready: true, baselineCount: responseNodes.length, pageUrl: href };
 }
 
 // 注入目标页面执行：附带图片（可选）与文本提示词并触发发送（必须完全自包含）
@@ -810,10 +1366,39 @@ async function submitPromptInTab(
       editor.dispatchEvent(new Event('input', { bubbles: true }));
     }
 
-    let sendBtn = document.querySelector(sendBtnSelector) as HTMLButtonElement | null;
-    if (sendBtn && sendBtn.disabled) {
+    const isStopControl = (el: Element): boolean => {
+      const aria = el.getAttribute('aria-label') ?? '';
+      const title = el.getAttribute('title') ?? '';
+      const testId = el.getAttribute('data-test-id') ?? '';
+      const cls = String((el as HTMLElement).className ?? '');
+      const meta = `${aria} ${title} ${testId}`;
+      if (/stop|停止|cancel|中断/i.test(meta)) return true;
+      if (/(?:^|\s)(?:stop|stop-button)(?:\s|$)/i.test(cls)) return true;
+      const iconEl = el.querySelector(
+        'mat-icon, .mat-icon, [fonticon], [data-mat-icon-name], .stop-icon'
+      );
+      if (iconEl) {
+        const iconText = `${iconEl.getAttribute('fonticon') ?? ''} ${iconEl.getAttribute('data-mat-icon-name') ?? ''} ${String((iconEl as HTMLElement).className ?? '')} ${iconEl.textContent ?? ''}`;
+        if (/stop|stop_circle|stop-icon/i.test(iconText)) return true;
+      }
+      return false;
+    };
+
+    const pickSendBtn = (): HTMLButtonElement | null => {
+      const candidates = document.querySelectorAll(sendBtnSelector);
+      for (let i = 0; i < candidates.length; i++) {
+        const btn = candidates[i] as HTMLButtonElement;
+        if (btn.getAttribute('aria-hidden') === 'true') continue;
+        if (isStopControl(btn)) continue;
+        return btn;
+      }
+      return null;
+    };
+
+    let sendBtn = pickSendBtn();
+    if (!sendBtn || sendBtn.disabled) {
       await new Promise((r) => setTimeout(r, 80));
-      sendBtn = document.querySelector(sendBtnSelector) as HTMLButtonElement | null;
+      sendBtn = pickSendBtn();
     }
 
     if (sendBtn && !sendBtn.disabled) {
@@ -837,17 +1422,38 @@ async function submitPromptInTab(
 
 // 注入目标页面执行：读取最新助手回复并做轻量 DOM → Markdown 还原（必须完全自包含）
 function pollResponseInTab(_baselineArg: unknown): PollResponseResult {
+  const pageUrl = window.location?.href ?? '';
   const responseNodes = document.querySelectorAll(
     'model-response, [data-message-author-role="model"], .model-response-text, .response-container-content'
   );
   const count = responseNodes.length;
-  const stopBtn = document.querySelector(
-    'button[aria-label*="Stop" i], button[aria-label*="停止" i], .stop-button'
+  const stopCandidates = document.querySelectorAll(
+    'button[aria-label*="Stop" i], button[aria-label*="停止" i], button[aria-label*="Cancel" i], button[title*="Stop" i], button[title*="停止" i], button[data-test-id*="stop" i], button.stop-button, button.send-button, [role="button"][aria-label*="Stop" i], [role="button"][aria-label*="停止" i], [role="button"].stop-button'
   );
-  const generating = Boolean(stopBtn);
+  let generating = false;
+  for (let i = 0; i < stopCandidates.length; i++) {
+    const btn = stopCandidates[i] as HTMLButtonElement;
+    if (btn.disabled || btn.getAttribute('aria-hidden') === 'true') continue;
+    const meta = `${btn.getAttribute('aria-label') ?? ''} ${btn.getAttribute('title') ?? ''} ${btn.getAttribute('data-test-id') ?? ''}`;
+    const cls = String((btn as HTMLElement).className ?? '');
+    if (/stop|停止|cancel|中断/i.test(meta) || /(?:^|\s)(?:stop|stop-button)(?:\s|$)/i.test(cls)) {
+      generating = true;
+      break;
+    }
+    const iconEl = btn.querySelector(
+      'mat-icon, .mat-icon, [fonticon], [data-mat-icon-name], .stop-icon'
+    );
+    if (iconEl) {
+      const iconText = `${iconEl.getAttribute('fonticon') ?? ''} ${iconEl.getAttribute('data-mat-icon-name') ?? ''} ${String((iconEl as HTMLElement).className ?? '')} ${iconEl.textContent ?? ''}`;
+      if (/stop|stop_circle|stop-icon/i.test(iconText)) {
+        generating = true;
+        break;
+      }
+    }
+  }
 
   if (count === 0) {
-    return { text: '', generating, count: 0 };
+    return { text: '', generating, count: 0, pageUrl };
   }
 
   const targetNode = responseNodes[count - 1];
@@ -855,7 +1461,8 @@ function pollResponseInTab(_baselineArg: unknown): PollResponseResult {
     return {
       text: (targetNode.textContent ?? '').trim(),
       generating,
-      count
+      count,
+      pageUrl
     };
   }
 
@@ -1017,7 +1624,267 @@ function pollResponseInTab(_baselineArg: unknown): PollResponseResult {
     .replace(/\n{3,}/g, '\n\n')
     .trim();
 
-  return { text, generating, count };
+  return { text, generating, count, pageUrl };
+}
+
+// 注入目标页面执行：触发网页端“停止生成”按钮以同步控制台停止操作（必须完全自包含）
+function stopResponseInTab(): { clicked: boolean } {
+  const candidates = document.querySelectorAll(
+    'button[aria-label*="Stop" i], button[aria-label*="停止" i], button[aria-label*="Cancel" i], button[title*="Stop" i], button[title*="停止" i], button[data-test-id*="stop" i], button.stop-button, button.send-button, [role="button"][aria-label*="Stop" i], [role="button"][aria-label*="停止" i], [role="button"].stop-button'
+  );
+  for (let i = 0; i < candidates.length; i++) {
+    const btn = candidates[i] as HTMLButtonElement;
+    if (btn.disabled || btn.getAttribute('aria-hidden') === 'true') continue;
+    const meta = `${btn.getAttribute('aria-label') ?? ''} ${btn.getAttribute('title') ?? ''} ${btn.getAttribute('data-test-id') ?? ''}`;
+    const cls = String((btn as HTMLElement).className ?? '');
+    let matched =
+      /stop|停止|cancel|中断/i.test(meta) ||
+      /(?:^|\s)(?:stop|stop-button)(?:\s|$)/i.test(cls);
+    if (!matched && !/\bsend\b|发送/i.test(meta)) {
+      const iconEl = btn.querySelector(
+        'mat-icon, .mat-icon, [fonticon], [data-mat-icon-name], .stop-icon'
+      );
+      if (iconEl) {
+        const iconText = `${iconEl.getAttribute('fonticon') ?? ''} ${iconEl.getAttribute('data-mat-icon-name') ?? ''} ${String((iconEl as HTMLElement).className ?? '')} ${iconEl.textContent ?? ''}`;
+        matched = /stop|stop_circle|stop-icon/i.test(iconText);
+      }
+      if (!matched && btn.querySelector('svg rect')) {
+        matched = true;
+      }
+    }
+    if (matched) {
+      btn.click();
+      return { clicked: true };
+    }
+  }
+  return { clicked: false };
+}
+
+// 注入目标页面 MAIN 世界执行：保持前台可见性语义并拦截真实切后台事件（必须完全自包含）
+function installVisibilityKeepaliveInMainWorld(): { installed: boolean; pulsed: boolean } {
+  if (typeof window === 'undefined' || typeof document === 'undefined') {
+    return { installed: false, pulsed: false };
+  }
+
+  const stateKey = '__geminiBridgeVisibilityKeepalive__';
+  const win = window as unknown as Record<string, unknown>;
+  type KeepaliveState = {
+    installed: boolean;
+    allowSyntheticDepth: number;
+    pulse: () => void;
+  };
+
+  const existing = win[stateKey] as KeepaliveState | undefined;
+  if (existing?.installed) {
+    existing.pulse();
+    return { installed: true, pulsed: true };
+  }
+
+  const state: KeepaliveState = {
+    installed: true,
+    allowSyntheticDepth: 0,
+    pulse: () => {
+      state.allowSyntheticDepth += 1;
+      try {
+        document.dispatchEvent(new Event('visibilitychange', { bubbles: true }));
+        window.dispatchEvent(new Event('focus'));
+      } finally {
+        state.allowSyntheticDepth = Math.max(0, state.allowSyntheticDepth - 1);
+      }
+    }
+  };
+
+  try {
+    Object.defineProperty(win, stateKey, {
+      value: state,
+      configurable: true,
+      writable: false,
+      enumerable: false
+    });
+  } catch {
+    win[stateKey] = state;
+  }
+
+  const defineVisibleProp = (prop: string, value: unknown) => {
+    try {
+      Object.defineProperty(document, prop, {
+        configurable: true,
+        get: () => value
+      });
+    } catch {
+      try {
+        const proto = Object.getPrototypeOf(document);
+        if (proto) {
+          Object.defineProperty(proto, prop, {
+            configurable: true,
+            get: () => value
+          });
+        }
+      } catch {
+        // 忽略宿主只读可见性属性覆盖失败
+      }
+    }
+  };
+
+  defineVisibleProp('visibilityState', 'visible');
+  defineVisibleProp('hidden', false);
+  defineVisibleProp('webkitVisibilityState', 'visible');
+  defineVisibleProp('webkitHidden', false);
+
+  try {
+    Object.defineProperty(document, 'hasFocus', {
+      configurable: true,
+      writable: true,
+      value: () => true
+    });
+  } catch {
+    try {
+      document.hasFocus = () => true;
+    } catch {
+      // 忽略 hasFocus 重写失败
+    }
+  }
+
+  // 仅拦截切后台与冻结事件；不拦截 blur 或元素 focus，以免破坏富文本编辑焦点
+  const blockBackgroundEvent = (ev: Event) => {
+    if (state.allowSyntheticDepth > 0) return;
+    ev.stopImmediatePropagation();
+  };
+
+  for (const type of ['visibilitychange', 'webkitvisibilitychange', 'freeze']) {
+    document.addEventListener(type, blockBackgroundEvent, true);
+    window.addEventListener(type, blockBackgroundEvent, true);
+  }
+
+  state.pulse();
+  return { installed: true, pulsed: true };
+}
+
+async function ensureVisibilityKeepaliveInTab(
+  tabId: number,
+  deps: WebBridgeDeps
+): Promise<void> {
+  const execMain = deps.executeMainWorldScript ?? defaultExecuteMainWorldScript;
+  try {
+    await execMain(tabId, installVisibilityKeepaliveInMainWorld);
+  } catch {
+    // 保活注入失败不阻断主对话流程
+  }
+}
+
+/**
+ * 等待新建或加载中的网页标签页完成导航并挂载输入编辑器。
+ */
+async function waitForWebTabReady(
+  tabId: number,
+  deps: WebBridgeDeps,
+  signal?: AbortSignal
+): Promise<WaitTabReadyResult> {
+  const getTab = resolveGetTab(deps);
+  const executeScript = deps.executeScript ?? defaultExecuteScript;
+  const waitForTabLoadMs = deps.waitForTabLoadMs ?? WEB_BRIDGE_WAIT_TAB_LOAD_MS;
+  const loadPollIntervalMs = deps.loadPollIntervalMs ?? WEB_BRIDGE_LOAD_POLL_INTERVAL_MS;
+  const startedAt = Date.now();
+  let ensuredKeepalive = false;
+  let refreshedForGeminiUrl = false;
+
+  beginDebuggerActivity(tabId);
+  try {
+    await ensureBridgeDebuggerKeepalive(tabId, deps);
+
+    while (true) {
+      if (signal?.aborted) {
+        return { ready: false, reason: 'aborted' };
+      }
+
+      let latestTab: chrome.tabs.Tab | undefined;
+      if (getTab) {
+        latestTab = await getTab(tabId).catch(() => undefined);
+        if (!latestTab) {
+          return { ready: false, reason: 'tab_closed' };
+        }
+        if (isTabDiscarded(latestTab)) {
+          return { ready: false, reason: 'tab_discarded', tab: latestTab };
+        }
+        if (isAccountsLoginUrl(latestTab.url)) {
+          return { ready: false, reason: 'not_logged_in', tab: latestTab };
+        }
+        if (latestTab.status === 'loading') {
+          // 从 about:blank 刚跳转进入目标站点时立即刷新 CDP 与 MAIN 保活，避免首屏加载被节流
+          if (
+            !refreshedForGeminiUrl &&
+            latestTab.url &&
+            /gemini\.google\.com/i.test(latestTab.url)
+          ) {
+            refreshedForGeminiUrl = true;
+            await preventTabAutoDiscard(tabId, latestTab, deps);
+            await ensureBridgeDebuggerKeepalive(tabId, deps);
+            await ensureVisibilityKeepaliveInTab(tabId, deps);
+          }
+          if (Date.now() - startedAt >= waitForTabLoadMs) {
+            return { ready: false, reason: 'timeout', tab: latestTab };
+          }
+          try {
+            await abortableSleep(loadPollIntervalMs, signal);
+          } catch {
+            return { ready: false, reason: 'aborted', tab: latestTab };
+          }
+          continue;
+        }
+      }
+
+      if (!ensuredKeepalive) {
+        await ensureBridgeDebuggerKeepalive(tabId, deps);
+        await ensureVisibilityKeepaliveInTab(tabId, deps);
+        ensuredKeepalive = true;
+      }
+
+      try {
+        const probe = await executeScript(tabId, probePageInTab);
+        if (probe?.ready) {
+          return {
+            ready: true,
+            tab: latestTab,
+            baselineCount: probe.baselineCount
+          };
+        }
+        if (probe?.reason === 'not_logged_in') {
+          return { ready: false, reason: 'not_logged_in', tab: latestTab };
+        }
+      } catch (err) {
+        if (
+          err instanceof LlmProviderError &&
+          err.message.includes('不支持脚本注入')
+        ) {
+          return { ready: false, reason: 'timeout', tab: latestTab };
+        }
+        if (getTab) {
+          const recheck = await getTab(tabId).catch(() => undefined);
+          if (!recheck) {
+            return { ready: false, reason: 'tab_closed' };
+          }
+          if (isTabDiscarded(recheck)) {
+            return { ready: false, reason: 'tab_discarded', tab: recheck };
+          }
+          if (isAccountsLoginUrl(recheck.url)) {
+            return { ready: false, reason: 'not_logged_in', tab: recheck };
+          }
+        }
+      }
+
+      if (Date.now() - startedAt >= waitForTabLoadMs) {
+        return { ready: false, reason: 'timeout', tab: latestTab };
+      }
+
+      try {
+        await abortableSleep(loadPollIntervalMs, signal);
+      } catch {
+        return { ready: false, reason: 'aborted', tab: latestTab };
+      }
+    }
+  } finally {
+    endDebuggerActivity(tabId, deps);
+  }
 }
 
 /**
@@ -1069,6 +1936,8 @@ export async function openOrFocusWebBridgeTab(
   }
 
   if (tab?.id) {
+    // 用户显式前置查看的标签页不再纳入后台自动关闭名单
+    getEphemeralCreatedTabIds().delete(tab.id);
     await focusTab(tab, deps);
     if (isAccountsLoginUrl(tab.url)) {
       lastGuidedLoginTabId = tab.id;
@@ -1094,7 +1963,7 @@ export async function openOrFocusWebBridgeTab(
 }
 
 /**
- * 检测浏览器中是否存在已登录且输入区就绪的网页会话标签页；缺失或未登录时按需触发前台引导。
+ * 检测网页会话可用性：优先复用已有页面，否则后台静默临时开页探测并在完成后自动清理。
  */
 export async function pingGeminiWebBridgeProvider(
   _provider?: ProviderConfig,
@@ -1104,7 +1973,7 @@ export async function pingGeminiWebBridgeProvider(
   const executeScript = deps.executeScript ?? defaultExecuteScript;
   const shouldGuide = deps.guideLogin !== false;
 
-  let tab = await findWebBridgeTab(deps);
+  const tab = await findWebBridgeTab(deps);
   if (!tab?.id && shouldGuide) {
     const reusedGuided = await tryFocusGuidedTabWithoutGetTab(deps);
     if (reusedGuided?.id) {
@@ -1114,13 +1983,54 @@ export async function pingGeminiWebBridgeProvider(
         error: '检测到网页标签页尚未登录，已切换至该标签页引导登录，请完成登录后再试。'
       };
     }
-    const created = await openLoginGuideTab(deps);
-    if (created?.id) {
-      return {
-        ok: false,
-        latencyMs: Date.now() - startedAt,
-        error: '未检测到已打开的网页会话标签页，已为你打开登录引导标签页，请完成登录后再试。'
-      };
+
+    const createTab = resolveCreateTab(deps);
+    if (createTab) {
+      const created = await createTab({
+        url: WEB_BRIDGE_APP_URL,
+        active: false
+      }).catch(() => undefined);
+
+      if (created && typeof created.id === 'number') {
+        const probeTabId = created.id;
+        const removeTab = resolveRemoveTab(deps);
+        try {
+          const waitRes = await waitForWebTabReady(probeTabId, deps);
+          if (waitRes.ready) {
+            await detachBridgeDebugger(probeTabId, deps);
+            await removeTab?.(probeTabId).catch(() => undefined);
+            return {
+              ok: true,
+              latencyMs: Date.now() - startedAt,
+              message: '已验证网页会话可用，对话时将按需在后台静默运行'
+            };
+          }
+          if (waitRes.reason === 'not_logged_in') {
+            await detachBridgeDebugger(probeTabId, deps);
+            lastGuidedLoginTabId = probeTabId;
+            await focusTab(waitRes.tab ?? created, deps);
+            return {
+              ok: false,
+              latencyMs: Date.now() - startedAt,
+              error: '检测到网页标签页尚未登录，已切换至该标签页引导登录，请完成登录后再试。'
+            };
+          }
+          await detachBridgeDebugger(probeTabId, deps);
+          if (waitRes.reason !== 'tab_closed') {
+            await removeTab?.(probeTabId).catch(() => undefined);
+          }
+          return {
+            ok: false,
+            latencyMs: Date.now() - startedAt,
+            error:
+              waitRes.reason === 'tab_discarded'
+                ? '网页标签页已被浏览器休眠释放，请重试。'
+                : '网页标签页输入框未就绪，请刷新标签页后重试。'
+          };
+        } finally {
+          await detachBridgeDebugger(probeTabId, deps);
+        }
+      }
     }
   }
 
@@ -1180,71 +2090,382 @@ export async function pingGeminiWebBridgeProvider(
   }
 }
 
-/**
- * 通过后台 DOM 交互复用网页会话执行多轮对话、图片注入与结构化工具调用流式闭环。
- */
-export async function streamGeminiWebBridgeCompletion(
-  req: LlmCompletionRequest,
-  onEvent: (event: LlmStreamEvent) => void,
-  deps: WebBridgeDeps = {}
-): Promise<LlmCompletionResponse> {
+async function resolveTargetTabForCompletion(
+  req: WebBridgeCompletionRequest,
+  deps: WebBridgeDeps,
+  shouldGuide: boolean
+): Promise<
+  | { kind: 'aborted' }
+  | {
+      kind: 'ready';
+      tab: chrome.tabs.Tab;
+      skipProbeForNewlyOpened: boolean;
+      probedBaselineCount?: number;
+    }
+> {
+  const sessionId = req.sessionId?.trim();
+  const getTab = resolveGetTab(deps);
+  const cache = getTabSessionCache();
+
+  if (!sessionId) {
+    const tab = await findWebBridgeTab(deps);
+    if (!tab?.id) {
+      if (shouldGuide) {
+        const reusedGuided = await tryFocusGuidedTabWithoutGetTab(deps);
+        if (reusedGuided?.id) {
+          throw new LlmProviderError(
+            '网页会话尚未登录，已切换至该标签页引导登录，请完成登录后再试。',
+            { statusCode: 401, retryable: false }
+          );
+        }
+        const created = await openLoginGuideTab(deps);
+        if (created?.id) {
+          throw new LlmProviderError(
+            '未检测到已打开的网页会话标签页，已为你打开登录引导标签页，请完成登录后再试。',
+            { retryable: false }
+          );
+        }
+      }
+      throw new LlmProviderError(
+        '未检测到已打开的网页会话标签页，请先在浏览器标签页手动打开并登录。',
+        { retryable: false }
+      );
+    }
+
+    if (isAccountsLoginUrl(tab.url)) {
+      lastGuidedLoginTabId = tab.id;
+      cache.delete(tab.id);
+      const focused = shouldGuide ? await focusTab(tab, deps) : false;
+      throw new LlmProviderError(
+        focused
+          ? '网页会话尚未登录，已切换至该标签页引导登录，请完成登录后再试。'
+          : '网页会话尚未登录，请先在标签页手动完成登录后再试。',
+        { statusCode: 401, retryable: false }
+      );
+    }
+
+    await preventTabAutoDiscard(tab.id, tab, deps);
+    return { kind: 'ready', tab, skipProbeForNewlyOpened: false };
+  }
+
+  return withSessionResolveMutex(sessionId, async () => {
+    const sessionTabs = getSessionBridgeTabs();
+    const ephemeralIds = getEphemeralCreatedTabIds();
+    const requestedConvId = req.webConversationId?.trim();
+
+    const handleWaitFailure = async (
+      waitRes: Exclude<WaitTabReadyResult, { ready: true }>,
+      tabObj: chrome.tabs.Tab,
+      isEphemeral: boolean
+    ): Promise<{ kind: 'aborted' }> => {
+      const targetId = tabObj.id!;
+      if (waitRes.reason === 'aborted') {
+        if (isEphemeral) {
+          await releaseWebBridgeSessionTab(targetId, deps);
+        }
+        return { kind: 'aborted' };
+      }
+      if (waitRes.reason === 'not_logged_in') {
+        // 转为登录引导页时立即移出临时托管并分离调试器，避免登录页残留调试提示条或误关页面
+        cleanupTabBindings(targetId, sessionId);
+        await detachBridgeDebugger(targetId, deps);
+        lastGuidedLoginTabId = targetId;
+        const focused = shouldGuide ? await focusTab(waitRes.tab ?? tabObj, deps) : false;
+        throw new LlmProviderError(
+          focused
+            ? '网页会话尚未登录，已切换至该标签页引导登录，请完成登录后再试。'
+            : '网页会话尚未登录，请先在标签页手动完成登录后再试。',
+          { statusCode: 401, retryable: false }
+        );
+      }
+
+      if (isEphemeral && waitRes.reason !== 'tab_closed') {
+        await releaseWebBridgeSessionTab(targetId, deps);
+      } else {
+        cleanupTabBindings(targetId, sessionId);
+        await detachBridgeDebugger(targetId, deps);
+      }
+
+      if (waitRes.reason === 'tab_closed') {
+        throw new LlmProviderError('网页桥接临时标签页已被关闭，请重新发送。', {
+          retryable: false
+        });
+      }
+      if (waitRes.reason === 'tab_discarded') {
+        throw new LlmProviderError(
+          '网页桥接标签页已被浏览器休眠释放（discarded），请重新发送。',
+          { retryable: false }
+        );
+      }
+      throw new LlmProviderError(
+        '等待网页后台会话标签页加载超时，请确认网络正常且已完成登录。',
+        { retryable: false }
+      );
+    };
+
+    // 1. 优先复用该 sessionId 已绑定的存活标签页（策略 B：同会话连续追问不重新加载）
+    const existingTabId = sessionTabs.get(sessionId);
+    if (typeof existingTabId === 'number') {
+      if (getTab) {
+        const existing = await getTab(existingTabId).catch(() => undefined);
+        if (!existing || isTabDiscarded(existing)) {
+          cleanupTabBindings(existingTabId, sessionId);
+        } else if (isAccountsLoginUrl(existing.url)) {
+          cleanupTabBindings(existingTabId, sessionId);
+          lastGuidedLoginTabId = existingTabId;
+          const focused = shouldGuide ? await focusTab(existing, deps) : false;
+          throw new LlmProviderError(
+            focused
+              ? '网页会话尚未登录，已切换至该标签页引导登录，请完成登录后再试。'
+              : '网页会话尚未登录，请先在标签页手动完成登录后再试。',
+            { statusCode: 401, retryable: false }
+          );
+        } else {
+          const actualConvId = extractWebConversationId(existing.url);
+          const hasCache = cache.has(existingTabId);
+          const matchesConv =
+            !requestedConvId ||
+            actualConvId === requestedConvId ||
+            (!actualConvId && (hasCache || !existing.url));
+          if (matchesConv) {
+            await preventTabAutoDiscard(existingTabId, existing, deps);
+            await ensureBridgeDebuggerKeepalive(existingTabId, deps);
+            return {
+              kind: 'ready',
+              tab: existing,
+              skipProbeForNewlyOpened: false
+            };
+          }
+          if (ephemeralIds.has(existingTabId)) {
+            await releaseWebBridgeSessionTab(existingTabId, deps);
+          } else {
+            sessionTabs.delete(sessionId);
+          }
+        }
+      } else {
+        await preventTabAutoDiscard(existingTabId, undefined, deps);
+        await ensureBridgeDebuggerKeepalive(existingTabId, deps);
+        return {
+          kind: 'ready',
+          tab: { id: existingTabId } as chrome.tabs.Tab,
+          skipProbeForNewlyOpened: false
+        };
+      }
+    }
+
+    // 2. 若指定了 webConversationId，匹配已有对应 /app/<id> 页面后台复用
+    if (requestedConvId) {
+      const queryTabs = resolveQueryTabs(deps);
+      const tabs = await queryTabs({ url: WEB_BRIDGE_TAB_URL_PATTERNS }).catch(() => []);
+      const matched = tabs.find(
+        (t) =>
+          typeof t.id === 'number' &&
+          !isTabDiscarded(t) &&
+          !isAccountsLoginUrl(t.url) &&
+          extractWebConversationId(t.url) === requestedConvId
+      );
+      if (matched?.id) {
+        sessionTabs.set(sessionId, matched.id);
+        await preventTabAutoDiscard(matched.id, matched, deps);
+        await ensureBridgeDebuggerKeepalive(matched.id, deps);
+        if (matched.status === 'loading') {
+          const waitRes = await waitForWebTabReady(matched.id, deps, req.signal);
+          if (!waitRes.ready) {
+            return handleWaitFailure(waitRes, matched, false);
+          }
+        }
+        return { kind: 'ready', tab: matched, skipProbeForNewlyOpened: false };
+      }
+    }
+
+    // 3. 后台按需静默创建临时页、关闭自动休眠并预注入可见性保活
+    const createTab = resolveCreateTab(deps);
+    if (createTab) {
+      const targetUrl = buildWebBridgeConversationUrl(requestedConvId);
+      const created = await createTab({
+        url: targetUrl,
+        active: false
+      }).catch(() => undefined);
+      if (created && typeof created.id === 'number') {
+        const newTabId = created.id;
+        ephemeralIds.add(newTabId);
+        sessionTabs.set(sessionId, newTabId);
+        req.onEphemeralTabCreated?.(newTabId);
+
+        await preventTabAutoDiscard(newTabId, created, deps);
+        await ensureBridgeDebuggerKeepalive(newTabId, deps);
+        await ensureVisibilityKeepaliveInTab(newTabId, deps);
+
+        const waitRes = await waitForWebTabReady(newTabId, deps, req.signal);
+        if (!waitRes.ready) {
+          return handleWaitFailure(waitRes, created, true);
+        }
+        return {
+          kind: 'ready',
+          tab: waitRes.tab ?? created,
+          skipProbeForNewlyOpened: true,
+          probedBaselineCount: waitRes.baselineCount
+        };
+      }
+    }
+
+    // 4. 无 createTab（如精简单测）时平滑回退到现有标签页查找
+    const fallbackTab = await findWebBridgeTab(deps);
+    if (fallbackTab?.id) {
+      if (isAccountsLoginUrl(fallbackTab.url)) {
+        lastGuidedLoginTabId = fallbackTab.id;
+        cache.delete(fallbackTab.id);
+        const focused = shouldGuide ? await focusTab(fallbackTab, deps) : false;
+        throw new LlmProviderError(
+          focused
+            ? '网页会话尚未登录，已切换至该标签页引导登录，请完成登录后再试。'
+            : '网页会话尚未登录，请先在标签页手动完成登录后再试。',
+          { statusCode: 401, retryable: false }
+        );
+      }
+      sessionTabs.set(sessionId, fallbackTab.id);
+      await preventTabAutoDiscard(fallbackTab.id, fallbackTab, deps);
+      await ensureBridgeDebuggerKeepalive(fallbackTab.id, deps);
+      return { kind: 'ready', tab: fallbackTab, skipProbeForNewlyOpened: false };
+    }
+
+    throw new LlmProviderError(
+      '未检测到已打开的网页会话标签页，请先在浏览器标签页手动打开并登录。',
+      { retryable: false }
+    );
+  });
+}
+
+async function pulseActivateWebBridgeTab(
+  tabId: number,
+  knownTab: chrome.tabs.Tab | undefined,
+  deps: WebBridgeDeps,
+  signal?: AbortSignal
+): Promise<void> {
+  const updateTab = resolveUpdateTab(deps);
+  const queryTabs = resolveQueryTabs(deps);
+  const getTab = resolveGetTab(deps);
+  const wakeupHoldMs = deps.wakeupHoldMs ?? WEB_BRIDGE_WAKEUP_HOLD_MS;
+
+  if (!updateTab) {
+    await ensureVisibilityKeepaliveInTab(tabId, deps);
+    return;
+  }
+
+  let targetTab = knownTab;
+  if (!targetTab && getTab) {
+    targetTab = await getTab(tabId).catch(() => undefined);
+  }
+
+  // 仅在同一窗口内切换 tab 激活状态，绝不调用 windows.update 抢占其他应用焦点
+  let previousActiveTab: chrome.tabs.Tab | undefined;
+  try {
+    const windowQuery: chrome.tabs.QueryInfo =
+      typeof targetTab?.windowId === 'number'
+        ? { active: true, windowId: targetTab.windowId }
+        : { active: true, lastFocusedWindow: true };
+    const activeTabs = await queryTabs(windowQuery).catch(() => []);
+    previousActiveTab = activeTabs.find(
+      (t) => typeof t.id === 'number' && t.active !== false && t.id !== tabId
+    );
+  } catch {
+    previousActiveTab = undefined;
+  }
+
+  let activatedTarget = false;
+  try {
+    if (!targetTab?.active) {
+      await updateTab(tabId, { active: true }).catch(() => undefined);
+      activatedTarget = true;
+    }
+    await ensureVisibilityKeepaliveInTab(tabId, deps);
+    if (!signal?.aborted && wakeupHoldMs > 0) {
+      await abortableSleep(wakeupHoldMs, signal).catch(() => undefined);
+    }
+  } finally {
+    if (
+      activatedTarget &&
+      previousActiveTab?.id &&
+      previousActiveTab.id !== tabId &&
+      !signal?.aborted
+    ) {
+      await updateTab(previousActiveTab.id, { active: true }).catch(() => undefined);
+    }
+  }
+}
+
+interface CompletionRunOptions {
+  req: WebBridgeCompletionRequest;
+  onEvent: (event: LlmStreamEvent) => void;
+  deps: WebBridgeDeps;
+  shouldGuide: boolean;
+  skipInitialCacheProbe: boolean;
+  probedBaselineCount?: number;
+  stage1Attempted: boolean;
+  stage2Attempted: boolean;
+  overrideConversationId?: string;
+}
+
+async function runCompletionCycleOnTab(
+  tabId: number,
+  targetTab: chrome.tabs.Tab,
+  opts: CompletionRunOptions
+): Promise<WebBridgeCompletionResponse> {
+  const { req, onEvent, deps, shouldGuide } = opts;
+
   if (req.signal?.aborted) {
     onEvent({ type: 'done', stopReason: 'aborted' });
     return { text: '', toolCalls: [], stopReason: 'aborted' };
   }
 
+  beginDebuggerActivity(tabId);
+  try {
+    await ensureBridgeDebuggerKeepalive(tabId, deps);
+    return await runCompletionCycleOnTabInner(tabId, targetTab, opts);
+  } finally {
+    endDebuggerActivity(tabId, deps);
+  }
+}
+
+async function runCompletionCycleOnTabInner(
+  tabId: number,
+  targetTab: chrome.tabs.Tab,
+  opts: CompletionRunOptions
+): Promise<WebBridgeCompletionResponse> {
+  const { req, onEvent, deps, shouldGuide } = opts;
+
   const executeScript = deps.executeScript ?? defaultExecuteScript;
+  const getTab = resolveGetTab(deps);
   const pollIntervalMs = deps.pollIntervalMs ?? WEB_BRIDGE_POLL_INTERVAL_MS;
-  const maxPollTimeoutMs = deps.maxPollTimeoutMs ?? WEB_BRIDGE_TIMEOUT_MS;
-  const shouldGuide = deps.guideLogin !== false;
+  const idleSilenceMs = deps.maxPollTimeoutMs ?? WEB_BRIDGE_TIMEOUT_MS;
+  const maxGenerationMs =
+    deps.maxGenerationMs ?? Math.max(WEB_BRIDGE_MAX_GENERATION_MS, idleSilenceMs);
+  const hasExplicitStallConfig =
+    deps.stallWakeupMs !== undefined || deps.stallRecoveryMs !== undefined;
+  const stallRecoveryMs = deps.stallRecoveryMs ?? WEB_BRIDGE_STALL_RECOVERY_MS;
+  const stallWakeupMs =
+    deps.stallWakeupMs ?? Math.min(WEB_BRIDGE_STALL_WAKEUP_MS, stallRecoveryMs);
+  const allowStallRecovery =
+    hasExplicitStallConfig ||
+    deps.maxPollTimeoutMs === undefined ||
+    deps.maxPollTimeoutMs >= WEB_BRIDGE_STALL_WAKEUP_MS;
   const cache = getTabSessionCache();
 
-  const tab = await findWebBridgeTab(deps);
-  if (!tab?.id) {
-    if (shouldGuide) {
-      const reusedGuided = await tryFocusGuidedTabWithoutGetTab(deps);
-      if (reusedGuided?.id) {
-        throw new LlmProviderError(
-          '网页会话尚未登录，已切换至该标签页引导登录，请完成登录后再试。',
-          { statusCode: 401, retryable: false }
-        );
-      }
-      const created = await openLoginGuideTab(deps);
-      if (created?.id) {
-        throw new LlmProviderError(
-          '未检测到已打开的网页会话标签页，已为你打开登录引导标签页，请完成登录后再试。',
-          { retryable: false }
-        );
-      }
-    }
-    throw new LlmProviderError(
-      '未检测到已打开的网页会话标签页，请先在浏览器标签页手动打开并登录。',
-      { retryable: false }
-    );
-  }
+  let activeTab = targetTab;
+  let stage1Attempted = opts.stage1Attempted;
+  let stage2Attempted = opts.stage2Attempted;
 
-  if (isAccountsLoginUrl(tab.url)) {
-    lastGuidedLoginTabId = tab.id;
-    cache.delete(tab.id);
-    const focused = shouldGuide ? await focusTab(tab, deps) : false;
-    throw new LlmProviderError(
-      focused
-        ? '网页会话尚未登录，已切换至该标签页引导登录，请完成登录后再试。'
-        : '网页会话尚未登录，请先在标签页手动完成登录后再试。',
-      { statusCode: 401, retryable: false }
-    );
-  }
-
-  // 仅当存在同标签历史缓存时提前探测当前基线数，判断是否在同一会话页连续推进
-  const cachedState = cache.get(tab.id);
-  let probedBaselineCount: number | undefined;
-  if (cachedState) {
-    const probe = await executeScript(tab.id, probePageInTab);
+  // 仅当存在同标签历史缓存或阶段 2 刚恢复重建时探测当前基线数
+  const cachedState = cache.get(tabId);
+  let probedBaselineCount = opts.probedBaselineCount;
+  if ((cachedState && !opts.skipInitialCacheProbe) || opts.overrideConversationId !== undefined) {
+    const probe = await executeScript(tabId, probePageInTab);
     if (probe && probe.ready === false) {
-      cache.delete(tab.id);
+      cache.delete(tabId);
       if (probe.reason === 'not_logged_in') {
-        lastGuidedLoginTabId = tab.id;
-        const focused = shouldGuide ? await focusTab(tab, deps) : false;
+        cleanupTabBindings(tabId, req.sessionId);
+        lastGuidedLoginTabId = tabId;
+        const focused = shouldGuide ? await focusTab(activeTab, deps) : false;
         throw new LlmProviderError(
           focused
             ? '网页会话尚未登录，已切换至该标签页引导登录，请完成登录后再试。'
@@ -1257,24 +2478,34 @@ export async function streamGeminiWebBridgeCompletion(
         { retryable: false }
       );
     }
-    probedBaselineCount = probe?.baselineCount;
+    if (typeof probe?.baselineCount === 'number') {
+      probedBaselineCount = probe.baselineCount;
+    }
   }
 
+  const effectiveReq: WebBridgeCompletionRequest =
+    opts.overrideConversationId && !req.webConversationId
+      ? { ...req, webConversationId: opts.overrideConversationId }
+      : req;
+
   const { promptText, images } = buildWebPromptPayload(
-    req,
+    effectiveReq,
     cachedState,
     probedBaselineCount
   );
 
+  await ensureVisibilityKeepaliveInTab(tabId, deps);
+
   // 无图片时保持单参数传递，兼容仅校验字符串首参的轻量调用与测试
   const submitArgs = images.length > 0 ? [promptText, images] : [promptText];
-  const submitRes = await executeScript(tab.id, submitPromptInTab, submitArgs);
+  const submitRes = await executeScript(tabId, submitPromptInTab, submitArgs);
 
   if (!submitRes?.ok) {
-    cache.delete(tab.id);
+    cache.delete(tabId);
     if (submitRes?.reason === 'not_logged_in') {
-      lastGuidedLoginTabId = tab.id;
-      const focused = shouldGuide ? await focusTab(tab, deps) : false;
+      cleanupTabBindings(tabId, req.sessionId);
+      lastGuidedLoginTabId = tabId;
+      const focused = shouldGuide ? await focusTab(activeTab, deps) : false;
       throw new LlmProviderError(
         focused
           ? '网页会话尚未登录，已切换至该标签页引导登录，请完成登录后再试。'
@@ -1290,19 +2521,37 @@ export async function streamGeminiWebBridgeCompletion(
     );
   }
 
-  const baselineCount = submitRes.baselineCount ?? 0;
-  const baselineLastText = submitRes.baselineLastText ?? '';
+  let submittedAt = Date.now();
+  let baselineCount = submitRes.baselineCount ?? 0;
+  let baselineLastText = submitRes.baselineLastText ?? '';
   const allowedToolNames =
     req.tools && req.tools.length > 0
       ? new Set<string>(req.tools.map((t) => t.name))
       : undefined;
 
-  const startedAt = Date.now();
+  const startedAt = submittedAt;
+  let lastProgressAt = submittedAt;
+  let zeroOutputSince: number | null = submittedAt;
   let rawMarkdown = '';
   let emittedVisibleText = '';
   let lastPolledCount = baselineCount;
+  let lastPolledUrl = activeTab.url;
+  let detectedConversationId =
+    extractWebConversationId(activeTab.url) ?? opts.overrideConversationId;
   let stableEmptyPolls = 0;
   let stableDonePolls = 0;
+
+  // 仅在观察到有效会话 ID 时覆盖既有地址，避免测试沙箱或瞬态无 ID 路径抹掉已解析会话
+  const recordObservedUrl = (candidateUrl: string | undefined) => {
+    if (!candidateUrl) return;
+    const candidateId = extractWebConversationId(candidateUrl);
+    if (candidateId) {
+      detectedConversationId = candidateId;
+      lastPolledUrl = candidateUrl;
+    } else if (!detectedConversationId) {
+      lastPolledUrl = candidateUrl;
+    }
+  };
 
   const emitVisibleDelta = (safeVisible: string) => {
     if (
@@ -1332,18 +2581,62 @@ export async function streamGeminiWebBridgeCompletion(
     }
   };
 
-  const finalizeAborted = (): LlmCompletionResponse => {
-    cache.delete(tab.id!);
+  const resolveCurrentConversationId = async (): Promise<string | undefined> => {
+    let webConversationId =
+      extractWebConversationId(lastPolledUrl) ??
+      detectedConversationId ??
+      extractWebConversationId(activeTab.url);
+    if (!webConversationId && getTab) {
+      const latestTab = await getTab(tabId).catch(() => undefined);
+      webConversationId = extractWebConversationId(latestTab?.url);
+    }
+    if (!webConversationId && req.webConversationId?.trim()) {
+      webConversationId = req.webConversationId.trim();
+    }
+    return webConversationId;
+  };
+
+  const finalizeAborted = async (): Promise<WebBridgeCompletionResponse> => {
+    cache.delete(tabId);
+    try {
+      const stopRes = (await executeScript(tabId, stopResponseInTab)) as
+        | { clicked?: boolean }
+        | undefined;
+      // 刚点击发送时网页端停止按钮可能稍晚几十毫秒挂载，未点到时短暂补试一次
+      if (
+        stopRes &&
+        typeof stopRes === 'object' &&
+        'clicked' in stopRes &&
+        !stopRes.clicked &&
+        Date.now() - submittedAt < 1500
+      ) {
+        await new Promise((r) => setTimeout(r, 120));
+        await executeScript(tabId, stopResponseInTab).catch(() => undefined);
+      }
+    } catch {
+      // 忽略标签页已关闭或不可注入导致的中止同步异常
+    }
+
+    const webConversationId = await resolveCurrentConversationId();
     const { cleanText } = extractPromptToolCalls(rawMarkdown, {
       allowedToolNames,
       idPrefix: 'web_call',
       enableFallbackBlocks: Boolean(allowedToolNames && allowedToolNames.size > 0)
     });
     onEvent({ type: 'done', stopReason: 'aborted' });
-    return { text: cleanText, toolCalls: [], stopReason: 'aborted' };
+    return {
+      text: cleanText,
+      toolCalls: [],
+      stopReason: 'aborted',
+      ...(webConversationId ? { webConversationId } : {})
+    };
   };
 
-  const finalizeSuccess = (): LlmCompletionResponse => {
+  if (req.signal?.aborted) {
+    return finalizeAborted();
+  }
+
+  const finalizeSuccess = async (): Promise<WebBridgeCompletionResponse> => {
     const { cleanText, toolCalls } = extractPromptToolCalls(rawMarkdown, {
       allowedToolNames,
       idPrefix: 'web_call',
@@ -1359,13 +2652,15 @@ export async function streamGeminiWebBridgeCompletion(
       onEvent({ type: 'text_delta', text: tailDelta });
     }
 
-    cache.set(tab.id!, {
+    cache.set(tabId, {
       baselineCount: lastPolledCount,
       toolsSignature: computeToolsSignature(req.tools),
       syncedMessageCount: req.messages.length,
       systemSignature: computeSystemSignature(req),
       firstMessageKey: computeFirstMessageKey(req.messages)
     });
+
+    const webConversationId = await resolveCurrentConversationId();
 
     const finalStop: LlmStopReason = toolCalls.length > 0 ? 'tool_use' : 'end_turn';
     for (const call of toolCalls) {
@@ -1375,11 +2670,261 @@ export async function streamGeminiWebBridgeCompletion(
     return {
       text: cleanText,
       toolCalls,
-      stopReason: finalStop
+      stopReason: finalStop,
+      ...(webConversationId ? { webConversationId } : {})
     };
   };
 
-  while (Date.now() - startedAt < maxPollTimeoutMs) {
+  const attemptStage2Recovery = async (): Promise<
+    | { outcome: 'reloaded' }
+    | { outcome: 'aborted' }
+    | { outcome: 'replaced'; response: WebBridgeCompletionResponse }
+  > => {
+    await executeScript(tabId, stopResponseInTab).catch(() => undefined);
+    if (req.signal?.aborted) {
+      return { outcome: 'aborted' };
+    }
+
+    const convIdBeforeReload = await resolveCurrentConversationId();
+    cache.delete(tabId);
+
+    const reloadTab = resolveReloadTab(deps);
+    const updateTab = resolveUpdateTab(deps);
+    const createTab = resolveCreateTab(deps);
+
+    let tabAlive = true;
+    if (getTab) {
+      const current = await getTab(tabId).catch(() => undefined);
+      if (!current || isTabDiscarded(current)) {
+        tabAlive = false;
+      } else {
+        activeTab = current;
+      }
+    }
+
+    let reloadSucceeded = false;
+    if (tabAlive && (reloadTab || updateTab)) {
+      try {
+        if (reloadTab) {
+          await reloadTab(tabId);
+        } else if (updateTab) {
+          await updateTab(tabId, {
+            url: buildWebBridgeConversationUrl(convIdBeforeReload)
+          });
+        }
+        // Chrome reload/update 解析时标签状态常滞后数十毫秒才切为 loading，短暂确认过渡防止误探测旧 DOM
+        if (getTab) {
+          const stepMs = Math.min(deps.loadPollIntervalMs ?? WEB_BRIDGE_LOAD_POLL_INTERVAL_MS, 50);
+          for (let tick = 0; tick < 3 && !req.signal?.aborted; tick++) {
+            const transitioning = await getTab(tabId).catch(() => undefined);
+            if (!transitioning || transitioning.status === 'loading') break;
+            await abortableSleep(stepMs, req.signal).catch(() => undefined);
+          }
+        }
+        if (req.signal?.aborted) {
+          return { outcome: 'aborted' };
+        }
+        const waitRes = await waitForWebTabReady(tabId, deps, req.signal);
+        if (req.signal?.aborted || (!waitRes.ready && waitRes.reason === 'aborted')) {
+          return { outcome: 'aborted' };
+        }
+        if (!waitRes.ready && waitRes.reason === 'not_logged_in') {
+          cleanupTabBindings(tabId, req.sessionId);
+          lastGuidedLoginTabId = tabId;
+          const focused = shouldGuide ? await focusTab(waitRes.tab ?? activeTab, deps) : false;
+          throw new LlmProviderError(
+            focused
+              ? '网页会话尚未登录，已切换至该标签页引导登录，请完成登录后再试。'
+              : '网页会话尚未登录，请先在标签页手动完成登录后再试。',
+            { statusCode: 401, retryable: false }
+          );
+        }
+        if (waitRes.ready) {
+          activeTab = waitRes.tab ?? activeTab;
+          await preventTabAutoDiscard(tabId, activeTab, deps);
+          await ensureBridgeDebuggerKeepalive(tabId, deps);
+          await ensureVisibilityKeepaliveInTab(tabId, deps);
+          reloadSucceeded = true;
+        }
+      } catch (err) {
+        if (err instanceof LlmProviderError && err.statusCode === 401) {
+          throw err;
+        }
+        reloadSucceeded = false;
+      }
+    }
+
+    if (reloadSucceeded) {
+      const reProbe = await executeScript(tabId, probePageInTab);
+      if (req.signal?.aborted) {
+        return { outcome: 'aborted' };
+      }
+      if (reProbe && reProbe.ready === false) {
+        if (reProbe.reason === 'not_logged_in') {
+          cleanupTabBindings(tabId, req.sessionId);
+          lastGuidedLoginTabId = tabId;
+          const focused = shouldGuide ? await focusTab(activeTab, deps) : false;
+          throw new LlmProviderError(
+            focused
+              ? '网页会话尚未登录，已切换至该标签页引导登录，请完成登录后再试。'
+              : '网页会话尚未登录，请先在标签页手动完成登录后再试。',
+            { statusCode: 401, retryable: false }
+          );
+        }
+        throw new LlmProviderError(
+          '未在网页标签页中找到输入框，页面结构可能已变更或尚未加载完成。',
+          { retryable: false }
+        );
+      }
+
+      const recoveryReq: WebBridgeCompletionRequest =
+        convIdBeforeReload && !req.webConversationId
+          ? { ...req, webConversationId: convIdBeforeReload }
+          : req;
+      const resendPayload = buildWebPromptPayload(
+        recoveryReq,
+        undefined,
+        reProbe?.baselineCount
+      );
+
+      await ensureVisibilityKeepaliveInTab(tabId, deps);
+      const resendArgs =
+        resendPayload.images.length > 0
+          ? [resendPayload.promptText, resendPayload.images]
+          : [resendPayload.promptText];
+      const resendRes = await executeScript(tabId, submitPromptInTab, resendArgs);
+
+      if (req.signal?.aborted) {
+        return { outcome: 'aborted' };
+      }
+      if (!resendRes?.ok) {
+        if (resendRes?.reason === 'not_logged_in') {
+          cleanupTabBindings(tabId, req.sessionId);
+          lastGuidedLoginTabId = tabId;
+          const focused = shouldGuide ? await focusTab(activeTab, deps) : false;
+          throw new LlmProviderError(
+            focused
+              ? '网页会话尚未登录，已切换至该标签页引导登录，请完成登录后再试。'
+              : '网页会话尚未登录，请先在标签页手动完成登录后再试。',
+            { statusCode: 401, retryable: false }
+          );
+        }
+        throw new LlmProviderError(
+          resendRes?.reason === 'no_editor'
+            ? '未在网页标签页中找到输入框，页面结构可能已变更或尚未加载完成。'
+            : '向网页标签页填充消息失败，请刷新页面后重试。',
+          { retryable: false }
+        );
+      }
+
+      submittedAt = Date.now();
+      baselineCount = resendRes.baselineCount ?? reProbe?.baselineCount ?? 0;
+      baselineLastText = resendRes.baselineLastText ?? '';
+      lastPolledCount = baselineCount;
+      rawMarkdown = '';
+      emittedVisibleText = '';
+      stableEmptyPolls = 0;
+      stableDonePolls = 0;
+      lastProgressAt = submittedAt;
+      zeroOutputSince = submittedAt;
+      return { outcome: 'reloaded' };
+    }
+
+    // 重载失败或原标签不可用时，仅允许在带 sessionId 时关闭自建临时页并重建替换页
+    const sessionId = req.sessionId?.trim();
+    if (createTab && sessionId) {
+      const ephemeralIds = getEphemeralCreatedTabIds();
+      const sessionTabs = getSessionBridgeTabs();
+      if (ephemeralIds.has(tabId)) {
+        await releaseWebBridgeSessionTab(tabId, deps);
+      } else {
+        cache.delete(tabId);
+        await detachBridgeDebugger(tabId, deps);
+        if (sessionTabs.get(sessionId) === tabId) {
+          sessionTabs.delete(sessionId);
+        }
+      }
+
+      const created = await createTab({
+        url: buildWebBridgeConversationUrl(convIdBeforeReload),
+        active: false
+      }).catch(() => undefined);
+
+      if (created && typeof created.id === 'number') {
+        const newTabId = created.id;
+        ephemeralIds.add(newTabId);
+        sessionTabs.set(sessionId, newTabId);
+        req.onEphemeralTabCreated?.(newTabId);
+
+        await preventTabAutoDiscard(newTabId, created, deps);
+        await ensureBridgeDebuggerKeepalive(newTabId, deps);
+        await ensureVisibilityKeepaliveInTab(newTabId, deps);
+
+        const waitRes = await waitForWebTabReady(newTabId, deps, req.signal);
+        if (req.signal?.aborted || (!waitRes.ready && waitRes.reason === 'aborted')) {
+          await releaseWebBridgeSessionTab(newTabId, deps);
+          onEvent({ type: 'done', stopReason: 'aborted' });
+          return {
+            outcome: 'replaced',
+            response: {
+              text: '',
+              toolCalls: [],
+              stopReason: 'aborted',
+              ...(convIdBeforeReload ? { webConversationId: convIdBeforeReload } : {})
+            }
+          };
+        }
+        if (!waitRes.ready && waitRes.reason === 'not_logged_in') {
+          cleanupTabBindings(newTabId, sessionId);
+          lastGuidedLoginTabId = newTabId;
+          const focused = shouldGuide ? await focusTab(waitRes.tab ?? created, deps) : false;
+          throw new LlmProviderError(
+            focused
+              ? '网页会话尚未登录，已切换至该标签页引导登录，请完成登录后再试。'
+              : '网页会话尚未登录，请先在标签页手动完成登录后再试。',
+            { statusCode: 401, retryable: false }
+          );
+        }
+        if (!waitRes.ready) {
+          if (waitRes.reason !== 'tab_closed') {
+            await releaseWebBridgeSessionTab(newTabId, deps);
+          } else {
+            cleanupTabBindings(newTabId, sessionId);
+          }
+          throw new LlmProviderError(
+            '网页会话卡死后重建后台标签页失败，请确认网络正常并重试。',
+            { retryable: false }
+          );
+        }
+
+        const replacementTab = waitRes.tab ?? created;
+        const response = await withTabMutex(newTabId, () =>
+          runCompletionCycleOnTab(newTabId, replacementTab, {
+            req,
+            onEvent,
+            deps,
+            shouldGuide,
+            skipInitialCacheProbe: false,
+            probedBaselineCount: waitRes.baselineCount,
+            stage1Attempted: true,
+            stage2Attempted: true,
+            overrideConversationId: convIdBeforeReload
+          })
+        );
+        return { outcome: 'replaced', response };
+      }
+    }
+
+    throw new LlmProviderError(
+      '等待网页会话返回超时，自动恢复重建失败，请确认网页标签页已登录且网络正常。',
+      { retryable: false }
+    );
+  };
+
+  while (
+    Date.now() - lastProgressAt < idleSilenceMs &&
+    Date.now() - startedAt < maxGenerationMs
+  ) {
     if (req.signal?.aborted) {
       return finalizeAborted();
     }
@@ -1390,9 +2935,36 @@ export async function streamGeminiWebBridgeCompletion(
       return finalizeAborted();
     }
 
-    const polled = await executeScript(tab.id, pollResponseInTab, [baselineCount]);
+    if (getTab) {
+      const currentTab = await getTab(tabId).catch(() => undefined);
+      if (!currentTab) {
+        cleanupTabBindings(tabId, req.sessionId);
+        throw new LlmProviderError('网页桥接临时标签页已被关闭，请重新发送。', {
+          retryable: false
+        });
+      }
+      if (isTabDiscarded(currentTab)) {
+        cleanupTabBindings(tabId, req.sessionId);
+        throw new LlmProviderError(
+          '网页桥接标签页已被浏览器休眠释放（discarded），请重新发送。',
+          { retryable: false }
+        );
+      }
+      activeTab = currentTab;
+      recordObservedUrl(currentTab.url);
+      const isFrozen = Boolean(
+        (currentTab as chrome.tabs.Tab & { frozen?: boolean }).frozen
+      );
+      if (isFrozen) {
+        lastProgressAt = Date.now();
+        continue;
+      }
+    }
+
+    const polled = await executeScript(tabId, pollResponseInTab, [baselineCount]);
     if (!polled) continue;
 
+    recordObservedUrl(polled.pageUrl);
     lastPolledCount = Math.max(lastPolledCount, polled.count);
     const hasNewNode = polled.count > baselineCount;
     const candidateText =
@@ -1401,8 +2973,14 @@ export async function streamGeminiWebBridgeCompletion(
     if (candidateText !== rawMarkdown) {
       rawMarkdown = candidateText;
       stableDonePolls = 0;
+      lastProgressAt = Date.now();
+      if (rawMarkdown.length > 0) {
+        zeroOutputSince = null;
+      }
       const safeVisible = computeSafeStreamPrefix(rawMarkdown, { allowedToolNames });
       emitVisibleDelta(safeVisible);
+    } else if (polled.generating && rawMarkdown.length > 0) {
+      lastProgressAt = Date.now();
     }
 
     if (!polled.generating && rawMarkdown.length > 0) {
@@ -1412,8 +2990,38 @@ export async function streamGeminiWebBridgeCompletion(
       }
     } else if (!polled.generating && !rawMarkdown) {
       stableEmptyPolls += 1;
-      if (stableEmptyPolls >= 40) {
+      const canFinishOnEmptyPolls =
+        !allowStallRecovery ||
+        stage2Attempted ||
+        (!hasExplicitStallConfig && idleSilenceMs < stallRecoveryMs);
+      if (canFinishOnEmptyPolls && stableEmptyPolls >= 40) {
         break;
+      }
+    }
+
+    // 零输出卡死两阶段自愈：阶段 1 无损瞬时激活唤醒，阶段 2 停止挂死并重载/重建补发
+    if (allowStallRecovery && rawMarkdown.length === 0 && zeroOutputSince !== null) {
+      const zeroOutputElapsed = Date.now() - zeroOutputSince;
+      if (!stage1Attempted && zeroOutputElapsed >= stallWakeupMs) {
+        stage1Attempted = true;
+        await pulseActivateWebBridgeTab(tabId, activeTab, deps, req.signal);
+        if (req.signal?.aborted) {
+          return finalizeAborted();
+        }
+        lastProgressAt = Date.now();
+      } else if (
+        stage1Attempted &&
+        !stage2Attempted &&
+        zeroOutputElapsed >= stallRecoveryMs
+      ) {
+        stage2Attempted = true;
+        const recovery = await attemptStage2Recovery();
+        if (recovery.outcome === 'aborted') {
+          return finalizeAborted();
+        }
+        if (recovery.outcome === 'replaced') {
+          return recovery.response;
+        }
       }
     }
   }
@@ -1423,7 +3031,7 @@ export async function streamGeminiWebBridgeCompletion(
   }
 
   if (!rawMarkdown) {
-    cache.delete(tab.id);
+    cache.delete(tabId);
     throw new LlmProviderError(
       '等待网页会话返回超时，请确认网页标签页已登录且网络正常。',
       { retryable: false }
@@ -1431,4 +3039,41 @@ export async function streamGeminiWebBridgeCompletion(
   }
 
   return finalizeSuccess();
+}
+
+/**
+ * 通过后台 DOM 交互复用或按需创建网页会话执行多轮对话、图片注入与结构化工具调用流式闭环。
+ */
+export async function streamGeminiWebBridgeCompletion(
+  req: WebBridgeCompletionRequest,
+  onEvent: (event: LlmStreamEvent) => void,
+  deps: WebBridgeDeps = {}
+): Promise<WebBridgeCompletionResponse> {
+  if (req.signal?.aborted) {
+    onEvent({ type: 'done', stopReason: 'aborted' });
+    return { text: '', toolCalls: [], stopReason: 'aborted' };
+  }
+
+  const shouldGuide = deps.guideLogin !== false;
+  const resolved = await resolveTargetTabForCompletion(req, deps, shouldGuide);
+  if (resolved.kind === 'aborted') {
+    onEvent({ type: 'done', stopReason: 'aborted' });
+    return { text: '', toolCalls: [], stopReason: 'aborted' };
+  }
+
+  const targetTab = resolved.tab;
+  const tabId = targetTab.id!;
+
+  return withTabMutex(tabId, () =>
+    runCompletionCycleOnTab(tabId, targetTab, {
+      req,
+      onEvent,
+      deps,
+      shouldGuide,
+      skipInitialCacheProbe: resolved.skipProbeForNewlyOpened,
+      probedBaselineCount: resolved.probedBaselineCount,
+      stage1Attempted: false,
+      stage2Attempted: false
+    })
+  );
 }

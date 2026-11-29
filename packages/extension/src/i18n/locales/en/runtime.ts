@@ -5,9 +5,6 @@ import { contentIndicator } from './contentIndicator';
 export const runtime: WidenDict<typeof zhRuntime> = {
   background: {
     invalidSender: 'Unauthorized message sender',
-    pairingLocked: 'Too many invalid pairing codes; this pairing request was rejected',
-    pairingCodeInvalid: 'Pairing code verification failed or request expired; check the code in your terminal',
-    pairingHostDisconnected: 'Local bridge host is not connected or pairing request expired',
     noActiveTab: 'No available active tab found',
     scheduler: {
       audioUnsupported: 'Audio playback is not supported in this runtime',
@@ -34,33 +31,13 @@ export const runtime: WidenDict<typeof zhRuntime> = {
       injectFailed: 'Failed to inject workflow recorder script: {error}',
       stoppedRestricted: 'Page navigated to a restricted URL; recording stopped safely',
       stoppedBlocked: 'Page entered a high-risk blocklist site ({rule}); recording stopped safely'
-    },
-    bridge: {
-      missingNativePermission: 'Native messaging permission is not granted yet; please authorize it in Settings.',
-      connectFailed: 'Unable to connect to local Native Messaging host',
-      hostNotInstalled: 'Local Native Messaging host is not installed or disconnected',
-      hostNotConnected: 'Local Native Messaging host is not installed or not connected',
-      mcpHostDisconnected: 'Local MCP bridge host is not connected; cannot execute external MCP tools',
-      mcpBridgeOffline: 'Local MCP bridge host is not connected',
-      sendFrameFailed: 'Failed to send Native Messaging frame',
-      hostDisconnected: 'Local Native Messaging host disconnected',
-      cliHostNotConnected: 'Local Native Messaging host is not connected; run the host installer and reload the extension',
-      cliHostUnexpectedDisconnect: 'Local Native Messaging host disconnected unexpectedly; CLI execution aborted',
-      cliStartFailed: 'Failed to send CLI start command to local host',
-      rpcTimeout: 'Local bridge request timed out ({requestId})',
-      rpcUnavailable: 'Local Native Messaging host connection is unavailable',
-      permissionDeniedOrTimeout: 'External operation authorization was rejected or timed out'
     }
   },
   notifications: {
     schedulerReminderTitle: 'Scheduled Task Reminder: {title}',
     schedulerFailedTitle: 'Scheduled Task Failed: {title}',
     schedulerStoppedTitle: 'Scheduled Task Stopped: {title}',
-    schedulerCompletedTitle: 'Scheduled Task Completed: {title}',
-    mcpPermissionTitle: 'External Client Requests Authorization',
-    mcpPermissionBody: '{clientName} requests to "{actionLabel}" on {domain} ({targetLabel})',
-    mcpPermissionAllowOnce: 'Allow Once',
-    mcpPermissionReject: 'Reject'
+    schedulerCompletedTitle: 'Scheduled Task Completed: {title}'
   },
   content: {
     indicator: contentIndicator
@@ -123,19 +100,12 @@ export const runtime: WidenDict<typeof zhRuntime> = {
     previewOmitted: '[Preview omitted]'
   },
   settings: {
-    invalidWsPort: 'Port must be an integer between 1024 and 65535',
-    mcpServerNotFound: 'Specified MCP server not found',
-    mcpConnectFailed: 'Connection failed',
     customProviderName: 'Custom',
     providerNotFound: 'Specified provider not found',
     fetchModelsFailed: 'Failed to fetch model list',
     taskNotRunYet: 'Not run yet',
     justNow: 'Just now',
-    unnamedTask: 'Untitled Scheduled Task',
-    cliDetectedWithVersion: 'Local Gemini CLI detected ({version})',
-    cliDetectedReady: 'Local Gemini CLI detected and ready',
-    cliHostOnlineNoCmd: 'Local host is online, but the gemini command was not found',
-    cliHostOffline: 'Local host not connected; install and connect the Native Messaging Host first'
+    unnamedTask: 'Untitled Scheduled Task'
   },
   chrome: {
     previewPageTitle: 'Current Page (Preview Mode)',
@@ -143,28 +113,11 @@ export const runtime: WidenDict<typeof zhRuntime> = {
     previewNeedExtensionForTools: 'Running in webpage preview mode; load the extension in Chrome to run engine tools.',
     previewNoDebugger: 'Running in webpage preview mode; Chrome Debugger is unavailable.',
     previewNeedExtensionPermission: 'Running in webpage preview mode; grant permissions in the Chrome extension.',
-    requestNativePermissionFailed: 'Failed to request native messaging permission',
-    previewNoHostConnect: 'Running in webpage preview mode; cannot connect to local host.',
-    previewNoHostConfig: 'Running in webpage preview mode; cannot update local host config.',
-    previewNoPairingRead: 'Running in webpage preview mode; cannot read pairing request.',
-    previewNoPairingSubmit: 'Running in webpage preview mode; cannot submit pairing decision.',
-    previewNoRevokeClient: 'Running in webpage preview mode; cannot disconnect client.',
-    previewNoExternalMcpPing: 'Running in webpage preview mode; cannot ping external MCP server.',
     previewNoWorkflowStart: 'Running in webpage preview mode; start workflow recording in the Chrome extension.',
     previewNoWorkflowStop: 'Running in webpage preview mode; cannot stop workflow recording.',
     previewNoGifExport: 'Running in webpage preview mode; generate and view replay GIFs in the Chrome extension.',
     previewNoScheduleRun: 'Running in webpage preview mode; cannot run scheduled tasks in background.',
     previewNoSoundTest: 'Running in webpage preview mode; cannot play extension notification sound.'
-  },
-  mcpJson: {
-    invalidSyntax: 'Invalid JSON syntax; check quotes, commas, or brackets',
-    missingRootObject: 'Root object must contain an mcpServers field',
-    invalidServersField: 'mcpServers field must be a key-value object',
-    emptyServerKey: 'Found an empty MCP Server key name',
-    serverConfigNotObject: 'Server "{key}" configuration must be an object',
-    stdioMissingCommand: 'stdio server "{key}" is missing a valid command field',
-    remoteMissingUrl: 'Remote server "{key}" is missing a valid url field',
-    invalidEnvObject: 'env for server "{key}" must be a string key-value object'
   },
   speech: {
     notAllowed: 'Microphone permission not granted; allow microphone access in the address bar or extension settings.',

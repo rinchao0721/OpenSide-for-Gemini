@@ -34,13 +34,7 @@
 | `debugger` | Attaches the Chrome DevTools Protocol (`chrome.debugger`) strictly on user-approved tabs when automated precision input, network request diagnostics, console log inspection, or screenshot sampling cannot be performed via standard DOM APIs. | 仅在经用户授权的任务标签页上挂载 CDP，用于精准键鼠模拟、Console/Network 故障诊断与高清视口采样。 |
 | `webNavigation` | Tracks top-level navigation and frame readiness during multi-step browser tasks and active workflow recording so actions wait reliably for page transitions. | 在多步浏览器自动化及流程录制过程中监听导航与页面加载完成状态。 |
 
-### 2.2 可选权限（`optional_permissions`，共 1 项）
-
-| 权限名称 | CWS 审核英文 Justification（可直接复制填写） | 中文用途说明 |
-| :--- | :--- | :--- |
-| `nativeMessaging` | Requested only when the user clicks to enable the optional local MCP bridge or local Gemini CLI integration in Options. Communicates strictly with the user-installed local host (`com.gemini_chrome.browser_bridge`) over localhost with explicit 6-character pairing approval. | 默认不申请；仅当用户在设置页手动点击授权启用本地 MCP 桥接或本地 CLI 时申请，用于与本机安装的宿主进程双向通信。 |
-
-### 2.3 主机权限（`host_permissions: ["<all_urls>"]`）
+### 2.2 主机权限（`host_permissions: ["<all_urls>"]`）
 
 **CWS 审核英文 Justification**：
 > The extension acts as a general-purpose user-driven browser assistant that reads page structure, highlights interacted elements, and automates clicks/inputs across any arbitrary website the user visits and actively instructs the agent to work on. Because users may invoke the assistant on any custom web app, documentation site, enterprise portal, or shopping/search page, specific domains cannot be enumerated in advance. Sensitive schemes (`chrome://`, `chrome-extension://`, `edge://`, `about:`) and user/default high-risk domain blocklists (banking, payment, password managers) are strictly hard-blocked in code before any script injection or debugger attachment, and password/token inputs are locally redacted by default.
@@ -52,7 +46,7 @@
 > CWS Dashboard 勾选 **No, I am not using Remote code**：
 
 **English**：
-> All JavaScript, HTML, CSS, and TypeScript logic—including protocol adapters (`fetch` + SSE stream parsers), the pure TypeScript GIF89a/LZW encoder, and all browser tool handlers—are fully bundled offline inside the uploaded extension package. No remote scripts, remote UI templates, or `eval()` payloads are ever downloaded or executed. Network requests only exchange JSON text or user-attached image payloads with user-configured LLM endpoints or user-configured local MCP servers.
+> All JavaScript, HTML, CSS, and TypeScript logic—including protocol adapters (`fetch` + SSE stream parsers), the pure TypeScript GIF89a/LZW encoder, and all browser tool handlers—are fully bundled offline inside the uploaded extension package. No remote scripts, remote UI templates, or `eval()` payloads are ever downloaded or executed. Network requests only exchange JSON text or user-attached image payloads with user-configured LLM endpoints.
 
 ---
 
@@ -81,6 +75,6 @@
 - [ ] 确认未带入任何实验网页桥接开关：使用 `pnpm package:cws` 生成 `release/openside-for-gemini-v0.1.0-cws.zip`。
 - [ ] 确认 `pnpm typecheck` 与 `pnpm test` 全部通过（0 错误、0 跳过）。
 - [ ] 确认压缩包根目录直接包含 `manifest.json`（而非多套一层 `dist/` 文件夹）。
-- [ ] 确认 `manifest.json` 版本号与商店草稿版本号一致（`0.1.0`），`permissions` 仅 11 项且 `nativeMessaging` 位于 `optional_permissions`。
+- [ ] 确认 `manifest.json` 版本号与商店草稿版本号一致（`0.1.0`），`permissions` 仅 11 项。
 - [ ] 确认 `icons` 包含 16 / 32 / 48 / 128 四档 PNG 资产；准备商店宣传图（1280×800 截图 2~5 张、440×280 小宣传图 1 张）。
 - [ ] 在 GitHub 仓库托管 [PRIVACY.md](../PRIVACY.md) 并在 CWS Dashboard 填写其公开访问链接。

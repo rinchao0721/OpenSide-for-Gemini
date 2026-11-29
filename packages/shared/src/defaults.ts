@@ -1,5 +1,4 @@
 import type { AgentConfig, ProviderConfig } from './types/provider';
-import type { McpBridgeStatus, McpServerEntry } from './types/mcp';
 import type { ScheduledTaskItem, SecurityConfig, ShortcutItem } from './types/security';
 
 export const DEFAULT_PROVIDERS: ProviderConfig[] = [
@@ -34,17 +33,6 @@ export const DEFAULT_PROVIDERS: ProviderConfig[] = [
     isBuiltin: true,
     apiKey: '',
     baseUrl: 'https://api.openai.com/v1',
-    lastPingStatus: 'idle',
-    models: []
-  },
-  {
-    id: 'local-gemini-cli',
-    name: '本地 Gemini CLI',
-    protocol: 'gemini-cli',
-    enabled: false,
-    isBuiltin: true,
-    cliHostReady: false,
-    cliAccountHint: '通过 Native Messaging 复用本机 Gemini CLI 宿主',
     lastPingStatus: 'idle',
     models: []
   },
@@ -85,33 +73,6 @@ export const DEFAULT_AGENT_CONFIG: AgentConfig = {
   maxSteps: 0,
   maxRetries: 2
 };
-
-export const DEFAULT_MCP_BRIDGE_STATUS: McpBridgeStatus = {
-  localServerEnabled: true,
-  nativeMessagingReady: false,
-  wsPort: 39412,
-  connectedClients: []
-};
-
-export const DEFAULT_MCP_SERVERS: McpServerEntry[] = [
-  {
-    id: 'filesystem',
-    name: 'filesystem',
-    enabled: false,
-    transport: 'stdio',
-    command: 'npx',
-    args: ['-y', '@modelcontextprotocol/server-filesystem', '/path/to/workspace'],
-    status: 'disconnected'
-  },
-  {
-    id: 'github',
-    name: 'github',
-    enabled: false,
-    transport: 'streamable-http',
-    url: 'https://api.githubcopilot.com/mcp/',
-    status: 'disconnected'
-  }
-];
 
 export const DEFAULT_SECURITY_CONFIG: SecurityConfig = {
   blockedDomains: [

@@ -102,4 +102,5 @@ export interface ChatSession {
   groupId?: number | null;
   windowId?: number | null;
   archived?: boolean;
+  webBridgeConversationId?: string;
 }

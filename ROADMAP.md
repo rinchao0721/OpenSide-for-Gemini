@@ -5,11 +5,11 @@
 | 阶段 | 主题 | 状态 | 核心交付 |
 | :--- | :--- | :--- | :--- |
 | 阶段 0 | 工程脚手架与构建基线 | 已完成 | pnpm Monorepo、共享类型契约、4 目标 MV3 构建管线 |
-| 阶段 1 | 核心扩展界面与视觉反馈 | 已完成 | Sidepanel / Options / Pairing / Blocked 页面、Shadow DOM 页面指示器 |
+| 阶段 1 | 核心扩展界面与视觉反馈 | 已完成 | Sidepanel / Options / Blocked 页面、Shadow DOM 页面指示器 |
 | 阶段 2 | 浏览器自动化执行引擎 | 已完成 | 23 个 CDP/DOM 工具、全站无障碍树、Tab Group 隔离、安全网关、Offscreen 保活 |
 | 阶段 3 | 统一模型接入与多轮闭环 | 已完成 | 原生流式协议适配器、多轮 Agent 状态机、真实测活与模型拉取、Sidepanel 流式联调 |
 | 阶段 3.5 | 模型选择简化与可扩展供应商 | 已完成 | 单主模型优先、预设与「自定义」三协议供应商目录、完整模型列表与读图标识 |
-| 阶段 4 | 本地双向 MCP 桥接 | 已完成 | `packages/mcp-bridge`、Native Messaging 宿主、免 Key 本地 CLI、外部 MCP Server 接入 |
+| 阶段 4 | （已移除） | 已移除 | 原双向 MCP 桥接与本地 CLI 模块已从仓库移除，聚焦纯浏览器扩展体验 |
 | 阶段 5 | 高级自动化与工作流 | 已完成 | Shortcuts 编排与触发、操作录制、`chrome.alarms` 定时任务、GIF 导出、语音输入 |
 | **阶段 6** | **开源收官与商店合规发布** | **已完成** | `OpenSide for Gemini v0.1.0`、双通道构建、最小权限收敛、UI 极简收口、文档与 CWS 打包管线 |
 
@@ -17,7 +17,7 @@
 
 ## 一、已完成基线（阶段 0 – 阶段 3）
 
-- **阶段 0 – 2**：确立 `shared` + `extension` + `mcp-bridge` 工作区结构；完成基于 Material Design 3 的浅/深双主题 UI、Shadow DOM 虚拟光标与蓝色呼吸边框、23 个浏览器工具、无障碍树提取（`all_frames: true`）、硬拦截安全网关与 Tab Group 标签分组。
+- **阶段 0 – 2**：确立 `shared` + `extension` 工作区结构；完成基于 Material Design 3 的浅/深双主题 UI、Shadow DOM 虚拟光标与蓝色呼吸边框、23 个浏览器工具、无障碍树提取（`all_frames: true`）、硬拦截安全网关与 Tab Group 标签分组。
 - **阶段 3**：实现零外部重型 SDK 依赖的 `llm/` 层（SSE 解析、工具 Schema 清洗、多模态图文历史裁剪、Gemini / Vertex AI / OpenAI 兼容流式对接、`thoughtSignature` 透传、计划审批与权限拦截恢复闭环），并打通 Sidepanel 真实流式对话、会话摘要压缩及 Options 真实连通性检测与模型拉取。
 
 ---
@@ -52,13 +52,7 @@
 
 ---
 
-## 三、后续核心里程碑（阶段 4 – 阶段 6）
-
-### 阶段 4：本地双向 MCP 桥接与免 Key 本地 CLI（`packages/mcp-bridge`）
-- **Native Messaging Host**：实现 `com.gemini_chrome.browser_bridge` 标准 stdio 宿主进程，配合本地 WebSocket 服务与 `manifest.json` 的 `nativeMessaging` 权限完成双向通道打通。
-- **Chrome 对外暴露 MCP Server**：把 23 个浏览器工具以标准 MCP Server 暴露给 Gemini CLI、Antigravity 与 IDE，并在 [pairing.html](packages/extension/pairing.html) 实现首次配对与人工审批放行。
-- **免 Key 本地 CLI Provider**：实现 `gemini-cli` 协议真实后端，支持侧边栏直接调用本机已登录的 `gemini` CLI，不再依赖云端 API Key；同时打通外部 MCP Server（`stdio` / `streamable-http`）真实工具发现与调用。
-- **跨平台安装脚本**：提供 Windows（注册表 + `.bat`/Node）、macOS/Linux（NativeMessagingHosts JSON）一键注册脚本与健康探测，并在界面中按真实握手状态更新宿主就绪标识。
+## 三、后续核心里程碑（阶段 5 – 阶段 6）
 
 ### 阶段 5：高级自动化与工作流闭环
 - **Shortcuts 完整管理与执行**：支持新建、编辑、删除与域名前缀绑定，侧边栏输入 `/` 后直接触发预设工作流。
@@ -70,4 +64,4 @@
 - **双通道编译裁剪与网页桥接（`A1`）**：通过编译期开关区分默认商店纯净版（`pnpm build` 100% Tree-shake 剥离网页自动化逻辑）与自托管实验版（`pnpm build:experimental`），支持显式开启且仅复用用户自行打开并已登录的网页标签页执行轻量纯文本对话。
 - **独立命名、原创图标与开源协议（`B1`）**：扩展定名为 **`OpenSide for Gemini`（`v0.1.0`）**，统一更换为 MD3 原创几何图标（`16/32/48/128` PNG + 矢量徽标），补充标准 MIT `LICENSE`。
 - **全面 UI 极简收口与开发者模式（`C1`）**：彻底清理演示触发条、模拟截图与假历史数据，接入极简空会话引导视图；将引擎工具调试台收归默认关闭的「开发者模式」开关。
-- **最小权限收敛与商店打包管线（`D1`）**：将 `nativeMessaging` 迁移至 `optional_permissions` 并完善按需授权引导与后台动态监听；补齐中英文 `README.md`、`PRIVACY.md`、`docs/chrome-web-store-submission.md` 与零外部依赖的 `pnpm package:cws` 上架归档脚本。
+- **最小权限收敛与商店打包管线（`D1`）**：完善权限收敛与按需授权引导；补齐中英文 `README.md`、`PRIVACY.md`、`docs/chrome-web-store-submission.md` 与零外部依赖的 `pnpm package:cws` 上架归档脚本。

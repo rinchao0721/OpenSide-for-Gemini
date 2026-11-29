@@ -41,6 +41,7 @@ export interface RunAgentLoopOptions {
   promptContext?: BrowserAgentPromptContext;
   tools?: ToolDefinition[];
   sessionId: string;
+  webConversationId?: string;
   tabId?: number;
   executeTool: (req: ToolExecutionRequest) => Promise<ToolExecutionResult>;
   callbacks?: AgentRunCallbacks;
@@ -196,6 +197,7 @@ export async function runAgentLoop(
   const totalUsage: LlmUsage = {};
   let totalThinking = '';
   let lastFinalText = '';
+  let currentWebConversationId = options.webConversationId?.trim() || undefined;
 
   const navigatorTarget = resolveProviderAndModel(providers, agentConfig.roles.navigator);
   if (!navigatorTarget) {
@@ -277,6 +279,9 @@ export async function runAgentLoop(
           systemPrompt,
           messages: prunedMessages,
           tools,
+          sessionId,
+          webConversationId: currentWebConversationId,
+          onEphemeralTabCreated: callbacks?.onEphemeralTabCreated,
           temperature: agentConfig.temperature,
           maxOutputTokens: route.resolvedMeta.maxOutputTokens,
           extraParams: route.resolvedMeta.extraParams,
@@ -323,6 +328,11 @@ export async function runAgentLoop(
     }
 
     mergeUsage(totalUsage, response.usage);
+    const nextWebConversationId = response.webConversationId?.trim();
+    if (nextWebConversationId && nextWebConversationId !== currentWebConversationId) {
+      currentWebConversationId = nextWebConversationId;
+      callbacks?.onWebConversationId?.(nextWebConversationId);
+    }
     if (response.text) {
       lastFinalText = response.text;
     }

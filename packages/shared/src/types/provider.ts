@@ -4,7 +4,6 @@ export type ProviderProtocol =
   | 'vertex-ai'
   | 'openai-compat'
   | 'anthropic-compat'
-  | 'gemini-cli'
   | 'gemini-web-experimental';
 
 // 模型能力标签
@@ -61,8 +60,6 @@ export interface ProviderConfig {
   gcpProjectId?: string;
   gcpLocation?: string;
   vertexAuthMode?: 'adc-proxy' | 'bearer-token';
-  cliAccountHint?: string;
-  cliHostReady?: boolean;
   lastPingMs?: number;
   lastPingStatus?: 'idle' | 'ok' | 'error';
   models: ModelDescriptor[];

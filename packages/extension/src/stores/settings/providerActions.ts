@@ -387,13 +387,7 @@ export function createProviderActions(
             ? {
                 ...p,
                 lastPingMs: res.latencyMs,
-                lastPingStatus: res.ok ? 'ok' : 'error',
-                ...(p.protocol === 'gemini-cli'
-                  ? {
-                      cliHostReady: res.ok,
-                      ...(res.ok && res.message ? { cliAccountHint: res.message } : {})
-                    }
-                  : {})
+                lastPingStatus: res.ok ? 'ok' : 'error'
               }
             : p
         )

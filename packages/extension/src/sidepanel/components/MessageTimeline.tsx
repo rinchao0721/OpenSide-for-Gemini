@@ -25,7 +25,6 @@ import {
 } from 'lucide-react';
 import type {
   ChatMessage,
-  ExternalMcpPermissionItem,
   PermissionDecision,
   PermissionRequest,
   PlanApprovalState,
@@ -51,13 +50,8 @@ interface MessageTimelineProps {
   credentialGuideMessageIds?: string[];
   needsModelSetup?: boolean;
   setupHint?: string;
-  externalPermissions?: ExternalMcpPermissionItem[];
   onPlanDecision: (messageId: string, state: PlanApprovalState) => void;
   onPermissionDecision: (messageId: string, decision: PermissionDecision) => void;
-  onExternalPermissionDecision?: (
-    requestId: string,
-    decision: PermissionDecision
-  ) => void;
   onFocusComposerForAdjust: () => void;
   onApplySuggestion?: (prompt: string) => void;
   onOpenOptions?: () => void;
@@ -427,10 +421,8 @@ export function MessageTimeline({
   credentialGuideMessageIds = [],
   needsModelSetup = false,
   setupHint,
-  externalPermissions = [],
   onPlanDecision,
   onPermissionDecision,
-  onExternalPermissionDecision,
   onFocusComposerForAdjust,
   onApplySuggestion,
   onOpenOptions
@@ -455,28 +447,26 @@ export function MessageTimeline({
 
   const initializedSessionRef = useRef<string | null>(null);
   const knownBlockKeysRef = useRef<Set<string>>(new Set());
-  const prevSnapshotRef = useRef(buildContentSnapshot(messages, externalPermissions));
+  const prevSnapshotRef = useRef(buildContentSnapshot(messages));
   const prevAgentRunningRef = useRef(agentRunning);
   const prevSessionForScrollRef = useRef<string | null>(null);
 
-  const isEmpty = messages.length === 0 && externalPermissions.length === 0;
+  const isEmpty = messages.length === 0;
 
   // 切换会话或首次渲染时记录已有项，避免历史消息和卡片播放入场动画
   if (initializedSessionRef.current !== sessionId) {
     initializedSessionRef.current = sessionId;
-    knownBlockKeysRef.current = new Set(
-      collectBlockKeys(messages, externalPermissions)
-    );
+    knownBlockKeysRef.current = new Set(collectBlockKeys(messages));
   }
 
   const getEnterClass = (key: string): string =>
     knownBlockKeysRef.current.has(key) ? '' : 'msg-enter';
 
   useEffect(() => {
-    for (const key of collectBlockKeys(messages, externalPermissions)) {
+    for (const key of collectBlockKeys(messages)) {
       knownBlockKeysRef.current.add(key);
     }
-  }, [messages, externalPermissions]);
+  }, [messages]);
 
   const cancelProgrammaticLocks = useCallback(() => {
     programmaticLockUntilRef.current = 0;
@@ -518,7 +508,7 @@ export function MessageTimeline({
   useLayoutEffect(() => {
     if (prevSessionForScrollRef.current === sessionId) return;
     prevSessionForScrollRef.current = sessionId;
-    prevSnapshotRef.current = buildContentSnapshot(messages, externalPermissions);
+    prevSnapshotRef.current = buildContentSnapshot(messages);
     prevAgentRunningRef.current = agentRunning;
     cancelProgrammaticLocks();
     isFollowingRef.current = true;
@@ -528,7 +518,6 @@ export function MessageTimeline({
   }, [
     sessionId,
     messages,
-    externalPermissions,
     agentRunning,
     cancelProgrammaticLocks,
     applyInstantScrollToBottom,
@@ -537,7 +526,7 @@ export function MessageTimeline({
 
   // 监听内容增长、新消息、新运行与权限卡片出现
   useEffect(() => {
-    const nextSnapshot = buildContentSnapshot(messages, externalPermissions);
+    const nextSnapshot = buildContentSnapshot(messages);
     const prevSnapshot = prevSnapshotRef.current;
     const prevRunning = prevAgentRunningRef.current;
     prevSnapshotRef.current = nextSnapshot;
@@ -565,7 +554,6 @@ export function MessageTimeline({
     }
   }, [
     messages,
-    externalPermissions,
     agentRunning,
     cancelProgrammaticLocks,
     scheduleInstantScrollToBottom
@@ -975,29 +963,6 @@ export function MessageTimeline({
                     <CodeBlockView lang={msg.codeBlock.lang} code={msg.codeBlock.code} />
                   </div>
                 ) : null}
-              </div>
-            );
-          })}
-          {externalPermissions.map((item) => {
-            const extAnimClass = getEnterClass(`ext:${item.requestId}`);
-            return (
-              <div
-                key={item.requestId}
-                className={`${extAnimClass ? `${extAnimClass} ` : ''}flex flex-col gap-1.5 rounded-2xl px-3.5 py-2.5`}
-                style={{ backgroundColor: 'var(--m3-surface-low)' }}
-              >
-                <PermissionRequestCard
-                  actorLabel={t('sidepanel.timeline.externalClientActor', {
-                    name: item.clientName
-                  })}
-                  permissionRequest={{
-                    ...item.permissionRequest,
-                    status: item.status
-                  }}
-                  onDecision={(decision) =>
-                    onExternalPermissionDecision?.(item.requestId, decision)
-                  }
-                />
               </div>
             );
           })}

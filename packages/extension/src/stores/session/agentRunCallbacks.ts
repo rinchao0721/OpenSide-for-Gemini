@@ -1,4 +1,5 @@
 import type {
+  AgentRunCallbacks,
   ChatMessage,
   PermissionDecision,
   PermissionRequest,
@@ -36,9 +37,11 @@ export interface AgentRunCallbackParams {
   onClearPermissionResolver: (
     resolver: (decision: PermissionDecision) => void
   ) => void;
+  onWebConversationId?: (conversationId: string) => void;
+  onEphemeralTabCreated?: (tabId: number) => void;
 }
 
-export function buildAgentRunCallbacks(params: AgentRunCallbackParams) {
+export function buildAgentRunCallbacks(params: AgentRunCallbackParams): AgentRunCallbacks {
   const {
     sessionId,
     assistantMsgId,
@@ -197,6 +200,9 @@ export function buildAgentRunCallbacks(params: AgentRunCallbackParams) {
         });
       }
       return decision;
-    }
+    },
+
+    onWebConversationId: params.onWebConversationId,
+    onEphemeralTabCreated: params.onEphemeralTabCreated
   };
 }

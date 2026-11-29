@@ -1,18 +1,11 @@
 import { create } from 'zustand';
-import type { ExtensionRuntimeMessage } from '@gemini-chrome/shared';
-import {
-  getDefaultBridgeRuntimeState,
-  hasChromeRuntime,
-  hasChromeStorage,
-  hasNativeMessagingPermission
-} from '../lib/chrome';
+import { hasChromeStorage } from '../lib/chrome';
 import { loadCachedModelCatalog } from '../lib/modelCatalogCache';
 import { createProfileAndBridgeActions } from './settings/profileAndBridgeActions';
 import { createProviderActions } from './settings/providerActions';
 import { createSecurityAndScheduleActions } from './settings/securityAndScheduleActions';
 import {
   applyThemeToDocument,
-  buildBridgeStatePatch,
   extractPersisted,
   getDefaultSnapshot,
   loadSnapshot,
@@ -52,7 +45,6 @@ const initialSnapshot = getDefaultSnapshot();
 applyThemeToDocument(initialSnapshot.themeMode);
 
 let storageListenerRegistered = false;
-let bridgeListenerRegistered = false;
 
 export const useSettingsStore = create<SettingsStoreState>((set, get) => {
   const commit: SettingsCommitFn = (updater) => {
@@ -70,24 +62,15 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => {
     ...initialSnapshot,
     hydrated: false,
     catalogUpdatedAt: null,
-    bridgeRuntime: getDefaultBridgeRuntimeState(initialSnapshot.mcpBridgeStatus.wsPort),
-    mcpServerErrors: {},
 
     hydrate: async () => {
-      const [cachedCatalog, nativePermissionGranted] = await Promise.all([
-        loadCachedModelCatalog(),
-        hasNativeMessagingPermission()
-      ]);
+      const cachedCatalog = await loadCachedModelCatalog();
       const loaded = await loadSnapshot();
       applyThemeToDocument(loaded.themeMode);
       set({
         ...loaded,
         hydrated: true,
-        catalogUpdatedAt: cachedCatalog?.updatedAt ?? null,
-        bridgeRuntime: {
-          ...getDefaultBridgeRuntimeState(loaded.mcpBridgeStatus.wsPort),
-          nativePermissionGranted
-        }
+        catalogUpdatedAt: cachedCatalog?.updatedAt ?? null
       });
 
       if (!storageListenerRegistered && typeof window !== 'undefined') {
@@ -99,14 +82,10 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => {
               changes[STORAGE_KEY].newValue as Partial<PersistedSettings>
             );
             applyThemeToDocument(next.themeMode);
-            set((prev) => ({
+            set({
               ...next,
-              ...buildBridgeStatePatch(
-                { providers: next.providers, mcpBridgeStatus: next.mcpBridgeStatus },
-                prev.bridgeRuntime
-              ),
               hydrated: true
-            }));
+            });
           });
         }
         window.addEventListener('storage', (event) => {
@@ -116,30 +95,15 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => {
               JSON.parse(event.newValue) as Partial<PersistedSettings>
             );
             applyThemeToDocument(next.themeMode);
-            set((prev) => ({
+            set({
               ...next,
-              ...buildBridgeStatePatch(
-                { providers: next.providers, mcpBridgeStatus: next.mcpBridgeStatus },
-                prev.bridgeRuntime
-              ),
               hydrated: true
-            }));
+            });
           } catch {
             // 忽略异常 JSON
           }
         });
       }
-
-      if (!bridgeListenerRegistered && hasChromeRuntime() && chrome.runtime.onMessage) {
-        bridgeListenerRegistered = true;
-        chrome.runtime.onMessage.addListener((message: ExtensionRuntimeMessage) => {
-          if (message?.type === 'BRIDGE_STATE_BROADCAST' && message.state) {
-            set((prev) => buildBridgeStatePatch(prev, message.state));
-          }
-        });
-      }
-
-      void get().refreshBridgeStatus();
     },
 
     setThemeMode: (mode) => commit(() => ({ themeMode: mode })),

@@ -17,7 +17,7 @@ describe('messageSecurity', () => {
     ).toBe(true);
     expect(
       isTrustedExtensionSender(
-        { id: EXT_ID, url: `chrome-extension://${EXT_ID}/pairing.html?requestId=1` },
+        { id: EXT_ID, url: `chrome-extension://${EXT_ID}/sidepanel.html` },
         EXT_ID
       )
     ).toBe(true);
@@ -49,7 +49,7 @@ describe('messageSecurity', () => {
     expect(isAllowedContentScriptMessage('USER_STOP_AGENT')).toBe(true);
     expect(isAllowedContentScriptMessage('WORKFLOW_RECORD_STEP_CAPTURED')).toBe(true);
     expect(isAllowedContentScriptMessage('ENGINE_EXECUTE_TOOL')).toBe(false);
-    expect(isAllowedContentScriptMessage('BRIDGE_PAIRING_DECISION')).toBe(false);
+    expect(isAllowedContentScriptMessage('OPEN_OPTIONS_PAGE')).toBe(false);
   });
 
   it('authorizeRuntimeMessage 拦截来自内容脚本与外部扩展的特权消息', () => {
@@ -68,7 +68,7 @@ describe('messageSecurity', () => {
       allowed: false,
       isExtensionPage: false
     });
-    expect(authorizeRuntimeMessage(contentSender, 'BRIDGE_PAIRING_DECISION', EXT_ID)).toEqual({
+    expect(authorizeRuntimeMessage(contentSender, 'OPEN_OPTIONS_PAGE', EXT_ID)).toEqual({
       allowed: false,
       isExtensionPage: false
     });
@@ -80,7 +80,7 @@ describe('messageSecurity', () => {
       isExtensionPage: true
     });
     expect(
-      authorizeRuntimeMessage(optionsTabSender, 'BRIDGE_PAIRING_DECISION', EXT_ID)
+      authorizeRuntimeMessage(optionsTabSender, 'OPEN_OPTIONS_PAGE', EXT_ID)
     ).toEqual({
       allowed: true,
       isExtensionPage: true

@@ -5,7 +5,6 @@ import { M3Select } from '../../../components/M3Select';
 import { M3Switch } from '../../../components/M3Switch';
 import { M3Tooltip } from '../../../components/M3Tooltip';
 import type { TFunction } from '../../../i18n';
-import { hasChromeRuntime } from '../../../lib/chrome';
 import { CUSTOM_PROTOCOL_DEFAULTS, getEndpointPreview } from './modelUtils';
 
 interface ProviderAuthSectionProps {
@@ -16,11 +15,8 @@ interface ProviderAuthSectionProps {
   supportsEmptyKeyHint: boolean;
   pinging: boolean;
   pingFeedback: { ok: boolean; text: string } | null;
-  nativePermissionGranted: boolean;
-  grantingPermission: boolean;
   onUpdateProvider: (id: string, patch: Partial<ProviderConfig>) => void;
   onPing: (providerId: string) => void;
-  onGrantNativePermission: () => void;
 }
 
 export function ProviderAuthSection({
@@ -31,11 +27,8 @@ export function ProviderAuthSection({
   supportsEmptyKeyHint,
   pinging,
   pingFeedback,
-  nativePermissionGranted,
-  grantingPermission,
   onUpdateProvider,
-  onPing,
-  onGrantNativePermission
+  onPing
 }: ProviderAuthSectionProps) {
   const [openingLoginPage, setOpeningLoginPage] = useState(false);
   const [webTabFeedback, setWebTabFeedback] = useState<{
@@ -435,78 +428,6 @@ export function ProviderAuthSection({
                   ? 'var(--m3-ok-bg)'
                   : 'var(--m3-err-bg)',
                 color: pingFeedback.ok ? 'var(--m3-ok)' : 'var(--m3-err)'
-              }}
-            >
-              {pingFeedback.text}
-            </div>
-          ) : null}
-        </section>
-      )}
-
-      {provider.protocol === 'gemini-cli' && (
-        <section
-          className="flex flex-col gap-3 rounded-[16px] p-4"
-          style={{ backgroundColor: 'var(--m3-surface-low)' }}
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <div className="text-[14px] font-semibold text-[var(--m3-text)]">
-                {t('options.models.cli.sectionTitle')}
-              </div>
-              <div className="mt-0.5 text-[11.5px] text-[var(--m3-text-2)]">
-                {provider.cliAccountHint || t('options.models.cli.defaultHint')}
-              </div>
-            </div>
-            <button
-              type="button"
-              disabled={pinging}
-              onClick={() => onPing(provider.id)}
-              className="inline-flex h-9 shrink-0 cursor-pointer items-center rounded-full border-0 px-4 text-[12.5px] font-medium disabled:opacity-60"
-              style={{
-                backgroundColor: 'var(--m3-primary-container)',
-                color: 'var(--m3-on-primary-container)'
-              }}
-            >
-              {pinging
-                ? t('options.models.cli.probing')
-                : t('options.models.cli.retest')}
-            </button>
-          </div>
-          {hasChromeRuntime() && !nativePermissionGranted ? (
-            <div
-              className="flex flex-wrap items-center justify-between gap-2.5 rounded-[12px] px-3.5 py-2.5"
-              style={{
-                backgroundColor: 'var(--m3-bg)',
-                color: 'var(--m3-text-2)'
-              }}
-            >
-              <span className="min-w-0 flex-1 text-[12px] leading-relaxed">
-                {t('options.models.cli.permissionHint')}
-              </span>
-              <button
-                type="button"
-                disabled={grantingPermission}
-                onClick={onGrantNativePermission}
-                className="inline-flex h-9 shrink-0 cursor-pointer items-center rounded-full border-0 px-4 text-[12px] font-medium disabled:opacity-60"
-                style={{
-                  backgroundColor: 'var(--m3-primary)',
-                  color: 'var(--m3-on-primary)'
-                }}
-              >
-                {grantingPermission
-                  ? t('options.models.cli.granting')
-                  : t('options.models.cli.grantPermission')}
-              </button>
-            </div>
-          ) : null}
-          {pingFeedback ? (
-            <div
-              className="rounded-[10px] px-3 py-2 text-[11.5px] leading-relaxed break-words"
-              style={{
-                backgroundColor: pingFeedback.ok
-                  ? 'var(--m3-ok-bg)'
-                  : 'var(--m3-warn-bg)',
-                color: pingFeedback.ok ? 'var(--m3-ok)' : 'var(--m3-warn)'
               }}
             >
               {pingFeedback.text}

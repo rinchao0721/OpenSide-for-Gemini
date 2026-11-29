@@ -17,7 +17,12 @@ import {
   prepareSessionsForStorage,
   savePersistedSessions
 } from '../sessionPersistence';
-import { DRAFT_SESSION_ID, useSessionStore } from '../sessionStore';
+import {
+  DRAFT_SESSION_ID,
+  setSidepanelLifecyclePort,
+  useSessionStore
+} from '../sessionStore';
+import { useSettingsStore } from '../settingsStore';
 
 function resetSessionStore() {
   useSessionStore.setState({
@@ -53,6 +58,7 @@ describe('sessionStore 纯净会话、持久化与标签组绑定', () => {
   });
 
   afterEach(() => {
+    setSidepanelLifecyclePort(null);
     vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
@@ -326,5 +332,221 @@ describe('sessionStore 纯净会话、持久化与标签组绑定', () => {
     expect(useSessionStore.getState().toastMessage).toBe(
       getT()('runtime.session.otherGroupRunning')
     );
+  });
+
+  it('持久化与加载应保留非空 webBridgeConversationId 并清理空白值', async () => {
+    const storageMap: Record<string, unknown> = {};
+    vi.stubGlobal('chrome', {
+      runtime: { id: 'ext-id' },
+      storage: {
+        local: {
+          get: vi.fn(async (key: string) => ({ [key]: storageMap[key] })),
+          set: vi.fn(async (items: Record<string, unknown>) => {
+            Object.assign(storageMap, items);
+          })
+        }
+      }
+    });
+
+    await savePersistedSessions(
+      [
+        {
+          id: 'sess-web-1',
+          title: '桥接会话',
+          updatedAt: 2000,
+          messages: [],
+          webBridgeConversationId: '  conv-abc-123  '
+        },
+        {
+          id: 'sess-web-empty',
+          title: '空白对话ID',
+          updatedAt: 1000,
+          messages: [],
+          webBridgeConversationId: '   '
+        }
+      ],
+      'sess-web-1'
+    );
+
+    const loaded = await loadPersistedSessions();
+    expect(loaded?.sessions[0].webBridgeConversationId).toBe('conv-abc-123');
+    expect(loaded?.sessions[1].webBridgeConversationId).toBeUndefined();
+  });
+
+  it('切换/新建/删除会话与组移除时释放空闲旧会话临时页，运行中会话切换不误关', () => {
+    const posted: unknown[] = [];
+    setSidepanelLifecyclePort({
+      postMessage: (msg: unknown) => posted.push(msg)
+    } as unknown as chrome.runtime.Port);
+
+    useSessionStore.setState({
+      sessions: [
+        {
+          id: 'sess-1',
+          title: '会话 1',
+          updatedAt: 3000,
+          messages: [],
+          groupId: 101,
+          archived: false
+        },
+        {
+          id: 'sess-2',
+          title: '会话 2',
+          updatedAt: 2000,
+          messages: [],
+          groupId: 102,
+          archived: false
+        },
+        {
+          id: 'sess-3',
+          title: '会话 3',
+          updatedAt: 1000,
+          messages: [],
+          groupId: 103,
+          archived: false
+        }
+      ],
+      activeSessionId: 'sess-1',
+      agentRunning: false,
+      runningSessionId: null
+    });
+
+    // 空闲时切换会话释放旧会话临时页
+    useSessionStore.getState().selectSession('sess-2');
+    expect(posted).toEqual([{ type: 'SIDEPANEL_RELEASE_EPHEMERAL_TAB', sessionId: 'sess-1' }]);
+
+    // 空闲时新建会话释放先前非 draft 会话临时页
+    posted.length = 0;
+    useSessionStore.getState().createNewSession();
+    expect(posted).toEqual([{ type: 'SIDEPANEL_RELEASE_EPHEMERAL_TAB', sessionId: 'sess-2' }]);
+
+    // 运行中会话被切走查看其它会话时，不得误关运行中会话临时页
+    posted.length = 0;
+    useSessionStore.setState({
+      activeSessionId: 'sess-1',
+      agentRunning: true,
+      runningSessionId: 'sess-1'
+    });
+    useSessionStore.getState().selectSession('sess-2');
+    useSessionStore.getState().createNewSession();
+    expect(posted).toContainEqual({
+      type: 'SIDEPANEL_RELEASE_EPHEMERAL_TAB',
+      sessionId: 'sess-2'
+    });
+    expect(posted).not.toContainEqual({
+      type: 'SIDEPANEL_RELEASE_EPHEMERAL_TAB',
+      sessionId: 'sess-1'
+    });
+
+    // 删除会话与标签组移除均释放对应会话临时页
+    posted.length = 0;
+    useSessionStore.setState({ agentRunning: false, runningSessionId: null });
+    useSessionStore.getState().deleteSession('sess-3');
+    expect(posted).toEqual([{ type: 'SIDEPANEL_RELEASE_EPHEMERAL_TAB', sessionId: 'sess-3' }]);
+
+    posted.length = 0;
+    useSessionStore.getState().handleTabGroupRemoved(102, 'sess-2');
+    expect(posted).toEqual([{ type: 'SIDEPANEL_RELEASE_EPHEMERAL_TAB', sessionId: 'sess-2' }]);
+  });
+
+  it('sendUserPrompt 透传 webConversationId 并在回调时回写会话与追踪临时标签页', async () => {
+    const posted: unknown[] = [];
+    setSidepanelLifecyclePort({
+      postMessage: (msg: unknown) => posted.push(msg)
+    } as unknown as chrome.runtime.Port);
+
+    const prevSettings = useSettingsStore.getState();
+    useSettingsStore.setState({
+      providers: [
+        {
+          id: 'google-ai-studio',
+          name: 'Google AI Studio',
+          protocol: 'gemini-api',
+          enabled: true,
+          apiKey: 'test-key',
+          baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+          lastPingStatus: 'idle',
+          models: [
+            {
+              id: 'gemini-2.5-pro',
+              label: 'gemini-2.5-pro',
+              enabled: true,
+              capabilities: ['vision', 'tools']
+            }
+          ]
+        }
+      ],
+      agentConfig: {
+        ...prevSettings.agentConfig,
+        roles: {
+          ...prevSettings.agentConfig.roles,
+          navigator: { providerId: 'google-ai-studio', modelId: 'gemini-2.5-pro' }
+        }
+      }
+    });
+
+    vi.spyOn(chromeLib, 'hasChromeRuntime').mockReturnValue(false);
+    vi.spyOn(chromeLib, 'getActiveTabInfo').mockResolvedValue({
+      tabId: 12,
+      windowId: 1,
+      url: 'https://example.com',
+      domain: 'example.com',
+      title: '示例',
+      injectable: true
+    });
+    vi.spyOn(chromeLib, 'listEngineTools').mockResolvedValue({ ok: true, tools: [] });
+    vi.spyOn(chromeLib, 'sendRuntimeMessage').mockResolvedValue(null);
+
+    const runLoopSpy = vi
+      .spyOn(llmModule, 'runAgentLoop')
+      .mockImplementation(async (opts) => {
+        expect(opts.webConversationId).toBe('conv-existing');
+        opts.callbacks?.onEphemeralTabCreated?.(777);
+        opts.callbacks?.onWebConversationId?.('conv-updated');
+        return {
+          ok: true,
+          stopReason: 'end_turn',
+          finalText: '完成',
+          stepsUsed: 1,
+          totalUsage: {}
+        };
+      });
+
+    try {
+      useSessionStore.setState({
+        sessions: [
+          {
+            id: 'sess-bridge',
+            title: '桥接会话',
+            updatedAt: 1000,
+            messages: [],
+            webBridgeConversationId: 'conv-existing'
+          }
+        ],
+        activeSessionId: 'sess-bridge'
+      });
+
+      const ok = await useSessionStore.getState().sendUserPrompt('继续上轮对话');
+      expect(ok).toBe(true);
+      expect(runLoopSpy).toHaveBeenCalledTimes(1);
+      expect(
+        useSessionStore.getState().sessions.find((s) => s.id === 'sess-bridge')
+          ?.webBridgeConversationId
+      ).toBe('conv-updated');
+      expect(posted).toContainEqual({
+        type: 'SIDEPANEL_TRACK_EPHEMERAL_TAB',
+        sessionId: 'sess-bridge',
+        tabId: 777
+      });
+      expect(posted).not.toContainEqual({
+        type: 'SIDEPANEL_RELEASE_EPHEMERAL_TAB',
+        sessionId: 'sess-bridge'
+      });
+    } finally {
+      useSettingsStore.setState({
+        providers: prevSettings.providers,
+        agentConfig: prevSettings.agentConfig
+      });
+    }
   });
 });
