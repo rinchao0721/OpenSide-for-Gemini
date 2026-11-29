@@ -115,7 +115,7 @@ export async function ensureTabGroupForActiveTab(
   return response ?? { ok: false, error: getT()('runtime.chrome.noSwResponse') };
 }
 
-export type OptionsTabId = 'models' | 'routing' | 'mcp' | 'security';
+export type OptionsTabId = 'models' | 'routing' | 'security';
 
 export function getExtensionId(): string {
   if (typeof chrome !== 'undefined' && chrome.runtime?.id) {
@@ -130,7 +130,6 @@ export function openExtensionOptionsPage(tabOrEvent?: OptionsTabId | unknown): v
   const tab: OptionsTabId | undefined =
     tabOrEvent === 'models' ||
     tabOrEvent === 'routing' ||
-    tabOrEvent === 'mcp' ||
     tabOrEvent === 'security'
       ? tabOrEvent
       : undefined;

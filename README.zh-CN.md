@@ -35,9 +35,9 @@ pnpm build
 
 | 命令 | 说明 |
 | :--- | :--- |
-| `pnpm build` | 默认构建，用于商店分发 |
-| `pnpm build:experimental` | 额外启用实验性网页对话桥接（复用已登录的 gemini.google.com 标签页），仅供本地使用 |
-| `pnpm package:cws` | 构建、做合规检查，并在 `release/` 生成商店上传包 |
+| `pnpm build` | 默认本地构建（包含实验性网页对话桥接，便于本地加载调试） |
+| `pnpm build:experimental` | 显式启用实验性网页对话桥接（`EXPERIMENTAL_WEB_BRIDGE=1`） |
+| `pnpm package:cws` | 以纯净模式（`EXPERIMENTAL_WEB_BRIDGE=0`）构建、执行商店合规审计，并在 `release/` 生成上传压缩包 |
 | `pnpm typecheck` / `pnpm test` | 类型检查 / 单元测试 |
 
 ## 目录

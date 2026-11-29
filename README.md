@@ -35,9 +35,9 @@ pnpm build
 
 | Command | Description |
 | :--- | :--- |
-| `pnpm build` | Default build, used for store distribution |
-| `pnpm build:experimental` | Also enables the experimental web chat bridge (reuses a signed-in gemini.google.com tab); local use only |
-| `pnpm package:cws` | Builds, runs compliance checks, and writes the store upload package to `release/` |
+| `pnpm build` | Default local build (includes experimental web bridge for unpacked local development) |
+| `pnpm build:experimental` | Explicit build with experimental web bridge (`EXPERIMENTAL_WEB_BRIDGE=1`) |
+| `pnpm package:cws` | Builds clean store distribution (`EXPERIMENTAL_WEB_BRIDGE=0`), runs compliance checks, and writes the upload ZIP to `release/` |
 | `pnpm typecheck` / `pnpm test` | Type checking / unit tests |
 
 ## Layout

@@ -1,12 +1,5 @@
 export const sidepanel = {
   header: {
-    mcpNotEnabled: 'MCP 未启用',
-    mcpDisconnected: 'MCP 未连接',
-    mcpDisconnectedShort: 'MCP 未连接',
-    mcpHostOnline: '本地宿主在线',
-    mcpConnectedCount: 'MCP · {n} 已连接',
-    mcpListening: 'MCP 服务已监听',
-    mcpTooltip: '{status}（点击打开 MCP 设置）',
     newChat: '新建对话',
     history: '会话历史',
     recentSessions: '近期会话',
@@ -30,7 +23,6 @@ export const sidepanel = {
     recordingStatus: '正在录制操作流程 · 已捕获 {count} 步',
     stopAndSave: '停止并保存',
     setupEnableModel: '请先在配置中心启用主模型',
-    setupCliPermission: '使用本机 Gemini CLI 需先授予本机通信权限',
     toastScheduledLoaded: '已载入定时任务：{title}',
     toastInvalidCommand: '请输入有效的斜杠指令名称',
     toastInvalidTitle: '请输入快捷指令标题',
@@ -51,7 +43,7 @@ export const sidepanel = {
   empty: {
     title: '有什么可以帮你？',
     subtitle: '基于当前网页回答问题、提取数据或代你操作。',
-    setupHintFallback: '当前主模型尚未完成密钥或本地权限配置',
+    setupHintFallback: '当前主模型或凭据尚未完成配置',
     goToSetup: '前往配置模型',
     suggestions: {
       summarizeLabel: '总结当前网页重点',

@@ -3,13 +3,6 @@ import type { sidepanel as zhSidepanel } from '../zh/sidepanel';
 
 export const sidepanel: WidenDict<typeof zhSidepanel> = {
   header: {
-    mcpNotEnabled: 'MCP disabled',
-    mcpDisconnected: 'MCP disconnected',
-    mcpDisconnectedShort: 'MCP offline',
-    mcpHostOnline: 'Local host online',
-    mcpConnectedCount: 'MCP · {n} connected',
-    mcpListening: 'MCP listening',
-    mcpTooltip: '{status} (click to open MCP settings)',
     newChat: 'New chat',
     history: 'Chat history',
     recentSessions: 'Recent chats',
@@ -33,7 +26,6 @@ export const sidepanel: WidenDict<typeof zhSidepanel> = {
     recordingStatus: 'Recording workflow · {count} steps captured',
     stopAndSave: 'Stop & save',
     setupEnableModel: 'Enable a primary model in Settings first',
-    setupCliPermission: 'Grant native messaging permission to use local Gemini CLI',
     toastScheduledLoaded: 'Loaded scheduled task: {title}',
     toastInvalidCommand: 'Enter a valid slash command name',
     toastInvalidTitle: 'Enter a shortcut title',
@@ -54,7 +46,7 @@ export const sidepanel: WidenDict<typeof zhSidepanel> = {
   empty: {
     title: 'How can I help?',
     subtitle: 'Ask about this page, extract data, or let me act for you.',
-    setupHintFallback: 'Primary model credentials or native permissions are not configured',
+    setupHintFallback: 'Primary model or credentials are not configured',
     goToSetup: 'Configure model',
     suggestions: {
       summarizeLabel: 'Summarize this page',

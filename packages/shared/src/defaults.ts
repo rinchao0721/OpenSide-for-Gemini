@@ -35,22 +35,6 @@ export const DEFAULT_PROVIDERS: ProviderConfig[] = [
     baseUrl: 'https://api.openai.com/v1',
     lastPingStatus: 'idle',
     models: []
-  },
-  {
-    id: 'gemini-web-bridge',
-    name: 'Gemini 网页桥接',
-    protocol: 'gemini-web-experimental',
-    enabled: false,
-    isBuiltin: true,
-    lastPingStatus: 'idle',
-    models: [
-      {
-        id: 'gemini-web-session',
-        label: '网页会话（实验）',
-        enabled: true,
-        capabilities: ['vision', 'tools']
-      }
-    ]
   }
 ];
 

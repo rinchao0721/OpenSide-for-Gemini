@@ -1,6 +1,5 @@
 import type { ToolExecutionRequest } from './engine';
 import type { RecordedWorkflowStep, WorkflowRecordingState } from './security';
-import type { PermissionDecision, PermissionRequest } from './tools';
 
 export type NotificationTone = 'chime' | 'complete' | 'alert';
 
@@ -125,25 +124,6 @@ export type ExtensionRuntimeMessage =
   | {
       type: 'TEST_NOTIFICATION_SOUND';
       tone?: NotificationTone;
-    }
-  | {
-      type: 'MCP_PERMISSION_REQUEST';
-      requestId: string;
-      clientName: string;
-      permissionRequest: PermissionRequest;
-    }
-  | {
-      type: 'MCP_PERMISSION_RESOLVED';
-      requestId: string;
-      decision: PermissionDecision;
-    }
-  | {
-      type: 'MCP_PERMISSION_DECISION';
-      requestId: string;
-      decision: PermissionDecision;
-    }
-  | {
-      type: 'GET_PENDING_MCP_PERMISSIONS';
     }
   | {
       type: 'TAB_GROUP_ENSURE_FOR_ACTIVE_TAB';

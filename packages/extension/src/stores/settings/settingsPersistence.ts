@@ -36,21 +36,39 @@ import {
   type ThemeMode
 } from './settingsTypes';
 
+function createDefaultWebBridgeProvider(): ProviderConfig {
+  return {
+    id: 'gemini-web-bridge',
+    name: 'Gemini 网页桥接',
+    protocol: 'gemini-web-experimental',
+    enabled: false,
+    isBuiltin: true,
+    lastPingStatus: 'idle',
+    models: [
+      {
+        id: 'gemini-web-session',
+        label: '网页会话（实验）',
+        enabled: true,
+        capabilities: ['vision', 'tools']
+      }
+    ]
+  };
+}
+
 export function getDefaultSnapshot(): PersistedSettings {
   const experimentalWebEnabled =
     typeof __ENABLE_EXPERIMENTAL_WEB_BRIDGE__ !== 'undefined' &&
     __ENABLE_EXPERIMENTAL_WEB_BRIDGE__ === true;
 
   const baseProviders = structuredClone(DEFAULT_PROVIDERS).filter(
-    (prov) => (prov.protocol as string) !== 'gemini-cli' && prov.id !== 'local-gemini-cli'
+    (prov) =>
+      (prov.protocol as string) !== 'gemini-cli' &&
+      prov.id !== 'local-gemini-cli' &&
+      prov.protocol !== 'gemini-web-experimental'
   );
   const providers = experimentalWebEnabled
-    ? baseProviders.map((prov) =>
-        prov.protocol === 'gemini-web-experimental'
-          ? { ...prov, enabled: false }
-          : prov
-      )
-    : baseProviders.filter((prov) => prov.protocol !== 'gemini-web-experimental');
+    ? [...baseProviders, createDefaultWebBridgeProvider()]
+    : baseProviders;
 
   return {
     themeMode: 'system',
