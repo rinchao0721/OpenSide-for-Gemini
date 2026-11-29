@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { ExternalLink, Eye, EyeOff } from 'lucide-react';
 import type { ProviderConfig } from '@gemini-chrome/shared';
 import { M3Select } from '../../../components/M3Select';
@@ -36,6 +37,81 @@ export function ProviderAuthSection({
   onPing,
   onGrantNativePermission
 }: ProviderAuthSectionProps) {
+  const [openingLoginPage, setOpeningLoginPage] = useState(false);
+  const [webTabFeedback, setWebTabFeedback] = useState<{
+    ok: boolean;
+    text: string;
+  } | null>(null);
+
+  useEffect(() => {
+    setOpeningLoginPage(false);
+    setWebTabFeedback(null);
+  }, [provider.id]);
+
+  // 仅在实验性网页桥接构建开启时动态导入，确保纯净构建彻底剥离引用
+  const handleOpenWebBridgeLogin = async () => {
+    if (
+      typeof __ENABLE_EXPERIMENTAL_WEB_BRIDGE__ !== 'undefined' &&
+      __ENABLE_EXPERIMENTAL_WEB_BRIDGE__ === true
+    ) {
+      if (openingLoginPage) return;
+      setOpeningLoginPage(true);
+      setWebTabFeedback(null);
+      try {
+        const mod = (await import('../../../llm/providers/geminiWebBridgeProvider')) as {
+          openOrFocusWebBridgeTab?: () => Promise<unknown>;
+        };
+        if (typeof mod.openOrFocusWebBridgeTab !== 'function') {
+          setWebTabFeedback({
+            ok: false,
+            text: t('options.models.webBridge.openUnavailable', {
+              domain: 'gemini.google.com'
+            })
+          });
+          return;
+        }
+        const res = (await mod.openOrFocusWebBridgeTab()) as
+          | {
+              tabId?: number | null;
+              opened?: boolean;
+              state?: 'ready' | 'needs_login' | 'opened';
+            }
+          | null
+          | undefined;
+        if (!res || typeof res !== 'object' || typeof res.tabId !== 'number') {
+          setWebTabFeedback({
+            ok: false,
+            text: t('options.models.webBridge.openFailed', {
+              domain: 'gemini.google.com'
+            })
+          });
+          return;
+        }
+        setWebTabFeedback({
+          ok: true,
+          text: t(
+            res.state === 'ready'
+              ? 'options.models.webBridge.readyHint'
+              : 'options.models.webBridge.openedGuideHint',
+            { domain: 'gemini.google.com' }
+          )
+        });
+      } catch (err) {
+        const detail = err instanceof Error ? err.message.trim() : String(err).trim();
+        setWebTabFeedback({
+          ok: false,
+          text:
+            detail ||
+            t('options.models.webBridge.openFailed', {
+              domain: 'gemini.google.com'
+            })
+        });
+      } finally {
+        setOpeningLoginPage(false);
+      }
+    }
+  };
+
   return (
     <>
       {(provider.protocol === 'gemini-api' ||
@@ -442,15 +518,90 @@ export function ProviderAuthSection({
       {typeof __ENABLE_EXPERIMENTAL_WEB_BRIDGE__ !== 'undefined' &&
         __ENABLE_EXPERIMENTAL_WEB_BRIDGE__ === true &&
         provider.protocol === 'gemini-web-experimental' && (
-          <div
-            className="rounded-[16px] p-3.5 text-[12px] leading-relaxed"
-            style={{
-              backgroundColor: 'var(--m3-warn-bg)',
-              color: 'var(--m3-warn)'
-            }}
+          <section
+            className="flex flex-col gap-3 rounded-[16px] p-4"
+            style={{ backgroundColor: 'var(--m3-surface-low)' }}
           >
-            {t('options.models.webBridgeNotice', { domain: 'gemini.google.com' })}
-          </div>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[14px] font-semibold text-[var(--m3-text)]">
+                {t('options.models.webBridge.sectionTitle')}
+              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={openingLoginPage}
+                  onClick={() => void handleOpenWebBridgeLogin()}
+                  className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border-0 px-4 text-[12.5px] font-medium disabled:opacity-60"
+                  style={{
+                    backgroundColor: 'var(--m3-primary-container)',
+                    color: 'var(--m3-on-primary-container)'
+                  }}
+                >
+                  <ExternalLink size={13} />
+                  <span>
+                    {openingLoginPage
+                      ? t('options.models.webBridge.openingLoginPage')
+                      : t('options.models.webBridge.openLoginPage')}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  disabled={pinging}
+                  onClick={() => {
+                    setWebTabFeedback(null);
+                    onPing(provider.id);
+                  }}
+                  className="inline-flex h-9 shrink-0 cursor-pointer items-center rounded-full border-0 px-4 text-[12.5px] font-medium disabled:opacity-60"
+                  style={{
+                    backgroundColor: 'var(--m3-surface-high)',
+                    color: 'var(--m3-text)'
+                  }}
+                >
+                  {pinging
+                    ? t('options.models.webBridge.testing')
+                    : t('options.models.webBridge.retest')}
+                </button>
+              </div>
+            </div>
+
+            <div
+              className="rounded-[12px] px-3.5 py-2.5 text-[12px] leading-relaxed"
+              style={{
+                backgroundColor: 'var(--m3-warn-bg)',
+                color: 'var(--m3-warn)'
+              }}
+            >
+              {t('options.models.webBridgeNotice', { domain: 'gemini.google.com' })}
+            </div>
+
+            {webTabFeedback ? (
+              <div
+                className="rounded-[10px] px-3 py-2 text-[11.5px] leading-relaxed break-words"
+                style={{
+                  backgroundColor: webTabFeedback.ok
+                    ? 'var(--m3-ok-bg)'
+                    : 'var(--m3-err-bg)',
+                  color: webTabFeedback.ok ? 'var(--m3-ok)' : 'var(--m3-err)'
+                }}
+              >
+                {webTabFeedback.text}
+              </div>
+            ) : null}
+
+            {pingFeedback ? (
+              <div
+                className="rounded-[10px] px-3 py-2 text-[11.5px] leading-relaxed break-words"
+                style={{
+                  backgroundColor: pingFeedback.ok
+                    ? 'var(--m3-ok-bg)'
+                    : 'var(--m3-err-bg)',
+                  color: pingFeedback.ok ? 'var(--m3-ok)' : 'var(--m3-err)'
+                }}
+              >
+                {pingFeedback.text}
+              </div>
+            ) : null}
+          </section>
         )}
     </>
   );

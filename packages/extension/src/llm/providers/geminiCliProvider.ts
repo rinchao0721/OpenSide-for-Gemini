@@ -2,11 +2,9 @@ import {
   BRIDGE_CLI_PORT_NAME,
   type BridgeCliPortRequest,
   type BridgeCliPortResponse,
-  type BrowserToolName,
   type CliStreamChunkEvent,
   type LlmCompletionRequest,
   type LlmCompletionResponse,
-  type LlmContentPart,
   type LlmStopReason,
   type LlmStreamEvent,
   type LlmToolCall,
@@ -16,7 +14,14 @@ import {
   type ProviderFetchModelsResult,
   type ProviderPingResult
 } from '@gemini-chrome/shared';
+import {
+  computeSafeStreamPrefix,
+  extractPromptToolCalls,
+  serializeConversationPrompt
+} from './promptToolProtocol';
 import { inferModelCapabilities, LlmProviderError } from './shared';
+
+export { computeSafeStreamPrefix };
 
 export interface LocalCliBridgeAdapter {
   startCliRun: (
@@ -48,97 +53,6 @@ export function registerLocalCliBridgeAdapter(
   registeredCliBridgeAdapter = adapter;
 }
 
-const CLI_TOOL_BLOCK_RE = /```gemini_tool_call\s*([\s\S]*?)```/gi;
-const CLI_TOOL_LANG = 'gemini_tool_call';
-
-function isValidCliToolJson(body: string): boolean {
-  const trimmed = body.trim();
-  if (!trimmed) return false;
-  try {
-    const parsed = JSON.parse(trimmed) as { name?: unknown };
-    return Boolean(
-      parsed &&
-        typeof parsed === 'object' &&
-        typeof parsed.name === 'string' &&
-        parsed.name.trim()
-    );
-  } catch {
-    return false;
-  }
-}
-
-function holdTrailingTicks(text: string): string {
-  const match = text.match(/`{1,2}$/);
-  return match ? text.slice(0, text.length - match[0].length) : text;
-}
-
-/**
- * 计算流式阶段可安全展示的前缀：遇到疑似或完整 ```gemini_tool_call 块时截断等待或隐藏合法工具 JSON，普通代码块实时透传。
- */
-export function computeSafeStreamPrefix(rawText: string): string {
-  let out = '';
-  let cursor = 0;
-
-  while (cursor < rawText.length) {
-    const fenceStart = rawText.indexOf('```', cursor);
-    if (fenceStart === -1) {
-      out += holdTrailingTicks(rawText.slice(cursor));
-      return out;
-    }
-
-    out += rawText.slice(cursor, fenceStart);
-
-    const afterTicks = rawText.slice(fenceStart + 3);
-    const trimmedHeader = afterTicks.replace(/^[ \t]+/, '');
-    const lowerHeader = trimmedHeader.toLowerCase();
-
-    if (
-      lowerHeader.startsWith(CLI_TOOL_LANG) &&
-      (trimmedHeader.length === CLI_TOOL_LANG.length ||
-        /\s/.test(trimmedHeader[CLI_TOOL_LANG.length]))
-    ) {
-      const leadingSpaces = afterTicks.length - trimmedHeader.length;
-      const bodyStart = fenceStart + 3 + leadingSpaces + CLI_TOOL_LANG.length;
-      const closeIdx = rawText.indexOf('```', bodyStart);
-      if (closeIdx === -1) {
-        return out;
-      }
-
-      const body = rawText.slice(bodyStart, closeIdx);
-      if (isValidCliToolJson(body)) {
-        cursor = closeIdx + 3;
-        continue;
-      }
-
-      out += rawText.slice(fenceStart, closeIdx + 3);
-      cursor = closeIdx + 3;
-      continue;
-    }
-
-    // 围栏头尚未出现换行，若仍可能是 gemini_tool_call 前缀则暂停输出等待后续分片
-    const newlineIdx = afterTicks.indexOf('\n');
-    if (newlineIdx === -1) {
-      const headerCandidate = afterTicks.replace(/\r$/, '').trimStart().toLowerCase();
-      if (headerCandidate === '' || CLI_TOOL_LANG.startsWith(headerCandidate)) {
-        return out;
-      }
-      out += rawText.slice(fenceStart);
-      return out;
-    }
-
-    const closeIdx = rawText.indexOf('```', fenceStart + 3);
-    if (closeIdx === -1) {
-      out += rawText.slice(fenceStart);
-      return out;
-    }
-
-    out += rawText.slice(fenceStart, closeIdx + 3);
-    cursor = closeIdx + 3;
-  }
-
-  return out;
-}
-
 const DEFAULT_CLI_MODELS: Array<{
   id: string;
   label: string;
@@ -166,36 +80,6 @@ function defaultSendRuntimeMessage(message: unknown): Promise<unknown> {
   return chrome.runtime.sendMessage(message);
 }
 
-function formatToolsProtocol(req: LlmCompletionRequest): string {
-  if (!req.tools || req.tools.length === 0) {
-    return '';
-  }
-
-  const lines: string[] = [
-    '## 可用浏览器与扩展工具协议',
-    '当需要调用工具时，请输出如下格式的代码块（可按需输出一个或多个），并在输出工具调用块后立即停止输出、等待工具执行结果返回再继续回答：',
-    '```gemini_tool_call',
-    '{"name":"工具名","args":{}}',
-    '```',
-    '',
-    '可用工具清单：'
-  ];
-
-  for (const tool of req.tools) {
-    const paramNames = Object.keys(tool.inputSchema?.properties ?? {});
-    const reqSet = new Set(tool.inputSchema?.required ?? []);
-    const paramDesc =
-      paramNames.length > 0
-        ? `（参数: ${paramNames
-            .map((k) => (reqSet.has(k) ? `${k}*` : k))
-            .join(', ')}）`
-        : '（无参数）';
-    lines.push(`- ${tool.name}：${tool.description}${paramDesc}`);
-  }
-
-  return lines.join('\n');
-}
-
 /**
  * 将结构化对话消息与可用工具协议序列化为本地 Gemini CLI 所需的连续提示词与系统指令。
  */
@@ -203,69 +87,7 @@ export function buildCliPrompt(req: LlmCompletionRequest): {
   systemPrompt?: string;
   prompt: string;
 } {
-  const systemChunks: string[] = [];
-  if (req.systemPrompt?.trim()) {
-    systemChunks.push(req.systemPrompt.trim());
-  }
-
-  const historyLines: string[] = [];
-
-  for (const msg of req.messages) {
-    if (msg.role === 'system') {
-      const sysText = msg.parts
-        .filter((p): p is Extract<LlmContentPart, { type: 'text' }> => p.type === 'text')
-        .map((p) => p.text)
-        .join('\n')
-        .trim();
-      if (sysText) {
-        systemChunks.push(sysText);
-      }
-      continue;
-    }
-
-    const roleLabel =
-      msg.role === 'user'
-        ? '用户'
-        : msg.role === 'assistant'
-          ? '助手'
-          : '工具执行结果';
-    const partBlocks: string[] = [];
-
-    for (const part of msg.parts) {
-      if (part.type === 'text' && part.text.trim()) {
-        partBlocks.push(part.text.trim());
-      } else if (part.type === 'image') {
-        partBlocks.push(`[附带图片 (${part.mimeType})，已由当前上下文感知]`);
-      } else if (part.type === 'tool_call') {
-        partBlocks.push(
-          `\`\`\`gemini_tool_call\n${JSON.stringify({
-            name: part.call.name,
-            args: part.call.args ?? {}
-          })}\n\`\`\``
-        );
-      } else if (part.type === 'tool_result') {
-        const statusLabel = part.ok ? '成功' : '失败';
-        const imageSuffix = part.imageBase64 ? ' [附带屏幕截图]' : '';
-        partBlocks.push(
-          `[${part.toolName} (${statusLabel})]: ${part.text || (part.ok ? 'ok' : 'error')}${imageSuffix}`
-        );
-      }
-    }
-
-    if (partBlocks.length > 0) {
-      historyLines.push(`[${roleLabel}]\n${partBlocks.join('\n')}`);
-    }
-  }
-
-  const toolProtocol = formatToolsProtocol(req);
-  if (toolProtocol) {
-    systemChunks.push(toolProtocol);
-  }
-
-  return {
-    systemPrompt: systemChunks.length > 0 ? systemChunks.join('\n\n') : undefined,
-    prompt: historyLines.join('\n\n')
-  };
+  return serializeConversationPrompt(req);
 }
 
 /**
@@ -275,46 +97,10 @@ export function extractCliToolCalls(fullText: string): {
   cleanText: string;
   toolCalls: LlmToolCall[];
 } {
-  const toolCalls: LlmToolCall[] = [];
-  let seq = 0;
-
-  const stripped = fullText.replace(CLI_TOOL_BLOCK_RE, (fullMatch, jsonBody: string) => {
-    const trimmed = String(jsonBody ?? '').trim();
-    if (!trimmed) {
-      return fullMatch;
-    }
-    try {
-      const parsed = JSON.parse(trimmed) as {
-        name?: unknown;
-        args?: unknown;
-      };
-      if (
-        !parsed ||
-        typeof parsed !== 'object' ||
-        typeof parsed.name !== 'string' ||
-        !parsed.name.trim()
-      ) {
-        return fullMatch;
-      }
-
-      seq += 1;
-      const args =
-        parsed.args && typeof parsed.args === 'object' && !Array.isArray(parsed.args)
-          ? (parsed.args as Record<string, unknown>)
-          : {};
-      toolCalls.push({
-        id: `cli_call_${seq}_${Date.now().toString(36)}`,
-        name: parsed.name.trim() as BrowserToolName,
-        args
-      });
-      return '';
-    } catch {
-      return fullMatch;
-    }
+  return extractPromptToolCalls(fullText, {
+    idPrefix: 'cli_call',
+    enableFallbackBlocks: false
   });
-
-  const cleanText = stripped.replace(/\n{3,}/g, '\n\n').trim();
-  return { cleanText, toolCalls };
 }
 
 function streamViaDirectBridgeAdapter(

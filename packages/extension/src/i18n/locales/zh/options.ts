@@ -105,8 +105,19 @@ export const options = {
       grantPermission: '授予本机通信权限',
       granting: '授权中...'
     },
+    webBridge: {
+      sectionTitle: '网页会话通道',
+      openLoginPage: '打开 / 登录网页',
+      openingLoginPage: '正在打开...',
+      openedGuideHint: '已打开或前置 {domain} 登录页，完成登录后请点击「测试连接」验证。',
+      readyHint: '已前置已就绪的 {domain} 会话标签页。',
+      openFailed: '打开网页标签页失败，请手动打开 {domain} 后重试。',
+      openUnavailable: '当前版本未提供打开网页标签页功能，请手动打开 {domain}。',
+      retest: '测试连接',
+      testing: '检测中...'
+    },
     webBridgeNotice:
-      '实验性网页桥接将复用当前 Chrome 已登录的 {domain} 会话执行轻量对话；该通道无官方接口保障，页面改版时可能短暂不可用。',
+      '网页桥接复用当前 Chrome 已登录的 {domain} 会话执行对话、识图与工具调用；页面结构更新时可能短暂受影响。',
     list: {
       sectionTitle: '模型列表',
       countSummary: '已启用 {enabled} / 共 {total}',

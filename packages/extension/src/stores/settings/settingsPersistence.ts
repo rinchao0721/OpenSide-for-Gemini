@@ -148,7 +148,12 @@ export function resolveRoleFallback(
     const fallbackProvider =
       providers.find((p) => p.enabled && p.models.some((m) => m.enabled)) ??
       providers.find((p) => p.enabled && p.models.length > 0) ??
-      providers.find((p) => p.models.length > 0);
+      // 角色为空或全部服务商未启用时，不把带预置模型的禁用实验桥接设为默认回退
+      (safeRef.providerId.trim()
+        ? providers.find(
+            (p) => p.models.length > 0 && p.protocol !== 'gemini-web-experimental'
+          )
+        : undefined);
     if (!fallbackProvider) return { providerId: '', modelId: '' };
     const replacement =
       fallbackProvider.models.find((m) => m.enabled) ?? fallbackProvider.models[0];
@@ -573,6 +578,58 @@ function sanitizeAgentConfig(
   };
 }
 
+function isWebBridgeProvider(prov: ProviderConfig): boolean {
+  return (
+    prov.id === 'gemini-web-bridge' ||
+    prov.protocol === 'gemini-web-experimental'
+  );
+}
+
+function mergeExperimentalWebBridgeProvider(
+  migratedProviders: ProviderConfig[],
+  defaultProviders: ProviderConfig[]
+): ProviderConfig[] {
+  const defaultWebProvider = defaultProviders.find(isWebBridgeProvider);
+  if (!defaultWebProvider) return migratedProviders;
+
+  let hasWebProvider = false;
+  const nextProviders = migratedProviders.map((prov) => {
+    if (!isWebBridgeProvider(prov)) return prov;
+    hasWebProvider = true;
+    // 老版本快照中该内置项模型为空时，用默认预置模型补齐并保留原开关
+    if (prov.models.length === 0 && defaultWebProvider.models.length > 0) {
+      return {
+        ...prov,
+        models: structuredClone(defaultWebProvider.models)
+      };
+    }
+    // 升级旧版仅纯文本预置的 gemini-web-session 能力标签
+    const upgradedModels = prov.models.map((m) =>
+      m.id === 'gemini-web-session' && m.capabilities.length === 0
+        ? {
+            ...m,
+            capabilities: Array.from(
+              new Set([...m.capabilities, 'vision' as const, 'tools' as const])
+            )
+          }
+        : m
+    );
+    return {
+      ...prov,
+      models: upgradedModels
+    };
+  });
+
+  if (!hasWebProvider) {
+    nextProviders.push({
+      ...structuredClone(defaultWebProvider),
+      enabled: false
+    });
+  }
+
+  return nextProviders;
+}
+
 /**
  * 清洗并平滑迁移本地持久化配置，保留既有密钥、模型与白名单设置。
  */
@@ -625,7 +682,7 @@ export function sanitizeSnapshot(
   });
 
   const providers = experimentalWebEnabled
-    ? migratedProviders
+    ? mergeExperimentalWebBridgeProvider(migratedProviders, defaults.providers)
     : migratedProviders.filter(
         (prov) => prov.protocol !== 'gemini-web-experimental'
       );

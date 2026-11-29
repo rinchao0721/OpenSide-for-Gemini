@@ -1,7 +1,8 @@
 import { resolve } from 'node:path';
 import { defineConfig } from 'vite';
 
-const enableExperimentalWebBridge = process.env.EXPERIMENTAL_WEB_BRIDGE === '1';
+// 默认启用实验性网页桥接；商店打包脚本传入 EXPERIMENTAL_WEB_BRIDGE=0 时剔除
+const enableExperimentalWebBridge = process.env.EXPERIMENTAL_WEB_BRIDGE !== '0';
 
 // 独立打包 Service Worker 单文件产物
 export default defineConfig({

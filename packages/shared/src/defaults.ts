@@ -55,7 +55,14 @@ export const DEFAULT_PROVIDERS: ProviderConfig[] = [
     enabled: false,
     isBuiltin: true,
     lastPingStatus: 'idle',
-    models: []
+    models: [
+      {
+        id: 'gemini-web-session',
+        label: '网页会话（实验）',
+        enabled: true,
+        capabilities: ['vision', 'tools']
+      }
+    ]
   }
 ];
 

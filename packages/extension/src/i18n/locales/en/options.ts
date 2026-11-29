@@ -109,8 +109,19 @@ export const options: WidenDict<typeof zhOptions> = {
       grantPermission: 'Grant permission',
       granting: 'Granting...'
     },
+    webBridge: {
+      sectionTitle: 'Web Session Bridge',
+      openLoginPage: 'Open / Sign In',
+      openingLoginPage: 'Opening...',
+      openedGuideHint: 'Opened or focused {domain}. Sign in there, then click "Test connection".',
+      readyHint: 'Focused your signed-in {domain} session tab.',
+      openFailed: 'Failed to open {domain}. Open it manually and try again.',
+      openUnavailable: 'Automatic tab opening is unavailable. Open {domain} manually.',
+      retest: 'Test connection',
+      testing: 'Testing...'
+    },
     webBridgeNotice:
-      'Experimental web bridge reuses your signed-in {domain} session in Chrome for lightweight chats. It has no official SLA and may break on page updates.',
+      'Web bridge reuses your signed-in {domain} session in Chrome for multi-turn chats, vision input, and browser tool calls; page updates may affect stability.',
     list: {
       sectionTitle: 'Models',
       countSummary: '{enabled} enabled / {total} total',

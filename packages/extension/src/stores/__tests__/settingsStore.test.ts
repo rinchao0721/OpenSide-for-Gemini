@@ -740,6 +740,120 @@ describe('settingsStore 与旧配置迁移', () => {
       );
       expect(webProv).toBeDefined();
       expect(webProv?.enabled).toBe(false);
+      expect(webProv?.isBuiltin).toBe(true);
+      expect(webProv?.models).toEqual([
+        {
+          id: 'gemini-web-session',
+          label: '网页会话（实验）',
+          enabled: true,
+          capabilities: ['vision', 'tools']
+        }
+      ]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('实验模式下老配置缺失 gemini-web-bridge 时自动补回且默认禁用，已有空模型时补齐预置模型；纯净模式下仍完全剔除', () => {
+    const oldSnapshotWithoutWebBridge = {
+      providers: [
+        {
+          id: 'google-ai-studio',
+          name: 'Google AI Studio',
+          protocol: 'gemini-api' as const,
+          enabled: false,
+          isBuiltin: true,
+          models: []
+        }
+      ] as ProviderConfig[]
+    };
+
+    vi.stubGlobal('__ENABLE_EXPERIMENTAL_WEB_BRIDGE__', true);
+    try {
+      const migrated = sanitizeSnapshot(oldSnapshotWithoutWebBridge);
+      const webProv = migrated.providers.find((p) => p.id === 'gemini-web-bridge');
+      expect(webProv).toBeDefined();
+      expect(webProv?.protocol).toBe('gemini-web-experimental');
+      expect(webProv?.enabled).toBe(false);
+      expect(webProv?.isBuiltin).toBe(true);
+      expect(webProv?.models).toEqual([
+        {
+          id: 'gemini-web-session',
+          label: '网页会话（实验）',
+          enabled: true,
+          capabilities: ['vision', 'tools']
+        }
+      ]);
+      // 全部服务商未启用时，不应误将禁用的网页桥接写入默认角色
+      expect(migrated.agentConfig.roles.navigator).toEqual({
+        providerId: '',
+        modelId: ''
+      });
+
+      // 已存在但 models 为空时补齐默认模型，并保留原有的 enabled 与其他已有模型场景
+      const existingEmptyModels = sanitizeSnapshot({
+        providers: [
+          {
+            id: 'gemini-web-bridge',
+            name: 'Gemini 网页桥接',
+            protocol: 'gemini-web-experimental' as const,
+            enabled: true,
+            isBuiltin: true,
+            models: []
+          }
+        ]
+      });
+      const repairedWeb = existingEmptyModels.providers.find(
+        (p) => p.id === 'gemini-web-bridge'
+      );
+      expect(repairedWeb?.enabled).toBe(true);
+      expect(repairedWeb?.models).toEqual([
+        {
+          id: 'gemini-web-session',
+          label: '网页会话（实验）',
+          enabled: true,
+          capabilities: ['vision', 'tools']
+        }
+      ]);
+
+      const existingCustomModels = sanitizeSnapshot({
+        providers: [
+          {
+            id: 'gemini-web-bridge',
+            name: 'Gemini 网页桥接',
+            protocol: 'gemini-web-experimental' as const,
+            enabled: true,
+            isBuiltin: true,
+            models: [
+              {
+                id: 'custom-web-model',
+                label: '自定义网页模型',
+                enabled: true,
+                capabilities: ['tools']
+              }
+            ]
+          }
+        ]
+      });
+      const preservedWeb = existingCustomModels.providers.find(
+        (p) => p.id === 'gemini-web-bridge'
+      );
+      expect(preservedWeb?.enabled).toBe(true);
+      expect(preservedWeb?.models.map((m) => m.id)).toEqual(['custom-web-model']);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+    vi.stubGlobal('__ENABLE_EXPERIMENTAL_WEB_BRIDGE__', false);
+    try {
+      const clean = sanitizeSnapshot(oldSnapshotWithoutWebBridge);
+      expect(
+        clean.providers.some(
+          (p) =>
+            p.id === 'gemini-web-bridge' ||
+            p.protocol === 'gemini-web-experimental'
+        )
+      ).toBe(false);
     } finally {
       vi.unstubAllGlobals();
     }

@@ -97,12 +97,15 @@ export function ProviderDetailHeader({
   };
 
   const isCli = provider.protocol === 'gemini-cli';
+  const isWebBridge = provider.protocol === 'gemini-web-experimental';
   const authReady = isCli
     ? Boolean(provider.cliHostReady)
-    : provider.protocol === 'vertex-ai'
-      ? Boolean(provider.apiKey?.trim()) ||
-        (provider.vertexAuthMode === 'adc-proxy' && Boolean(provider.baseUrl?.trim()))
-      : Boolean(provider.apiKey?.trim()) || Boolean(provider.allowEmptyApiKey);
+    : isWebBridge
+      ? true
+      : provider.protocol === 'vertex-ai'
+        ? Boolean(provider.apiKey?.trim()) ||
+          (provider.vertexAuthMode === 'adc-proxy' && Boolean(provider.baseUrl?.trim()))
+        : Boolean(provider.apiKey?.trim()) || Boolean(provider.allowEmptyApiKey);
   const switchDisabled = provider.models.length === 0 && !authReady;
 
   return (

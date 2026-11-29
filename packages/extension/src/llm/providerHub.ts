@@ -250,13 +250,6 @@ export async function pingProvider(
         typeof __ENABLE_EXPERIMENTAL_WEB_BRIDGE__ !== 'undefined' &&
         __ENABLE_EXPERIMENTAL_WEB_BRIDGE__ === true
       ) {
-        if (!provider.enabled) {
-          return {
-            ok: false,
-            latencyMs: 0,
-            error: getT()('runtime.provider.disabled', { name: provider.name })
-          };
-        }
         return pingGeminiWebBridgeProvider(provider);
       }
       return {
@@ -294,14 +287,6 @@ export async function fetchProviderModels(
         typeof __ENABLE_EXPERIMENTAL_WEB_BRIDGE__ !== 'undefined' &&
         __ENABLE_EXPERIMENTAL_WEB_BRIDGE__ === true
       ) {
-        if (!provider.enabled) {
-          return {
-            ok: false,
-            models: [],
-            latencyMs: 0,
-            error: getT()('runtime.provider.disabled', { name: provider.name })
-          };
-        }
         return fetchGeminiWebBridgeModels(provider);
       }
       return {

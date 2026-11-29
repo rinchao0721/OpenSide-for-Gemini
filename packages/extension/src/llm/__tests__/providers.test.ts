@@ -376,7 +376,7 @@ describe('providers & providerHub', () => {
     const okOpenAiPing = await pingProvider(OPENAI_PROVIDER);
     expect(okOpenAiPing.ok).toBe(true);
 
-    // 未激活协议返回自然中文提示（不含内部开发排期代号）
+    // 未激活协议返回自然中文提示
     const cliPing = await pingProvider({
       id: 'cli',
       name: 'CLI',
@@ -387,15 +387,20 @@ describe('providers & providerHub', () => {
     expect(cliPing.ok).toBe(false);
     expect(cliPing.error).toContain('本地 Gemini CLI 桥接');
 
-    const webPing = await pingProvider({
+    const webProviderDisabledBuild: ProviderConfig = {
       id: 'web',
       name: 'Web',
       protocol: 'gemini-web-experimental',
       enabled: true,
       models: []
-    });
+    };
+    const webPing = await pingProvider(webProviderDisabledBuild);
     expect(webPing.ok).toBe(false);
     expect(webPing.error).toBe(getT()('runtime.provider.experimentalWebDisabled'));
+
+    const webFetch = await fetchProviderModels(webProviderDisabledBuild);
+    expect(webFetch.ok).toBe(false);
+    expect(webFetch.error).toBe(getT()('runtime.provider.experimentalWebDisabled'));
 
     expect(
       resolveProviderAndModel([GEMINI_PROVIDER], {
@@ -691,7 +696,7 @@ describe('providers & providerHub', () => {
     expect(inferModelCapabilities('text-embedding-004')).toEqual([]);
   });
 
-  it('实验模式开关激活后，gemini-web-experimental 仅在服务商启用时路由至网页桥接', async () => {
+  it('实验模式开关激活后，gemini-web-experimental 未开启时即可探测与拉取模型，但运行前仍校验开启状态', async () => {
     const webProvider: ProviderConfig = {
       id: 'gemini-web-bridge',
       name: 'Gemini 网页桥接',
@@ -702,7 +707,7 @@ describe('providers & providerHub', () => {
           id: 'gemini-web-session',
           label: '网页会话（实验）',
           enabled: true,
-          capabilities: []
+          capabilities: ['vision', 'tools']
         }
       ]
     };
@@ -710,15 +715,49 @@ describe('providers & providerHub', () => {
     try {
       vi.stubGlobal('__ENABLE_EXPERIMENTAL_WEB_BRIDGE__', true);
 
-      // 开关未手动打开时仍拒绝凭证
-      expect(checkProviderCredentials(webProvider).ok).toBe(false);
-      const disabledPing = await pingProvider(webProvider);
-      expect(disabledPing.ok).toBe(false);
-      expect(disabledPing.error).toBe(
+      // 开关未手动打开时，凭证校验与发起对话仍被拒绝
+      const disabledCred = checkProviderCredentials(webProvider);
+      expect(disabledCred.ok).toBe(false);
+      expect(disabledCred.code).toBe('disabled');
+      await expect(
+        streamCompletion(
+          {
+            provider: webProvider,
+            modelId: 'gemini-web-session',
+            messages: [{ role: 'user', parts: [{ type: 'text', text: 'hi' }] }]
+          },
+          () => {}
+        )
+      ).rejects.toThrow(
         getT()('runtime.provider.disabled', { name: webProvider.name })
       );
 
-      // 用户显式启用后放行并拉取本地模型列表
+      // 未开启时允许先拉取模型列表与探测网页连接状态（兼容不含 tabs.create 的精简 mock）
+      const disabledModelsRes = await fetchProviderModels(webProvider);
+      expect(disabledModelsRes.ok).toBe(true);
+      expect(disabledModelsRes.models[0].id).toBe('gemini-web-session');
+
+      vi.stubGlobal('chrome', {
+        tabs: {
+          query: vi.fn(async () => [])
+        }
+      });
+      const disabledNoTabPing = await pingProvider(webProvider);
+      expect(disabledNoTabPing.ok).toBe(false);
+      expect(disabledNoTabPing.error).toContain('未检测到已打开的网页会话标签页');
+
+      vi.stubGlobal('chrome', {
+        tabs: {
+          query: vi.fn(async () => [{ id: 10, active: true }])
+        },
+        scripting: {
+          executeScript: vi.fn(async () => [{ result: { ready: true } }])
+        }
+      });
+      const disabledReadyPing = await pingProvider(webProvider);
+      expect(disabledReadyPing.ok).toBe(true);
+
+      // 用户显式启用后放行凭证校验，也可正常拉取与探测
       const enabledWebProvider: ProviderConfig = { ...webProvider, enabled: true };
       expect(checkProviderCredentials(enabledWebProvider).ok).toBe(true);
 
